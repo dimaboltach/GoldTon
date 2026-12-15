@@ -1,0 +1,25 @@
+# Material library for Bonfire
+newmtl Wood
+Kd 0.3846 0.2595 0.1488
+Ka 0.1 0.1 0.1
+Ks 0.05 0.05 0.05
+d 1.0
+illum 2
+newmtl WoodSide
+Kd 0.6026 0.5413 0.3791
+Ka 0.1 0.1 0.1
+Ks 0.05 0.05 0.05
+d 1.0
+illum 2
+newmtl Stone_Dark
+Kd 0.3867 0.4185 0.4629
+Ka 0.1 0.1 0.1
+Ks 0.05 0.05 0.05
+d 1.0
+illum 2
+newmtl Stone_Light
+Kd 0.4580 0.4971 0.5175
+Ka 0.1 0.1 0.1
+Ks 0.05 0.05 0.05
+d 1.0
+illum 2

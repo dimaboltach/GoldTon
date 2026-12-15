@@ -53,6 +53,14 @@ namespace GoldTon.UI
                 return;
             }
 
+            // Development flag: the style pilot can be launched with -noHud to capture clean backdrops
+            // (used for the HTML UI prototype and screenshots). Normal runs never pass it.
+            if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-noHud") >= 0)
+            {
+                _root.style.display = DisplayStyle.None;
+                return;
+            }
+
             if (_styleSheet != null && !_root.styleSheets.Contains(_styleSheet))
             {
                 _root.styleSheets.Add(_styleSheet);

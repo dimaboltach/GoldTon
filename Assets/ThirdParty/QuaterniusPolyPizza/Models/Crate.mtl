@@ -1,0 +1,13 @@
+# Material library for Crate
+newmtl DarkWood
+Kd 0.2928 0.2385 0.1617
+Ka 0.1 0.1 0.1
+Ks 0.05 0.05 0.05
+d 1.0
+illum 2
+newmtl Wood
+Kd 0.3846 0.3200 0.2246
+Ka 0.1 0.1 0.1
+Ks 0.05 0.05 0.05
+d 1.0
+illum 2

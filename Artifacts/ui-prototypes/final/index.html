@@ -1,0 +1,116 @@
+﻿<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Намыть тонну · Финальный HUD и меню (HTML-прототип, этап 2)</title>
+<link rel="stylesheet" href="styles.css?v=5">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="icon-hand" viewBox="0 0 48 48">
+      <g fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M13 31V16"/><path d="M21 29V10"/><path d="M29 29V9"/><path d="M37 31V15"/>
+        <path d="M13 31c0 7 5 11 12 11s12-4 12-11"/><path d="M13 32c-4-2-7-6-8-11"/>
+      </g>
+    </symbol>
+    <symbol id="icon-pan" viewBox="0 0 48 48">
+      <path d="M31 25 43.5 8.5" fill="none" stroke="currentColor" stroke-width="4.6" stroke-linecap="round"/>
+      <path d="M4.5 21.5c3.5 14 18 20.5 31 12.5 2.6-1.6 4.4-4 5.4-6.8-9 4.6-24 4.2-36.4-5.7z" fill="currentColor"/>
+    </symbol>
+    <symbol id="icon-shovel" viewBox="0 0 48 48">
+      <g transform="rotate(45 24 24)">
+        <path d="M24 12V21" fill="none" stroke="currentColor" stroke-width="4.4" stroke-linecap="round"/>
+        <path d="M17.5 10V4.5h13V10" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M15.5 21h17v10.2c0 6.4-3.6 11.2-8.5 13.8-4.9-2.6-8.5-7.4-8.5-13.8z" fill="currentColor"/>
+      </g>
+    </symbol>
+    <symbol id="icon-coin" viewBox="0 0 48 48">
+      <circle cx="24" cy="24" r="21" fill="#EFC670"/>
+      <circle cx="24" cy="24" r="21" fill="none" stroke="#B98737" stroke-width="2.5"/>
+      <path d="M24 10.5 37.5 24 24 37.5 10.5 24Z" fill="#1B2018"/>
+    </symbol>
+    <symbol id="icon-lock" viewBox="0 0 48 48">
+      <rect x="10" y="21" width="28" height="21" rx="5" fill="currentColor"/>
+      <path d="M16 21v-5a8 8 0 0 1 16 0v5" fill="none" stroke="currentColor" stroke-width="4.4" stroke-linecap="round"/>
+      <circle cx="24" cy="31" r="3.4" fill="#1B2018"/>
+    </symbol>
+    <symbol id="icon-star" viewBox="0 0 48 48">
+      <path d="M24 4 30.2 17.6 45 19.3 34 29.5 37 44 24 36.9 11 44 14 29.5 3 19.3 17.8 17.6Z" fill="currentColor"/>
+    </symbol>
+  </defs>
+</svg>
+
+<div id="viewport">
+  <div id="stage">
+    <div id="backdrop"></div>
+
+    <!-- ===================== In-game HUD ===================== -->
+    <div id="hud">
+      <section class="goal">
+        <div class="goal-eyebrow"><span class="goal-num" id="goalNum"></span><span class="goal-sep">·</span><span id="goalName"></span></div>
+        <div class="goal-track"><div class="goal-fill" id="goalFill"></div></div>
+        <div class="goal-text" id="goalText"></div>
+      </section>
+
+      <section class="total">
+        <div class="total-eyebrow">НАМЫТО</div>
+        <div class="total-line">
+          <span class="total-value" id="totalValue">0,0</span>
+          <span class="total-goal">/ 1 000 г</span>
+        </div>
+        <div class="total-track"><div class="total-fill" id="totalFill"></div></div>
+        <div class="total-percent" id="totalPercent">0 %</div>
+      </section>
+
+      <section class="status">
+        <div class="coins">
+          <span class="coin-badge" aria-hidden="true"><svg viewBox="0 0 48 48"><use href="#icon-coin"/></svg></span>
+          <span class="coins-column">
+            <span class="coins-caption">монет</span>
+            <span class="coins-value" id="coinsValue">0</span>
+          </span>
+        </div>
+        <div class="level-row">
+          <span class="level-text" id="levelText">Ур. 1 · 0 / 50 XP</span>
+          <div class="xp-track"><div class="xp-fill" id="xpFill"></div></div>
+        </div>
+      </section>
+
+      <div class="crosshair" id="crosshair">
+        <div class="ring" id="ringWrap">
+          <svg viewBox="0 0 72 72" aria-hidden="true">
+            <circle class="ring-bg" cx="36" cy="36" r="28"/>
+            <circle class="ring-fill" id="ringFill" cx="36" cy="36" r="28" transform="rotate(-90 36 36)"/>
+          </svg>
+        </div>
+        <div class="dot" id="dot"></div>
+      </div>
+      <div class="wash-label" id="washLabel" hidden>Промывка…</div>
+
+      <div class="hint-card" id="hintCard" hidden></div>
+      <div class="toasts" id="toasts"></div>
+      <div class="slots" id="slots"></div>
+      <div class="context-hint" id="contextHint" hidden></div>
+
+      <div class="key-hints">
+        <span class="kh"><kbd>TAB</kbd>Снаряжение</span><span class="kh-sep">·</span>
+        <span class="kh"><kbd>K</kbd>Навыки</span><span class="kh-sep">·</span>
+        <span class="kh"><kbd>B</kbd>Строительство</span><span class="kh-sep">·</span>
+        <span class="kh"><kbd>X</kbd>Убрать</span><span class="kh-sep">·</span>
+        <span class="kh"><kbd>ESC</kbd>Меню</span>
+      </div>
+    </div>
+
+    <!-- ===================== Overlay screens (Tab / K / B / Esc / Final) ===================== -->
+    <div id="overlay" class="overlay" hidden></div>
+  </div>
+</div>
+
+<!-- ===================== Prototype state switcher (hidden with ?clean=1) ===================== -->
+<nav id="devbar"></nav>
+
+<script src="app.js?v=5"></script>
+</body>
+</html>

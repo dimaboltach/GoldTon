@@ -47,14 +47,18 @@ project-specific instruction wins; call out the override when it matters.
 
 - **Этап 0 — бутстрап: выполнен** (проект, правила, документы v1.1, 4 сборки,
   пакеты, git). См. `gamedesign/DEVELOPMENT_PLAN.md`.
-- **Этап 1 — серый прототип «Верховья»: реализован, ждёт Approval 2 (HUD в
-  Unity vs утверждённый HTML) и ручной проверки человеком 15–20 минут.**
-  EditMode 32/32, PlayMode 11/11, сборка `Builds/Prototype/GoldTon.exe`
-  запускается, лог без ошибок, скриншоты в `Artifacts/screenshots/`.
-- **Следующий — этап 2: ассеты и стилевой пилот** (включая шрифт Rubik и
-  финальный HUD/меню) — после подтверждения петли прототипом (GDD 17.1),
-  если человек не скажет начать раньше.
-- **Ассеты** не скачаны.
+- **Этап 1 — серый прототип «Верховья»: реализован** (EditMode 32/32,
+  PlayMode 11/11, сборка `Builds/Prototype/GoldTon.exe`); ручная проверка
+  человеком ещё не завершена.
+- **Этап 2 — ассеты и стилевой пилот: идёт.** Ассеты скачаны и отобраны в
+  `Assets/ThirdParty/` (`Docs/CREDITS.md`, `Docs/licenses/`); сцена
+  `Act01_Verkhovye` пересобрана как стилевой пилот (`Act01SceneBuilder.Build()`,
+  сборка `Builds/Pilot/GoldTonPilot.exe`, FPS≈774, скриншоты `pilot-*.png`);
+  финальный HTML HUD и меню — `Artifacts/ui-prototypes/final/` (19 состояний,
+  `?state=<id>`, `?clean=1`; **ждёт Approval 1**). Перенос HUD/меню в UI Toolkit и
+  Approval 2 — после Approval 1; Rubik FontAsset в UI Toolkit пока не решён.
+- **Следующий — этап 3: MVP «Верховье» срезами 3.1–3.4** — после Approval 1/2
+  по финальному HUD.
 - Закрывая этап, обновить `gamedesign/DEVELOPMENT_PLAN.md` и этот раздел.
 
 ## Architecture Boundaries

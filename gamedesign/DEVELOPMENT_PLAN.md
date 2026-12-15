@@ -125,20 +125,59 @@ Feature Readiness:
 
 ## Этап 2. Ассеты и стилевой пилот (после подтверждения петли)
 
-- [ ] Загрузка минимального набора из раздела 10 `GoldTon_Assets.md` в
+- [x] Загрузка минимального набора из раздела 10 `GoldTon_Assets.md` в
   `Artifacts/downloads/` → отбор в `Assets/ThirdParty/<PackName>/`; каждая позиция
-  в `Docs/CREDITS.md`, лицензии — в `Docs/licenses/`.
-- [ ] Обработка звука (ручей 30–45 с цикл, громкости, WAV/OGG доступными
-  средствами), шрифт Rubik (статические Regular/SemiBold/Bold + `OFL.txt`),
-  иконки game-icons.net (перекраска), текстуры частиц.
-- [ ] Стилевой пилот: берег, 6–8 деревьев/камней, вода, тёплый свет, лоток и
-  лопата в кадре, 2–3 звука; замер FPS/draw calls; скриншоты в
-  `Artifacts/screenshots/`.
-- [ ] Финальный HTML HUD и меню (`Tab`, `K`, `B`, `Esc`, тосты, финальный экран) в
-  `Artifacts/ui-prototypes/final/` → Approval 1.
-- [ ] Перенос в UI Toolkit (UXML/USS/C#, `UIDocument` + `PanelSettings`) → Approval 2;
-  side-by-side сравнение с HTML; проверка 16:9 / 16:10 / ultrawide.
-- [ ] Решение по составу ассетов; лишнее удалить, `CREDITS.md` актуализировать.
+  в `Docs/CREDITS.md`, лицензии — в `Docs/licenses/`. (16.12.2026: Kenney Nature
+  Kit + 6 аудио-паков + Particle Pack, 10 моделей Quaternius с Poly Pizza, OGA
+  Thimras/TinyWorlds/cynicmusic, Rubik, 10 иконок game-icons.net, Gravel043 и
+  Ground110 от ambientCG, 2 HDRI Poly Haven. Ultimate Nature Pack заменён на
+  Kenney Nature Kit — вариант «всё из одного пака»; UI Pack/Input Prompts не
+  качались — HUD свой на UI Toolkit.)
+- [x] Обработка звука (ручей 39 с цикл с кроссфейдом из первых 75 с WAV через
+  HTTP Range, 48 кГц стерео; Kenney OGG отобраны, сжатие Vorbis в импорте),
+  шрифт Rubik (статические Regular/SemiBold/Bold инстансы fontTools из
+  `Rubik[wght].ttf` + `OFL.txt`), иконки game-icons.net (4 тона, PNG 128×128),
+  текстуры частиц (импорт-настройки в `Stage2AssetImport`).
+- [x] Стилевой пилот: `Act01_Verkhovye` пересобрана `Act01SceneBuilder.Build()`
+  (замена серого `Stage1SceneBuilder`): 20 деревьев (зелёные/осенние/тёмные),
+  валуны дальнего берега, кусты/трава/цветы/грибы/камешки, лилии, лагерь
+  (палатка, бочка, ящик, костёр, пень), плоские тёплые цвета берега, текстура
+  гравия в русле, полупрозрачная вода с пеной, процедурный небосклон и тёплый
+  свет, view-модели лотка и лопаты от первого лица, частицы (пыль копания,
+  золотые искры, блики на воде, костёр), звук (`StageAudio`: ручей, лес,
+  музыка, шаги, копание, монеты, UI, желоб). Замер: **FPS 772–774** (1600×900,
+  vsync off, `PilotPerfProbe` с флагом `-perfProbe`), draw calls ≈ 2 420,
+  set-pass ≈ 46–54, треугольников ≈ 164 тыс.; скриншоты
+  `Artifacts/screenshots/pilot-*.png`, лог `Artifacts/logs/pilot-run.log` без
+  ошибок.
+- [x] Финальный HTML HUD и меню (`Tab`, `K`, `B`, `Esc`, тосты, финальный экран) в
+  `Artifacts/ui-prototypes/final/` — готов, **ждёт Approval 1** (локальный
+  сервер: `http://127.0.0.1:8768/index.html`, `?clean=1`, `?state=<id>`; 19
+  состояний в переключателе внизу).
+- [ ] Approval 1 по финальному HTML → перенос в UI Toolkit (UXML/USS/C#,
+  `UIDocument` + `PanelSettings`) → Approval 2; side-by-side сравнение с HTML;
+  проверка 16:9 / 16:10 / ultrawide.
+- [ ] Решение по составу ассетов после пилота (частично принято: HDRI и
+  Ground110 в пилоте не используются, Gold ore и Fish оставлены на этап 3).
+
+Итоги пилота (ответы на вопросы из `GoldTon_Assets.md` §10):
+- **Kenney + Quaternius в одной сцене:** сочетаются — оба low-poly с плоскими
+  цветами; после приведения к общей тёплой палитре разница в стиле не читается.
+- **Читается ли золото:** да — тёплый песчаный цвет залежей, серый гравий и
+  бирюзовая вода хорошо отделяют золотые самородки (эмиссия у материала Gold).
+- **HDRI:** не использовали — процедурный небосклон + trilight-ambient даёт
+  цельное «тёплое небо» без чужеродного фото-фона; кандидат остался на 3.4.
+- **1K-текстур:** для русла достаточно; фотосканированная земля на берегу
+  выбивается из flat-shaded стиля — берег сделан плоским цветом.
+- **FPS / draw calls:** 772–774 FPS при 1600×900 без vsync; ~2,4 тыс. draw calls
+  (много мелких моделей и теневой проход) — на RTX 5070 запас большой,
+  оптимизация (инстансинг/батчинг) — на этапе 3.4.
+- **Rubik в UI Toolkit:** FontAsset, созданный скриптом
+  (`FontAsset.CreateFontAsset` + `TryAddCharacters`), в Unity 6000.7
+  сохраняется пустым (0 глифов после `SaveAssets`) — в пилоте HUD остался на
+  встроенном шрифте; Rubik подключён в HTML-прототипе. Решить при переносе
+  финального HUD в UI Toolkit (создать FontAsset через редактор/Font Asset
+  Creator или внутренний API).
 
 ## Этап 3. MVP «Верховье» (вертикальными срезами, билд после каждого)
 
@@ -206,3 +245,41 @@ Feature Readiness:
   шрифт — встроенный UI Toolkit, Rubik — этап 2; ассеты не скачивались.
 - **Следующее:** Approval 2 (HUD в Unity vs HTML) и ручная проверка человеком
   15–20 минут; по feedback — правки прототипа, затем этап 2 (ассеты, Rubik).
+
+### 16.12.2026 · Этап 2 — ассеты, стилевой пилот, финальный HTML (идёт; ждёт Approval 1)
+
+- **Что сделано:** скачан минимальный набор ассетов в `Artifacts/downloads/`
+  (Kenney Nature Kit, Particle Pack, RPG/Impact/Interface/Music Jingles; 10
+  моделей Quaternius с Poly Pizza; OGA ручей/лес/музыка; Rubik; 10 иконок
+  game-icons.net; ambientCG Gravel043 + Ground110; 2 HDRI Poly Haven) →
+  отобрано и обработано в `Assets/ThirdParty/` (~27 МБ): 57 FBX Kenney, 10
+  GLB→OBJ (`glb_to_obj.py`), 39 OGG + 2 MP3 + цикл ручья 39 с WAV
+  (кроссфейд), 31 PNG частиц, 4×10 PNG иконок, 3 статических Rubik TTF
+  (fontTools), текстуры 1K. `Docs/CREDITS.md` и `Docs/licenses/` заполнены
+  (включая атрибуцию CC BY 3.0 для иконок и OFL для Rubik).
+  `Stage2AssetImport.Configure()` — импорт-настройки моделей/текстур/звука.
+  Новый `Act01SceneBuilder.Build()` (вместо `Stage1SceneBuilder`) собирает
+  `Act01_Verkhovye` как стилевой пилот: low-poly лес/валуны/лагерь из моделей,
+  тёплые плоские цвета берега, текстура гравия в русле, вода с пеной,
+  процедурный небосклон, тёплый свет и туман, 20 деревьев и ~180 объектов
+  декора, view-модели лотка и лопаты (`FirstPersonViewTools`), частицы
+  (`StageFx`), звук (`StageAudio`), `PilotPerfProbe` (флаг `-perfProbe`),
+  флаг `-noHud` у `HudView` для чистых фонов. Финальный HTML HUD и меню — в
+  `Artifacts/ui-prototypes/final/` (Rubik, иконки game-icons, фон из пилота,
+  19 состояний: 8 HUD + 3 вкладки `Tab` + `K` + `B`/установлен + `Esc` +
+  финальный экран; `?clean=1`, `?state=<id>`).
+- **Проверка:** EditMode 32/32 и PlayMode 11/11 passed (сцена сохраняет
+  игровые объекты и имена этапа 1); сборка `Builds/Pilot/GoldTonPilot.exe`
+  запущена, лог без ошибок; `[PerfProbe] fps=774 drawCalls≈2420 setPass≈46
+  triangles≈164k` на 1600×900; скриншоты пилота (`pilot-start`, `pilot-pan-view`,
+  `pilot-shovel-view`, `pilot-camp`, `pilot-clean-start`) и HTML-прототипа
+  проверены в браузере (ошибок консоли нет).
+- **Границы:** играбельная сцена в билде `Pilot` — та же петля этапа 1, но с
+  артом и звуком; геймплей/цели/меню в Unity ещё не переносились (меню и
+  финальный экран — только HTML до Approval 1); Rubik в UI Toolkit не
+  подключён (проблема сохранения FontAsset в Unity 6000.7, см. выше);
+  HDRI и Ground110 в пилоте не используются.
+- **Следующее:** Approval 1 по финальному HTML → перенос HUD и меню
+  (`Tab`, `K`, `B`, `Esc`, тосты, финальный экран) в UI Toolkit → Approval 2 и
+  side-by-side; решение по Rubik FontAsset; затем этап 3 (MVP «Верховье»
+  срезами 3.1–3.4).

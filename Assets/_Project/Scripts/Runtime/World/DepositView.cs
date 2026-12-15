@@ -65,6 +65,20 @@ namespace GoldTon.World
             }
         }
 
+        public Vector3 GetCellWorldPosition(int cellIndex)
+        {
+            int safeIndex = Mathf.Clamp(cellIndex, 0, Mathf.Max(0, (_columns * _rows) - 1));
+            int column = safeIndex % Mathf.Max(1, _columns);
+            int row = safeIndex / Mathf.Max(1, _columns);
+            float originX = -(_columns * _cellSize.x) * 0.5f;
+            float originZ = -(_rows * _cellSize.y) * 0.5f;
+            var local = new Vector3(
+                originX + ((column + 0.5f) * _cellSize.x),
+                0.3f,
+                originZ + ((row + 0.5f) * _cellSize.y));
+            return transform.TransformPoint(local);
+        }
+
         public bool TryGetCellIndex(Vector3 worldPoint, out int cellIndex)
         {
             cellIndex = -1;

@@ -1,0 +1,8 @@
+# Material library for GoldOre
+newmtl Atlas
+Kd 1.0000 1.0000 1.0000
+Ka 0.1 0.1 0.1
+Ks 0.05 0.05 0.05
+d 1.0
+illum 2
+map_Kd GoldOre_tex0.png

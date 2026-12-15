@@ -1,0 +1,19 @@
+# Material library for Shovel
+newmtl DarkWood
+Kd 0.3717 0.2929 0.2072
+Ka 0.1 0.1 0.1
+Ks 0.05 0.05 0.05
+d 1.0
+illum 2
+newmtl Red
+Kd 0.4507 0.1952 0.1894
+Ka 0.1 0.1 0.1
+Ks 0.05 0.05 0.05
+d 1.0
+illum 2
+newmtl Grey
+Kd 0.3717 0.3717 0.3717
+Ka 0.1 0.1 0.1
+Ks 0.05 0.05 0.05
+d 1.0
+illum 2

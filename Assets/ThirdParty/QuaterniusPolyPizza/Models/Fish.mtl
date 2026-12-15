@@ -1,0 +1,19 @@
+# Material library for Fish
+newmtl Outline
+Kd 0.2138 0.2138 0.2138
+Ka 0.1 0.1 0.1
+Ks 0.05 0.05 0.05
+d 1.0
+illum 2
+newmtl Body
+Kd 0.8210 0.3639 0.1276
+Ka 0.1 0.1 0.1
+Ks 0.05 0.05 0.05
+d 1.0
+illum 2
+newmtl Stripes
+Kd 0.8210 0.8015 0.7431
+Ka 0.1 0.1 0.1
+Ks 0.05 0.05 0.05
+d 1.0
+illum 2

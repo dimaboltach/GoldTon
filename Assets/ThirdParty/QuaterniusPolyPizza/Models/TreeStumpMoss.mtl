@@ -1,0 +1,13 @@
+# Material library for TreeStumpMoss
+newmtl Wood
+Kd 0.3846 0.2631 0.2417
+Ka 0.1 0.1 0.1
+Ks 0.05 0.05 0.05
+d 1.0
+illum 2
+newmtl Green
+Kd 0.2933 0.3839 0.2424
+Ka 0.1 0.1 0.1
+Ks 0.05 0.05 0.05
+d 1.0
+illum 2

@@ -1,32 +1,71 @@
 # CREDITS · «Намыть тонну»
 
-Журнал сторонних ассетов. Заполняется **до** первой загрузки ассета: строка на
-каждый ассет или пак (название, автор, ссылка, лицензия, что изменено, где
-используется) + сохранённая лицензия/страница в `Docs/licenses/<автор>/`.
+Журнал сторонних ассетов. Строка на каждый ассет или пак: название, автор,
+ссылка, лицензия, что изменено, где используется. Лицензии и снимки страниц —
+в `Docs/licenses/<автор>/`.
 
-**Статус на 15.12.2026 (этап 0): сторонних ассетов в проекте нет.** Шорт-лист и
-правила — в `gamedesign/GoldTon_Assets.md` (v1.1), разделы 10–11.
+**Статус на 16.12.2026 (этап 2): сторонние ассеты подключены к стилевому
+пилоту.** Скачано в `Artifacts/downloads/` (git-игнор), отобрано в
+`Assets/ThirdParty/`. Шорт-лист и правила — `gamedesign/GoldTon_Assets.md`
+(v1.1), разделы 10–11.
 
 ## 3D-модели
 
-_Пока пусто._
+| Ассет | Автор | Источник | Лицензия | Что изменено | Где используется |
+| --- | --- | --- | --- | --- | --- |
+| Nature Kit 2.1 (57 моделей: деревья, кусты, трава, цветы, камни, коряги, пни, лилии, грибы, скалы) | Kenney (kenney.nl) | https://kenney.nl/assets/nature-kit | CC0 (`Docs/licenses/Kenney/License_nature-kit.txt`) | Отобраны 57 FBX из 330; материалы заменены на палитру пилота (URP/Lit); масштаб нормализован в сцене; коллайдеры убраны | Берег, дальний берег, лес, камни, лилии, декор (`Assets/ThirdParty/KenneyNatureKit/`) |
+| Shovel | Quaternius (Poly Pizza) | https://poly.pizza/m/oNBQSf87ZJ | CC0 (`Docs/licenses/QuaterniusPolyPizza/`) | GLB → OBJ (`glb_to_obj.py`), палитра пилота | View-модель лопаты от первого лица |
+| Pan | Quaternius (Poly Pizza) | https://poly.pizza/m/f9my9iJZMv | CC0 | GLB → OBJ, палитра пилота | View-модель лотка от первого лица |
+| Gold Rocks | Quaternius (Poly Pizza) | https://poly.pizza/m/49NgnJzOHc | CC0 | GLB → OBJ, палитра (Gold/Stone) | Визуал 6 самородков |
+| Tent, Barrel, Crate, Bonfire, Tree Stump with Moss | Quaternius (Poly Pizza) | https://poly.pizza/m/5Q7qIrfDxA · `ONdghDBByN` · `3VGWnZPXmG` · `Azj9hJwwwG` · `nFvEbUX6LE` | CC0 | GLB → OBJ, палитра пилота | Лагерь на южном берегу |
+| Gold ore | Quaternius (Poly Pizza) | https://poly.pizza/m/i1ic0r7FUI | CC0 | GLB → OBJ (с атласом `GoldOre_tex0`) | Скачан, в пилоте не размещён (запас для богатого кармана, этап 3) |
+| Fish | Quaternius (Poly Pizza) | https://poly.pizza/m/BEcU9rjiAq | CC0 | GLB → OBJ | Скачан, в пилоте не размещён (золотая рыбка — этап 3) |
+
+Не скачано/не использовано: Ultimate Nature Pack (Quaternius) — заменён на
+Kenney Nature Kit (вариант «всё из одного пака», `GoldTon_Assets.md` 3.3).
 
 ## Звук и музыка
 
-_Пока пусто._
+| Ассет | Автор | Источник | Лицензия | Что изменено | Где используется |
+| --- | --- | --- | --- | --- | --- |
+| Park ambiences — `park_ambience_river.wav` | Thimras (OpenGameArt) | https://opengameart.org/content/park-ambiences | CC0 (`Docs/licenses/OpenGameArt/Thimras_park_ambiences.html`) | Из первых 75 с (HTTP Range) вырезан цикл 39 с с кроссфейдом 1,8 с, нормализован (−3 дБ), 48 кГц стерео → `park_ambience_river_loop.wav` | Эмбиент ручья (2D-петля) |
+| Forest Ambience | TinyWorlds (OpenGameArt) | https://opengameart.org/content/forest-ambience | CC0 | Без изменений (MP3) | Эмбиент леса (2D-петля) |
+| Town Theme RPG | cynicmusic (OpenGameArt) | https://opengameart.org/content/town-theme-rpg | CC0 | Без изменений (MP3) | Тёплая фоновая музыка |
+| RPG Audio (50), Impact Sounds (130), Interface Sounds (100), Music Jingles (85) | Kenney (kenney.nl) | https://kenney.nl/assets/rpg-audio · `impact-sounds` · `interface-sounds` · `music-jingles` | CC0 (`Docs/licenses/Kenney/`) | Отобрано 12 + 18 + 15 + 6 OGG; сжатие Vorbis в импорте | Шаги, копание, монеты, клики UI, «стук» желоба, джинглы (`Assets/ThirdParty/KenneyAudio/`) |
 
 ## VFX
 
-_Пока пусто._
+| Ассет | Автор | Источник | Лицензия | Что изменено | Где используется |
+| --- | --- | --- | --- | --- | --- |
+| Particle Pack (31 текстура PNG 512×512) | Kenney (kenney.nl) | https://kenney.nl/assets/particle-pack | CC0 (`Docs/licenses/Kenney/License_particle-pack.txt`) | Отобраны dirt, spark, star, light, flame, smoke, twirl, magic и др. | Частицы: пыль копания, золотые искры, блики на воде, костёр (`Assets/ThirdParty/KenneyParticles/`) |
+
+## Текстуры
+
+| Ассет | Автор | Источник | Лицензия | Что изменено | Где используется |
+| --- | --- | --- | --- | --- | --- |
+| Gravel043 (1K-JPG: Color, NormalGL) | ambientCG | https://ambientcg.com/a/Gravel043 | CC0 (`Docs/licenses/ambientCG/`) | Импорт 1K, Repeat, Normal Map | Русло реки под водой (`Materials/Stage1/RiverBed.mat`) |
+| Ground110 (1K-JPG: Color, NormalGL) | ambientCG | https://ambientcg.com/a/Ground110 | CC0 | Импорт 1K | В пилоте не применён (см. `ambientCG/NOTE.md`) |
+| HDRI `autumn_forest_03` (1K), `belfast_sunset_puresky` (1K) | Poly Haven | https://polyhaven.com/a/autumn_forest_03 | CC0 (`Docs/licenses/PolyHaven/`) | Без изменений | Кандидаты, в сцене не используются (см. `PolyHaven/NOTE.md`) |
 
 ## Шрифты
 
-_Пока пусто (планируется Rubik, SIL OFL 1.1, с `Docs/licenses/Rubik-OFL.txt`)._
+| Ассет | Автор | Источник | Лицензия | Что изменено | Где используется |
+| --- | --- | --- | --- | --- | --- |
+| Rubik (переменный `Rubik[wght].ttf`) | The Rubik Project Authors (Hubert & Fischer, Meir Sadan) | https://github.com/google/fonts/tree/main/ofl/rubik · https://fonts.google.com/specimen/Rubik | SIL OFL 1.1 (`Docs/licenses/Rubik/OFL.txt`, в `Assets/ThirdParty/Rubik/OFL.txt`) | Инстансы статических начертаний Regular (400), SemiBold (600), Bold (700) через fontTools | HTML-прототип HUD/меню (`Artifacts/ui-prototypes/final/fonts/`). В UI Toolkit Unity пока не подключён (см. `DEVELOPMENT_PLAN.md`, журнал этапа 2) |
 
 ## Иконки
 
-_Пока пусто (планируются game-icons.net, CC BY 3.0, и Kenney, CC0)._
+| Ассет | Автор | Источник | Лицензия | Что изменено | Где используется |
+| --- | --- | --- | --- | --- | --- |
+| 10 иконок: gold-nuggets, gold-stack, coins-pile, gold-mine, miner, beach-bucket, empty-wood-bucket (Delapouite); trench-spade (Skoll); spade, locked-chest (Lorc) | Delapouite, Lorc, Skoll (game-icons.net) | https://game-icons.net/ | **CC BY 3.0** (`Docs/licenses/GameIcons/`) | Перекраска в 4 тона палитры (cream, gold, muted, dark), растеризация PNG 128×128 | HTML-прототип финального HUD/меню (иконки карточек улучшений, ветвей навыков, оборудования); в Unity — после Approval 1 |
 
 ## Атрибуция (CC BY 3.0 / OFL)
 
-_Заполняется при первом добавлении соответствующего ассета._
+- **Иконки:** Delapouite, Lorc, Skoll — game-icons.net (CC BY 3.0), изменены
+  (перекрашены). Атрибуция должна быть видима в игре (футер экранов `Tab`/`K`
+  или экран «О игре» в `Esc`); строка для футера: `Иконки: Delapouite, Lorc,
+  Skoll · game-icons.net · CC BY 3.0`.
+- **Шрифт Rubik:** © The Rubik Project Authors, SIL Open Font License 1.1;
+  текст лицензии распространяется вместе со шрифтом (`fonts/OFL.txt` в
+  HTML-прототипе, `Assets/ThirdParty/Rubik/OFL.txt`).
+- Остальные ассеты — CC0, атрибуция не обязательна и приведена в таблицах выше.
