@@ -737,7 +737,9 @@ namespace GoldTon.Player
                 return aim;
             }
 
-            if (hit.collider.TryGetComponent(out DepositView deposit))
+            // Collision belongs to individual cells (children of the deposit root), so look the view up the hierarchy.
+            DepositView deposit = hit.collider.GetComponentInParent<DepositView>();
+            if (deposit != null)
             {
                 int depositIndex = Array.IndexOf(_session.Deposits, deposit);
                 if (depositIndex >= 0 && deposit.TryGetCellIndex(hit.point, out int cellIndex))

@@ -48,7 +48,11 @@ namespace GoldTon.Tests.EditMode
             {
                 Assert.That(deposit.Columns, Is.EqualTo(6));
                 Assert.That(deposit.Rows, Is.EqualTo(4));
-                Assert.That(deposit.GetComponent<BoxCollider>(), Is.Not.Null);
+                Assert.That(deposit.GetComponent<Collider>(), Is.Null, "The deposit root must not have a whole-deposit collider: dug-out cells would stay solid.");
+                foreach (Transform cell in deposit.transform)
+                {
+                    Assert.That(cell.GetComponent<BoxCollider>(), Is.Not.Null, "Every deposit cell must carry its own BoxCollider.");
+                }
             }
 
             Assert.That(session.Nuggets.Length, Is.EqualTo(6));

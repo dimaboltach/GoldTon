@@ -6,8 +6,9 @@ namespace GoldTon.World
 {
     /// <summary>
     /// Scene binding of one deposit: maps the raycast hit to a cell index and shows depleted cells.
+    /// Collision lives on the individual cells, so a dug-out cell disappears together with its collider
+    /// (no invisible walls or invisible floors where the ore is gone).
     /// </summary>
-    [RequireComponent(typeof(BoxCollider))]
     public sealed class DepositView : MonoBehaviour
     {
         [SerializeField] private int _seed = 101;
@@ -19,6 +20,7 @@ namespace GoldTon.World
         private DepositGrid _grid;
         private int[] _initialPortions;
         private MeshRenderer[] _cellRenderers;
+        private BoxCollider[] _cellColliders;
         private Vector3[] _baseLocalScales;
         private Vector3[] _baseLocalPositions;
         private bool _isInitialized;
@@ -43,9 +45,17 @@ namespace GoldTon.World
         public void Initialize(DepositGrid grid)
         {
             _grid = grid ?? throw new ArgumentNullException(nameof(grid));
+
+            // Legacy scenes may still have a whole-deposit collider on the root: it must never block dug-out ground.
+            foreach (Collider rootCollider in GetComponents<Collider>())
+            {
+                rootCollider.enabled = false;
+            }
+
             int count = Mathf.Min(_grid.CellCount, _cellVisuals.Length);
             _initialPortions = new int[count];
             _cellRenderers = new MeshRenderer[count];
+            _cellColliders = new BoxCollider[count];
             _baseLocalScales = new Vector3[count];
             _baseLocalPositions = new Vector3[count];
 
@@ -54,6 +64,7 @@ namespace GoldTon.World
                 _initialPortions[i] = Mathf.Max(1, _grid.GetCell(i).PortionsRemaining);
                 Transform visual = _cellVisuals[i];
                 _cellRenderers[i] = visual != null ? visual.GetComponent<MeshRenderer>() : null;
+                _cellColliders[i] = EnsureCellCollider(visual);
                 _baseLocalScales[i] = visual != null ? visual.localScale : Vector3.one;
                 _baseLocalPositions[i] = visual != null ? visual.localPosition : Vector3.zero;
             }
@@ -63,6 +74,36 @@ namespace GoldTon.World
             {
                 RefreshCell(i);
             }
+        }
+
+        /// <summary>
+        /// True while the cell still has a physical body (the cell object is active and has a collider).
+        /// </summary>
+        public bool IsCellSolid(int cellIndex)
+        {
+            if (!_isInitialized || _cellColliders == null || cellIndex < 0 || cellIndex >= _cellColliders.Length)
+            {
+                return false;
+            }
+
+            BoxCollider collider = _cellColliders[cellIndex];
+            return collider != null && collider.enabled && collider.gameObject.activeInHierarchy;
+        }
+
+        private static BoxCollider EnsureCellCollider(Transform visual)
+        {
+            if (visual == null)
+            {
+                return null;
+            }
+
+            BoxCollider collider = visual.GetComponent<BoxCollider>();
+            if (collider == null)
+            {
+                collider = visual.gameObject.AddComponent<BoxCollider>();
+            }
+
+            return collider;
         }
 
         public Vector3 GetCellWorldPosition(int cellIndex)
@@ -118,6 +159,7 @@ namespace GoldTon.World
             float fraction = Mathf.Clamp01((float)cell.PortionsRemaining / _initialPortions[cellIndex]);
             if (fraction <= 0f)
             {
+                // Deactivating the cell hides its mesh and switches off its BoxCollider together with it.
                 visual.gameObject.SetActive(false);
                 return;
             }

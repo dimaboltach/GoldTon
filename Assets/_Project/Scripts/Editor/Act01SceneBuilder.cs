@@ -990,11 +990,8 @@ namespace GoldTon.Editor
             depositObject.transform.SetParent(parent, false);
             depositObject.transform.position = worldPosition;
 
-            BoxCollider boxCollider = depositObject.AddComponent<BoxCollider>();
-            const float colliderHeight = 0.36f;
-            boxCollider.center = new Vector3(0f, colliderHeight * 0.5f, 0f);
-            boxCollider.size = new Vector3(columns * CellSize, colliderHeight, rows * CellSize);
-
+            // No whole-deposit collider: every cell cube carries its own BoxCollider and is switched off
+            // together with its mesh when the cell is dug out (DepositView).
             var cellVisuals = new Transform[columns * rows];
             float originX = -columns * CellSize * 0.5f;
             float originZ = -rows * CellSize * 0.5f;
@@ -1008,7 +1005,7 @@ namespace GoldTon.Editor
                         originX + ((column + 0.5f) * CellSize),
                         height * 0.5f,
                         originZ + ((row + 0.5f) * CellSize));
-                    GameObject cell = CreateBox(depositObject.transform, "Cell_" + row + "_" + column, localPosition, new Vector3(CellSize - 0.07f, height, CellSize - 0.07f), cellMaterial, false);
+                    GameObject cell = CreateBox(depositObject.transform, "Cell_" + row + "_" + column, localPosition, new Vector3(CellSize - 0.07f, height, CellSize - 0.07f), cellMaterial, true);
                     cellVisuals[index] = cell.transform;
                 }
             }

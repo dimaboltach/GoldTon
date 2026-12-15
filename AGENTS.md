@@ -57,8 +57,10 @@ project-specific instruction wins; call out the override when it matters.
   коллайдеры декора, ПКМ лотка возвращает порцию в ячейку — нужно внести в
   GDD v1.2);
   финальный HTML HUD и меню — `Artifacts/ui-prototypes/final/` (19 состояний,
-  `?state=<id>`, `?clean=1`; **ждёт Approval 1**). Перенос HUD/меню в UI Toolkit и
-  Approval 2 — после Approval 1; Rubik FontAsset в UI Toolkit пока не решён.
+  `?state=<id>`, `?clean=1`; **Approval 1 получен 16.12.2026**).
+  **Следующий шаг — перенос финального HUD и меню в UI Toolkit → Approval 2**
+  (Rubik FontAsset в UI Toolkit пока не решён; GDD-правка про возврат порции по
+  ПКМ — после подтверждения, v1.2).
 - **Следующий — этап 3: MVP «Верховье» срезами 3.1–3.4** — после Approval 1/2
   по финальному HUD.
 - Закрывая этап, обновить `gamedesign/DEVELOPMENT_PLAN.md` и этот раздел.

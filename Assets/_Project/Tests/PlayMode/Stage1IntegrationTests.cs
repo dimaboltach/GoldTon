@@ -112,6 +112,57 @@ namespace GoldTon.Tests.PlayMode
         }
 
         [UnityTest]
+        public IEnumerator DepletedCell_RemovesItsCollider_AndNeighboursStaySolid()
+        {
+            DepositView deposit = _session.Deposits[0];
+            yield return null;
+
+            Assert.That(deposit.IsCellSolid(0), Is.True, "A fresh cell must be solid.");
+            Assert.That(deposit.IsCellSolid(1), Is.True);
+
+            int guard = 0;
+            while (!_session.GetCell(0, 0).IsEmpty && guard++ < 12)
+            {
+                Assert.That(_session.TakePanPortionFromCell(0, 0), Is.GreaterThan(0L));
+                yield return null;
+            }
+
+            Assert.That(_session.GetCell(0, 0).IsEmpty, Is.True, "The cell must be dug out completely.");
+            Assert.That(deposit.IsCellSolid(0), Is.False, "A dug-out cell must not keep a collider (no invisible floor).");
+            Assert.That(deposit.IsCellSolid(1), Is.True, "Neighbouring cells with ore must stay solid.");
+
+            Physics.SyncTransforms();
+            Vector3 cellCenter = deposit.GetCellWorldPosition(0);
+            RaycastHit[] hits = Physics.RaycastAll(new Ray(cellCenter + (Vector3.up * 2f), Vector3.down), 6f);
+            bool hitsDeposit = false;
+            for (int i = 0; i < hits.Length; i++)
+            {
+                DepositView hitDeposit = hits[i].collider.GetComponentInParent<DepositView>();
+                if (hitDeposit == deposit)
+                {
+                    hitsDeposit = true;
+                }
+            }
+
+            Assert.That(hitsDeposit, Is.False, "A downward ray over a dug-out cell must not hit the deposit.");
+
+            // The next cell is still hit by a ray and maps to its own index.
+            Vector3 neighbour = deposit.GetCellWorldPosition(1);
+            RaycastHit[] neighbourHits = Physics.RaycastAll(new Ray(neighbour + (Vector3.up * 2f), Vector3.down), 6f);
+            bool hitNeighbourIndex = false;
+            for (int i = 0; i < neighbourHits.Length; i++)
+            {
+                if (neighbourHits[i].collider.GetComponentInParent<DepositView>() == deposit
+                    && deposit.TryGetCellIndex(neighbourHits[i].point, out int cellIndex) && cellIndex == 1)
+                {
+                    hitNeighbourIndex = true;
+                }
+            }
+
+            Assert.That(hitNeighbourIndex, Is.True, "A ray over a remaining cell must hit the deposit and resolve to that cell.");
+        }
+
+        [UnityTest]
         public IEnumerator ToolSelection_UpdatesSlotHighlight()
         {
             _session.SelectTool(GoldTon.ToolId.Pan);
