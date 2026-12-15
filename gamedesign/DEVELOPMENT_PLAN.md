@@ -1,0 +1,158 @@
+# План разработки «Намыть тонну» (GoldTon)
+
+Канонический поэтапный чек-лист проекта. Источник игровых правил и чисел —
+`gamedesign/GDD.md` (v1.1); ассеты — `gamedesign/GoldTon_Assets.md` (v1.1);
+технические границы — `architecture/README.md`. Этап закрывается только после
+реализации, проверки, обновления документов и записи передачи в журнале ниже.
+
+## Этап 0. Бутстрап по правилам — выполнен (15.12.2026)
+
+- [x] Unity CLI найден (`…\UnityHub_2vrhnee42bhxm\LocalCache\Local\Unity\bin\unity.exe`,
+  v1.0.1), вход выполнен (BOLTACH), лицензия Unity Personal активна.
+- [x] Unity-проект создан командой `unity projects create GoldTon --output-dir G:\
+  --editor-version 6000.7.0f1 --no-cloud` (URP-шаблон `urp-blank`, Unity 6000.7.0f1,
+  `com.unity.pipeline` 1.1.0).
+- [x] Правила адаптированы и лежат в `.agents/global-agent-rules/`:
+  `README.md`, `AGENTS.md`, `code-style.md`,
+  `unity-ui-toolkit-interface-pipeline.md`, `pipelines/unity-cli.md`,
+  `pipelines/unity-testing-asmdefs.md`.
+- [x] Корневой `AGENTS.md` заведён (факты проекта, границы, команды, текущий этап).
+- [x] Структура проекта: `Assets/_Project/{Art,Audio,Data,Prefabs,Scenes,Scripts,Settings,UI,Tests}`,
+  `Assets/ThirdParty/`, `gamedesign/`, `architecture/`, `Docs/CREDITS.md`,
+  `Docs/licenses/`, `Artifacts/`, `Builds/`.
+- [x] Шаблонный мусор убран (`Assets/TutorialInfo`, `Assets/Readme.asset`), сцена
+  перенесена в `Assets/_Project/Scenes/Act01_Verkhovye.unity`, URP-настройки — в
+  `Assets/_Project/Settings/`, `InputSystem_Actions.inputactions` — в
+  `Assets/_Project/Settings/Input/`.
+- [x] Пакеты: удалены неиспользуемые `com.unity.cinemachine`, `com.unity.collab-proxy`,
+  `com.unity.ugui`; добавлен явный `com.unity.test-framework`; остаются URP,
+  Input System, Unity Pipeline, IDE-пакеты и встроенные модули Unity.
+- [x] Заведены 4 сборки: `Game.Runtime`, `Game.Editor`, `Game.Tests.EditMode`,
+  `Game.Tests.PlayMode`.
+- [x] Документы v1.1 в проекте: `gamedesign/GDD.md`, `gamedesign/GoldTon_Assets.md`
+  (+ `gamedesign/images/hud_mockup.png`); `Docs/CREDITS.md` и `Docs/licenses/`
+  пустые (ассетов нет).
+- [x] Unity batch resolve/import/компиляция — без ошибок (`unity run`, лог
+  `Artifacts/logs/unity-resolve.log`): `com.unity.pipeline` 1.1.0 встал из
+  реестра, `com.unity.test-framework` 1.9.0 — встроенный; `ugui`, `cinemachine`
+  и `collab-proxy` из lock ушли. `Game.Runtime` и `Game.Editor` пока без
+  скриптов (предупреждение Unity «will not be compiled, because it has no
+  scripts»), поэтому их DLL появятся вместе с первым кодом на этапе 1;
+  тестовые сборки компилируются и ссылаются на `Game.Runtime`.
+- [x] Заведены smoke-тесты этапа 0: `ProjectSetupTests` (сцена в build
+  settings, ровно 4 asmdef, нет скриптов вне сборок) и `Act01SceneSmokeTests`
+  (сцена грузится, есть камера и свет).
+- [x] `unity test`: EditMode — 3/3 passed (`Artifacts/test-results/editmode.xml`),
+  PlayMode — 1/1 passed (`Artifacts/test-results/playmode.xml`).
+- [x] `git init`, `git lfs install --local` (git-lfs 3.6.1), первый коммит
+  `Initial GoldTon bootstrap (stage 0)`.
+
+## Этап 1. Серый прототип «Верховья» — следующий
+
+### Feature Readiness (этап 1)
+
+```text
+Feature Readiness:
+- goal: поиграбельный серый прототип «Верховья» на 15–20 минут, проверяющий петлю
+  «подобрать/копнуть — промыть — забрать» и то, не утомляет ли удержание ЛКМ.
+- behavior and boundaries: одна сцена Act01_Verkhovye из примитивов и серых
+  материалов; контроллер от первого лица (WASD + мышь, CharacterController, без
+  прыжка, ходьба 3,2 м/с, в воде 2,4 м/с); 6 самородков (2–5 г) на отмели/у косы;
+  2 залежи по 24 ячейки (6×4) с песком/гравием; руки (1), лоток (2), лопата (3),
+  желоб и 3 площадки; воды/берег/намёк на лагерь — примитивами. В прототипе все
+  инструменты и желоб доступны сразу (целей и прогрессии нет). Вне области:
+  арт, звук, сохранение, меню Tab/K/Esc, цели, апгрейды, навыки, рыбка, богатый
+  карман, кучи, самородки из лотка, финал; полного 1 кг в прототипе достичь
+  нельзя (запас ~400 г) — проверяется петля, а не прохождение.
+- integrations/data: BalanceConfig (ScriptableObject) со стартовыми числами GDD
+  13; обычные C#-классы EconomyRules, GoldLedger, DepositGrid, SluiceCycle;
+  композиционный корень GameSession на корне сцены; Input System; минимальный HUD
+  на UI Toolkit по пайплайну (короткий HTML → Approval 1 → UXML/USS/C# → Approval 2):
+  «Намыто X,X / 1 000 г», монеты, прицел, подсказка у прицела, кольцо/прогресс
+  промывки, выбранный инструмент.
+- acceptance: EditMode-тесты (формулы creditedDg/скорости/XP, ячейки и выборка,
+  цикл желоба, подбор самородка, монеты 1 г = 10 монет); PlayMode smoke (сцена
+  стартует без ошибок Console, базовые взаимодействия); сборка
+  Builds/Prototype/GoldTon.exe запускается; скриншоты в Artifacts/screenshots/;
+  человек играет 15–20 минут и даёт feedback; Console без ошибок.
+- delegated assumptions: стартовая доступность всех инструментов и желоба;
+  размер залежей 2×24 ячейки; без куч и без высыпания на землю; Esc только
+  освобождает курсор (служебно, меню нет).
+- confidence: 92%
+```
+
+- [ ] HTML-макет минимального HUD прототипа в `Artifacts/ui-prototypes/prototype-hud/`
+  → Approval 1 (человек).
+- [ ] Runtime-логика в `Game.Runtime`: `EconomyRules`, `GoldLedger`, `DepositGrid`,
+  `SluiceCycle`, DTO/`BalanceConfig` (числа — GDD 13.1–13.2: порция 3 кг / 7 с /
+  1,5–2,5 г; загрузка 10 кг / 12 с / 3,5–5,5 г; ёмкость 5; самородок 2–5 г;
+  радиус подбора 1,8 м / 0,25 с; вода ≤ 3 м; монеты 1 г = 10).
+- [ ] Сцена `Act01_Verkhovye`: река, коса, 2 залежи (6×4), 6 самородков, 3 площадки,
+  лагерь-намёк, свет/камера URP.
+- [ ] `FirstPersonWalker` (Input System, `CharacterController`, захват курсора).
+- [ ] Взаимодействие и инструменты: руки (самородки), лоток (зачерпнуть/держать/
+  отпустить/ПКМ слить хвосты, только у воды), лопата (копок 1,2 с, одна загрузка,
+  загрузка в желоб / отказ при полном), желоб (постановка `B` на площадку, отмена
+  `ПКМ`/`Esc`, удаление `X` только пустым, 5 загрузок, 12 с последовательно,
+  `E` забрать концентрат).
+- [ ] Минимальный HUD на UI Toolkit (после Approval 1).
+- [ ] EditMode-тесты логики и PlayMode smoke.
+- [ ] Сборка `Builds/Prototype/GoldTon.exe`, запуск, скриншоты, лог без ошибок.
+- [ ] Ручная проверка человеком 15–20 минут; feedback записан в журнал.
+
+## Этап 2. Ассеты и стилевой пилот (после подтверждения петли)
+
+- [ ] Загрузка минимального набора из раздела 10 `GoldTon_Assets.md` в
+  `Artifacts/downloads/` → отбор в `Assets/ThirdParty/<PackName>/`; каждая позиция
+  в `Docs/CREDITS.md`, лицензии — в `Docs/licenses/`.
+- [ ] Обработка звука (ручей 30–45 с цикл, громкости, WAV/OGG доступными
+  средствами), шрифт Rubik (статические Regular/SemiBold/Bold + `OFL.txt`),
+  иконки game-icons.net (перекраска), текстуры частиц.
+- [ ] Стилевой пилот: берег, 6–8 деревьев/камней, вода, тёплый свет, лоток и
+  лопата в кадре, 2–3 звука; замер FPS/draw calls; скриншоты в
+  `Artifacts/screenshots/`.
+- [ ] Финальный HTML HUD и меню (`Tab`, `K`, `B`, `Esc`, тосты, финальный экран) в
+  `Artifacts/ui-prototypes/final/` → Approval 1.
+- [ ] Перенос в UI Toolkit (UXML/USS/C#, `UIDocument` + `PanelSettings`) → Approval 2;
+  side-by-side сравнение с HTML; проверка 16:9 / 16:10 / ultrawide.
+- [ ] Решение по составу ассетов; лишнее удалить, `CREDITS.md` актуализировать.
+
+## Этап 3. MVP «Верховье» (вертикальными срезами, билд после каждого)
+
+- [ ] **3.1 Экономика и прокачка:** 5 карточек × 5 уровней, автосдача 1 г = 10
+  монет, уровни 1–6, дерево 15 узлов + 3 венца (доступен один), экраны `Tab` и
+  `K`, `BalanceConfig`-тюнинг, EditMode-тесты цен/рангов/очков.
+- [ ] **3.2 Цели и флоу:** 7 целей с ретро-зачётом, подсказки, тосты, 3 залежи и
+  кучи, богатый карман, золотая рыбка, самородки из лотка, режимы `B`/`X` по GDD.
+- [ ] **3.3 Сохранение и меню:** автосейв JSON + `.bak` + атомарная запись,
+  `Esc`-меню и настройки, пауза в меню и при потере фокуса, финальный экран
+  «Ты прошёл демку!» и «Играть ещё»; тесты сериализации и миграции.
+- [ ] **3.4 Полировка:** реальные модели и материалы из шорт-листа, вода, VFX,
+  анимации от первого лица, звук и музыка, HUD по утверждённому макету.
+- [ ] Каждый срез: EditMode/PlayMode-тесты, сборка, скриншоты, обновление плана.
+
+## Этап 4. Плейтест, баланс и Definition of Done
+
+- [ ] 5–8 новых игроков; замеры времени целей, мест застревания, ощущений.
+- [ ] Тюнинг `BalanceConfig` по замерам; повторный прогон узких мест.
+- [ ] Чек-лист GDD 17.3: проходимость, время 45–60 мин, ощущения, сохранение,
+  60 FPS, возвраты `Tab`/`K`/`B`/`X`/`Esc`, содержание, чистота `CREDITS.md`,
+  Release-билд Windows x64 с чистого профиля без интернета.
+
+## Журнал передач
+
+### 15.12.2026 · Этап 0 — бутстрап
+
+- **Что сделано:** создан Unity-проект `G:\GoldTon` (Unity 6000.7.0f1, URP);
+  адаптированы правила в `.agents/global-agent-rules/` (3 файла + пайплайн UI с
+  заменой Minecraftorio на «Намыть тонну» + 2 pipeline-документа); заведены
+  корневой `AGENTS.md`, 4 сборки, структура папок, `Docs/CREDITS.md` и
+  `Docs/licenses/`; GDD и `GoldTon_Assets.md` обновлены до v1.1 (UI Toolkit,
+  архитектура по правилам, дорожная карта 0–7, ассеты — после прототипа);
+  manifest очищен от Cinemachine, Collab Proxy и UGUI, добавлен Test Framework.
+- **Проверка:** см. «Verification» в отчёте этапа 0 (batch-компиляция, тесты,
+  git-коммит).
+- **Границы:** ассеты не скачаны; игровой код и наполнение сцены не создавались
+  (это этап 1); шаблонная сцена `Act01_Verkhovye.unity` содержит только
+  стартовую камеру/свет URP.
+- **Следующее:** этап 1 — серый прототип «Верховья» (Feature Readiness выше).
