@@ -1,0 +1,270 @@
+using System;
+using GoldTon.Economy;
+
+namespace GoldTon.Goals
+{
+    /// <summary>
+    /// Presentation snapshot of the current goal for the top-left HUD block.
+    /// </summary>
+    public readonly struct GoalView
+    {
+        public GoalView(int number, int total, string title, float progress, string progressText, bool allDone)
+        {
+            Number = number;
+            Total = total;
+            Title = title;
+            Progress = progress;
+            ProgressText = progressText;
+            AllDone = allDone;
+        }
+
+        public int Number { get; }
+
+        public int Total { get; }
+
+        public string Title { get; }
+
+        public float Progress { get; }
+
+        public string ProgressText { get; }
+
+        public bool AllDone { get; }
+    }
+
+    /// <summary>
+    /// Chain of the seven MVP goals (GDD 11.3). Goals are strictly ordered, but every condition is
+    /// re-evaluated retroactively: progress made before a goal becomes active still counts.
+    /// </summary>
+    public sealed class GoalSystem
+    {
+        public const int GoalCount = 7;
+
+        private const int GoalFirstNuggets = 0;
+        private const int GoalPanGold = 1;
+        private const int GoalSluice = 2;
+        private const int GoalFirstUpgrade = 3;
+        private const int GoalRichPocket = 4;
+        private const int GoalFirstSkill = 5;
+        private const int GoalOneKilogram = 6;
+
+        private static readonly string[] Titles =
+        {
+            "Первые крупинки",
+            "Промыть по-настоящему",
+            "Свой желоб",
+            "Первое улучшение",
+            "Богатое гнездо",
+            "Первое очко",
+            "Тонна? Пока килограмм"
+        };
+
+        private readonly BalanceConfig _balance;
+        private readonly bool[] _completed = new bool[GoalCount];
+        private int _activeIndex;
+        private int _nuggetsCollected;
+        private long _panGoldDg;
+        private int _washedLoads;
+        private bool _sluiceInstalled;
+        private int _purchases;
+        private bool _richTaken;
+        private int _skillPointsSpent;
+        private long _totalGoldDg;
+
+        public GoalSystem(BalanceConfig balance)
+        {
+            _balance = balance ?? throw new ArgumentNullException(nameof(balance));
+        }
+
+        public event Action<int> GoalCompleted;
+
+        public event Action ProgressChanged;
+
+        public int ActiveIndex => _activeIndex;
+
+        public bool AllDone => _activeIndex >= GoalCount;
+
+        public int CompletedCount
+        {
+            get
+            {
+                int count = 0;
+                for (int i = 0; i < GoalCount; i++)
+                {
+                    if (_completed[i])
+                    {
+                        count++;
+                    }
+                }
+
+                return count;
+            }
+        }
+
+        public bool IsCompleted(int index)
+        {
+            return index >= 0 && index < GoalCount && _completed[index];
+        }
+
+        public static string GetTitle(int index)
+        {
+            return Titles[index];
+        }
+
+        public void RegisterNugget()
+        {
+            _nuggetsCollected++;
+            Update();
+        }
+
+        public void RegisterPanGold(long creditedDg)
+        {
+            if (creditedDg <= 0)
+            {
+                return;
+            }
+
+            _panGoldDg += creditedDg;
+            Update();
+        }
+
+        public void RegisterSluiceInstalled()
+        {
+            _sluiceInstalled = true;
+            Update();
+        }
+
+        public void RegisterWashedLoads(int totalWashedLoads)
+        {
+            if (totalWashedLoads <= _washedLoads)
+            {
+                return;
+            }
+
+            _washedLoads = totalWashedLoads;
+            Update();
+        }
+
+        public void RegisterPurchase()
+        {
+            _purchases++;
+            Update();
+        }
+
+        public void RegisterRichTaken()
+        {
+            if (_richTaken)
+            {
+                return;
+            }
+
+            _richTaken = true;
+            Update();
+        }
+
+        public void RegisterSkillPointsSpent(int totalSpent)
+        {
+            if (totalSpent == _skillPointsSpent)
+            {
+                return;
+            }
+
+            _skillPointsSpent = totalSpent;
+            Update();
+        }
+
+        public void RegisterTotalGold(long totalDg)
+        {
+            if (totalDg == _totalGoldDg)
+            {
+                return;
+            }
+
+            _totalGoldDg = totalDg;
+            Update();
+        }
+
+        private void Update()
+        {
+            while (_activeIndex < GoalCount && IsSatisfied(_activeIndex))
+            {
+                _completed[_activeIndex] = true;
+                int completed = _activeIndex;
+                _activeIndex++;
+                GoalCompleted?.Invoke(completed);
+            }
+
+            // Every Register* call that reaches Update is a real state change (all of them guard against
+            // duplicate values), so the HUD refreshes the goal block and its numeric progress.
+            ProgressChanged?.Invoke();
+        }
+
+        private bool IsSatisfied(int index)
+        {
+            switch (index)
+            {
+                case GoalFirstNuggets:
+                    return _nuggetsCollected >= _balance.GoalNuggets;
+                case GoalPanGold:
+                    return _panGoldDg >= _balance.GoalPanGoldDg;
+                case GoalSluice:
+                    return _sluiceInstalled && _washedLoads >= _balance.GoalSluiceLoads;
+                case GoalFirstUpgrade:
+                    return _purchases >= 1;
+                case GoalRichPocket:
+                    return _richTaken;
+                case GoalFirstSkill:
+                    return _skillPointsSpent >= 1;
+                case GoalOneKilogram:
+                    return _totalGoldDg >= _balance.GoalGoldDg;
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>
+        /// Current goal snapshot for the HUD. When all seven goals are done it returns the finished state.
+        /// </summary>
+        public GoalView GetCurrentGoal()
+        {
+            if (_activeIndex >= GoalCount)
+            {
+                return new GoalView(GoalCount, GoalCount, Titles[GoalCount - 1], 1f, "Верховье пройдено", true);
+            }
+
+            switch (_activeIndex)
+            {
+                case GoalFirstNuggets:
+                    return new GoalView(1, GoalCount, Titles[0], Clamp01((float)_nuggetsCollected / _balance.GoalNuggets), $"{Math.Min(_nuggetsCollected, _balance.GoalNuggets)} / {_balance.GoalNuggets} самородков", false);
+                case GoalPanGold:
+                    return new GoalView(2, GoalCount, Titles[1], Clamp01((float)_panGoldDg / _balance.GoalPanGoldDg), $"{FormatTenths(_panGoldDg)} / {FormatWholeGrams(_balance.GoalPanGoldDg)} г лотком", false);
+                case GoalSluice:
+                    return new GoalView(3, GoalCount, Titles[2], Clamp01((float)_washedLoads / _balance.GoalSluiceLoads), $"{Math.Min(_washedLoads, _balance.GoalSluiceLoads)} / {_balance.GoalSluiceLoads} загрузки", false);
+                case GoalFirstUpgrade:
+                    return new GoalView(4, GoalCount, Titles[3], 0f, "Купите любое улучшение (TAB)", false);
+                case GoalRichPocket:
+                    return new GoalView(5, GoalCount, Titles[4], 0f, "Вскройте богатый карман у старых корней", false);
+                case GoalFirstSkill:
+                    return new GoalView(6, GoalCount, Titles[5], 0f, "Вложите первое очко навыка (K)", false);
+                default:
+                    return new GoalView(7, GoalCount, Titles[6], Clamp01((float)_totalGoldDg / _balance.GoalGoldDg), $"{FormatWholeGrams(_totalGoldDg)} / {FormatWholeGrams(_balance.GoalGoldDg)} г", false);
+            }
+        }
+
+        private static float Clamp01(float value)
+        {
+            return value < 0f ? 0f : (value > 1f ? 1f : value);
+        }
+
+        private static string FormatTenths(long dg)
+        {
+            long whole = dg / 10L;
+            long tenth = dg % 10L;
+            return $"{whole},{tenth}";
+        }
+
+        private static string FormatWholeGrams(long dg)
+        {
+            return (dg / 10L).ToString();
+        }
+    }
+}

@@ -47,22 +47,25 @@ project-specific instruction wins; call out the override when it matters.
 
 - **Этап 0 — бутстрап: выполнен** (проект, правила, документы v1.1, 4 сборки,
   пакеты, git). См. `gamedesign/DEVELOPMENT_PLAN.md`.
-- **Этап 1 — серый прототип «Верховья»: реализован** (EditMode 32/32,
-  PlayMode 11/11, сборка `Builds/Prototype/GoldTon.exe`); ручная проверка
-  человеком ещё не завершена.
-- **Этап 2 — ассеты и стилевой пилот: идёт.** Ассеты скачаны и отобраны в
+- **Этап 1 — серый прототип «Верховья»: завершён** (ручная проверка человеком
+  пройдена; HUD этапа 1 заменён финальным HUD в UI Toolkit).
+- **Этап 2 — ассеты и стилевой пилот: завершён.** Ассеты в
   `Assets/ThirdParty/` (`Docs/CREDITS.md`, `Docs/licenses/`); сцена
-  `Act01_Verkhovye` пересобрана как стилевой пилот (`Act01SceneBuilder.Build()`,
-  сборка `Builds/Pilot/GoldTonPilot.exe`, FPS≈1240 после правок по отзыву,
-  коллайдеры декора, ПКМ лотка возвращает порцию в ячейку — нужно внести в
-  GDD v1.2);
-  финальный HTML HUD и меню — `Artifacts/ui-prototypes/final/` (19 состояний,
-  `?state=<id>`, `?clean=1`; **Approval 1 получен 16.12.2026**).
-  **Следующий шаг — перенос финального HUD и меню в UI Toolkit → Approval 2**
-  (Rubik FontAsset в UI Toolkit пока не решён; GDD-правка про возврат порции по
-  ПКМ — после подтверждения, v1.2).
-- **Следующий — этап 3: MVP «Верховье» срезами 3.1–3.4** — после Approval 1/2
-  по финальному HUD.
+  `Act01_Verkhovye` — арт-версия (`Act01SceneBuilder.Build()`, сборка
+  `Builds/Pilot/GoldTonPilot.exe`); финальный HTML HUD и меню —
+  `Artifacts/ui-prototypes/final/` (19 состояний; **Approval 1 получен
+  16.12.2026**). ПКМ лотка возвращает порцию в ячейку — нужно внести в GDD v1.2
+  после подтверждения.
+- **Этап 3 — MVP «Верховье»: идёт.** Сделаны: перенос финального HUD и меню в
+  UI Toolkit (`HudView` + `MenuView`: `Tab`/`K`/`B`/`Esc`/финал, пауза мира,
+  клавиатура и мышь) и срез **3.1** (`PlayerProgression` — 5 апгрейдов × 5,
+  уровни 1–6, 15 навыков + 3 венца, бонусы; `GoalSystem` — 7 целей с
+  ретро-зачётом; монеты — расходуемый баланс). EditMode 40/40, PlayMode 17/17,
+  сборка `Builds/Pilot/GoldTonPilot.exe`, скриншоты `stage3-*.png`. Шрифт —
+  встроенный UI Toolkit (Rubik FontAsset пока не решён).
+  **Следующий шаг — Approval 2 (человек): HUD и меню в Unity vs HTML**, затем
+  срез 3.2 (наполнение мира: 3-я залежь, кучи, богатый карман, рыбка,
+  самородки из лотка, гейтинг инструментов) и 3.3 (сохранение).
 - Закрывая этап, обновить `gamedesign/DEVELOPMENT_PLAN.md` и этот раздел.
 
 ## Architecture Boundaries

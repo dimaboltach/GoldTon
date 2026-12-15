@@ -1,0 +1,1604 @@
+using System;
+using System.Collections.Generic;
+using GoldTon.Audio;
+using GoldTon.Goals;
+using GoldTon.Progression;
+using GoldTon.World;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.SceneManagement;
+using UnityEngine.UIElements;
+
+namespace GoldTon.UI
+{
+    public enum MenuScreen
+    {
+        None,
+        Inventory,
+        Skills,
+        Build,
+        Pause,
+        Final
+    }
+
+    /// <summary>
+    /// Full-screen menus transferred from the approved final HTML prototype (UI Toolkit):
+    /// Tab (upgrades), K (skill tree), B (build panel), Esc (pause/settings) and the final screen.
+    /// Opens on Input System callbacks, pauses the world (timeScale 0, cursor released), supports
+    /// keyboard navigation and pointer clicks, and renders only on state changes.
+    /// </summary>
+    [RequireComponent(typeof(UIDocument))]
+    public sealed class MenuView : MonoBehaviour
+    {
+        private const int MenuRowCount = 8;
+        private const int FinalButtonCount = 3;
+
+        private static readonly string[] CardIconClasses = { "card-icon--gold", "card-icon--bucket", "card-icon--spade", "card-icon--mine", "card-icon--stack" };
+        private static readonly string[] BranchIconClasses = { "branch-icon--gold", "branch-icon--miner", "branch-icon--spade" };
+        private static readonly string[] NodeGoldClasses = { "node-icon--gold", "node-icon--miner-gold", "node-icon--spade-gold" };
+        private static readonly string[] NodeMutedClasses = { "node-icon--muted", "node-icon--miner-muted", "node-icon--spade-muted" };
+        private static readonly string[] LevelTitles = { "Новичок", "Новичок", "Новичок", "Новичок", "Старатель", "Старатель" };
+
+        [SerializeField] private GameSession _session;
+        [SerializeField] private StyleSheet _styleSheet;
+        [SerializeField] private StageAudio _stageAudio;
+
+        private UIDocument _document;
+        private VisualElement _overlayRoot;
+        private InputAction _inventoryAction;
+        private InputAction _skillsAction;
+        private InputAction _buildAction;
+        private InputAction _escapeAction;
+        private InputAction _submitAction;
+        private InputAction _upAction;
+        private InputAction _downAction;
+        private InputAction _leftAction;
+        private InputAction _rightAction;
+        private InputAction _resetAction;
+        private bool _endSubscribed;
+
+        // Inventory state
+        private UpgradeTab _activeTab = UpgradeTab.Tools;
+        private int _selectedCard;
+
+        // Skills state
+        private int _selectedSkill = 3;
+
+        // Build state
+        private int _selectedBuildRow;
+
+        // Pause state
+        private int _selectedMenuRow;
+        private bool _confirmReset;
+        private int _confirmChoice;
+        private float _overallVolume = 0.8f;
+        private float _musicVolume = 0.6f;
+        private float _sfxVolume = 0.75f;
+        private float _sensitivity = 0.5f;
+        private bool _invertY;
+        private bool _fullscreen = true;
+
+        // Final screen state
+        private int _finalSelection;
+        private float _playStartRealtime;
+
+        public MenuScreen CurrentScreen { get; private set; } = MenuScreen.None;
+
+        public bool IsOpen => CurrentScreen != MenuScreen.None;
+
+        public event Action ScreenChanged;
+
+        public void Configure(GameSession session, StyleSheet styleSheet, StageAudio stageAudio)
+        {
+            _session = session;
+            _styleSheet = styleSheet;
+            _stageAudio = stageAudio;
+        }
+
+        // ------------------------------------------------------------------ Lifecycle
+
+        private void Awake()
+        {
+            BuildActions();
+            _playStartRealtime = Time.realtimeSinceStartup;
+        }
+
+        private void OnEnable()
+        {
+            _document = GetComponent<UIDocument>();
+            if (_document != null)
+            {
+                VisualElement root = _document.rootVisualElement;
+                if (root != null)
+                {
+                    if (_styleSheet != null && !root.styleSheets.Contains(_styleSheet))
+                    {
+                        root.styleSheets.Add(_styleSheet);
+                    }
+
+                    _overlayRoot = root.Q<VisualElement>("overlay-root");
+                }
+            }
+
+            SubscribeSession();
+            EnableActions();
+        }
+
+        private void Start()
+        {
+            if (_session == null || Array.IndexOf(Environment.GetCommandLineArgs(), "-finalScreen") < 0)
+            {
+                return;
+            }
+
+            // QA flag (like -noHud): previews the final screen without playing to 1 kg. Five nuggets,
+            // 50 g washed with the pan and the rest of the 1 000 g goal are credited so the stats are not empty.
+            int collected = 0;
+            NuggetView[] nuggets = _session.Nuggets;
+            for (int i = 0; i < nuggets.Length && collected < _session.Balance.GoalNuggets; i++)
+            {
+                if (_session.TryCollectNugget(nuggets[i]))
+                {
+                    collected++;
+                }
+            }
+
+            _session.CreditPanGold(_session.Balance.GoalPanGoldDg);
+            long remaining = _session.Balance.GoalGoldDg - _session.TotalGoldDg;
+            if (remaining > 0L)
+            {
+                _session.CreditGold(remaining);
+            }
+
+            OpenScreen(MenuScreen.Final);
+        }
+
+        private void OnDisable()
+        {
+            DisableActions();
+            UnsubscribeSession();
+            if (CurrentScreen != MenuScreen.None)
+            {
+                CurrentScreen = MenuScreen.None;
+                _session?.NotifyMenuOpen(false);
+                Time.timeScale = 1f;
+            }
+        }
+
+        private void OnDestroy()
+        {
+            DisposeActions();
+        }
+
+        private void SubscribeSession()
+        {
+            if (_session == null || _endSubscribed)
+            {
+                return;
+            }
+
+            _session.GoalCompleted += OnGoalCompleted;
+            _endSubscribed = true;
+        }
+
+        private void UnsubscribeSession()
+        {
+            if (_session == null || !_endSubscribed)
+            {
+                return;
+            }
+
+            _session.GoalCompleted -= OnGoalCompleted;
+            _endSubscribed = false;
+        }
+
+        private void OnGoalCompleted(int index)
+        {
+            if (index == GoalSystem.GoalCount - 1)
+            {
+                // Short breath before the final screen (GDD 12.3: 0.6 s pause).
+                _overlayRoot?.schedule.Execute(() =>
+                {
+                    if (CurrentScreen == MenuScreen.None && _session != null && _session.Goals != null && _session.Goals.AllDone)
+                    {
+                        OpenScreen(MenuScreen.Final);
+                    }
+                }).StartingIn(650);
+            }
+            else if (CurrentScreen == MenuScreen.Inventory || CurrentScreen == MenuScreen.Skills)
+            {
+                Rebuild();
+            }
+        }
+
+        // ------------------------------------------------------------------ Input actions
+
+        private void BuildActions()
+        {
+            _inventoryAction = new InputAction("Inventory", InputActionType.Button, "<Keyboard>/tab");
+            _skillsAction = new InputAction("Skills", InputActionType.Button, "<Keyboard>/k");
+            _buildAction = new InputAction("BuildMenu", InputActionType.Button, "<Keyboard>/b");
+            _escapeAction = new InputAction("MenuEscape", InputActionType.Button, "<Keyboard>/escape");
+            _submitAction = new InputAction("MenuSubmit", InputActionType.Button, "<Keyboard>/enter");
+            _submitAction.AddBinding("<Keyboard>/numpadEnter");
+            _submitAction.AddBinding("<Keyboard>/space");
+            _upAction = new InputAction("MenuUp", InputActionType.Button, "<Keyboard>/upArrow");
+            _upAction.AddBinding("<Keyboard>/w");
+            _downAction = new InputAction("MenuDown", InputActionType.Button, "<Keyboard>/downArrow");
+            _downAction.AddBinding("<Keyboard>/s");
+            _leftAction = new InputAction("MenuLeft", InputActionType.Button, "<Keyboard>/leftArrow");
+            _leftAction.AddBinding("<Keyboard>/a");
+            _rightAction = new InputAction("MenuRight", InputActionType.Button, "<Keyboard>/rightArrow");
+            _rightAction.AddBinding("<Keyboard>/d");
+            _resetAction = new InputAction("MenuReset", InputActionType.Button, "<Keyboard>/r");
+
+            _inventoryAction.performed += OnInventoryPerformed;
+            _skillsAction.performed += OnSkillsPerformed;
+            _buildAction.performed += OnBuildPerformed;
+            _escapeAction.performed += OnEscapePerformed;
+            _submitAction.performed += OnSubmitPerformed;
+            _upAction.performed += OnUpPerformed;
+            _downAction.performed += OnDownPerformed;
+            _leftAction.performed += OnLeftPerformed;
+            _rightAction.performed += OnRightPerformed;
+            _resetAction.performed += OnResetPerformed;
+        }
+
+        private void EnableActions()
+        {
+            _inventoryAction?.Enable();
+            _skillsAction?.Enable();
+            _buildAction?.Enable();
+            _escapeAction?.Enable();
+            _submitAction?.Enable();
+            _upAction?.Enable();
+            _downAction?.Enable();
+            _leftAction?.Enable();
+            _rightAction?.Enable();
+            _resetAction?.Enable();
+        }
+
+        private void DisableActions()
+        {
+            _inventoryAction?.Disable();
+            _skillsAction?.Disable();
+            _buildAction?.Disable();
+            _escapeAction?.Disable();
+            _submitAction?.Disable();
+            _upAction?.Disable();
+            _downAction?.Disable();
+            _leftAction?.Disable();
+            _rightAction?.Disable();
+            _resetAction?.Disable();
+        }
+
+        private void DisposeActions()
+        {
+            _inventoryAction?.Dispose();
+            _skillsAction?.Dispose();
+            _buildAction?.Dispose();
+            _escapeAction?.Dispose();
+            _submitAction?.Dispose();
+            _upAction?.Dispose();
+            _downAction?.Dispose();
+            _leftAction?.Dispose();
+            _rightAction?.Dispose();
+            _resetAction?.Dispose();
+        }
+
+        // ------------------------------------------------------------------ Open / close
+
+        public void OpenScreen(MenuScreen screen)
+        {
+            if (_session == null || _overlayRoot == null || CurrentScreen == screen || CurrentScreen == MenuScreen.Final)
+            {
+                return;
+            }
+
+            if (screen == MenuScreen.Inventory || screen == MenuScreen.Skills || screen == MenuScreen.Build)
+            {
+                if (_session.IsBuildMode || _session.IsRemoveMode)
+                {
+                    return;
+                }
+            }
+
+            CurrentScreen = screen;
+            _session.CancelModes();
+            _session.NotifyMenuOpen(true);
+            _session.Walker?.UnlockCursor();
+            Time.timeScale = 0f;
+
+            switch (screen)
+            {
+                case MenuScreen.Inventory:
+                    _activeTab = UpgradeTab.Tools;
+                    _selectedCard = 0;
+                    break;
+                case MenuScreen.Skills:
+                    _selectedSkill = 3;
+                    break;
+                case MenuScreen.Build:
+                    _selectedBuildRow = 0;
+                    break;
+                case MenuScreen.Pause:
+                    _confirmReset = false;
+                    _confirmChoice = 0;
+                    _selectedMenuRow = 0;
+                    if (_session.Walker != null)
+                    {
+                        _sensitivity = Mathf.InverseLerp(0.04f, 0.20f, _session.Walker.LookSensitivity);
+                        _invertY = _session.Walker.InvertY;
+                    }
+
+                    _fullscreen = Screen.fullScreen;
+                    break;
+                case MenuScreen.Final:
+                    _finalSelection = 0;
+                    Time.timeScale = 0f;
+                    break;
+            }
+
+            Rebuild();
+            ScreenChanged?.Invoke();
+        }
+
+        public void CloseScreen()
+        {
+            if (CurrentScreen == MenuScreen.None || _session == null)
+            {
+                return;
+            }
+
+            CurrentScreen = MenuScreen.None;
+            _overlayRoot?.Clear();
+            Time.timeScale = 1f;
+            _session.NotifyMenuOpen(false);
+            _session.Walker?.LockCursor();
+            ScreenChanged?.Invoke();
+        }
+
+        private void RestartGame()
+        {
+            Time.timeScale = 1f;
+            _session.NotifyMenuOpen(false);
+            Scene scene = SceneManager.GetActiveScene();
+            SceneManager.LoadScene(scene.buildIndex);
+        }
+
+        private void ExitGame()
+        {
+            Time.timeScale = 1f;
+            _session.NotifyMenuOpen(false);
+            Application.Quit();
+        }
+
+        // ------------------------------------------------------------------ Input handlers
+
+        private void OnInventoryPerformed(InputAction.CallbackContext context)
+        {
+            if (CurrentScreen == MenuScreen.Inventory)
+            {
+                CloseScreen();
+            }
+            else if (CurrentScreen == MenuScreen.None)
+            {
+                OpenScreen(MenuScreen.Inventory);
+            }
+        }
+
+        private void OnSkillsPerformed(InputAction.CallbackContext context)
+        {
+            if (CurrentScreen == MenuScreen.Skills)
+            {
+                CloseScreen();
+            }
+            else if (CurrentScreen == MenuScreen.None)
+            {
+                OpenScreen(MenuScreen.Skills);
+            }
+        }
+
+        private void OnBuildPerformed(InputAction.CallbackContext context)
+        {
+            if (CurrentScreen == MenuScreen.Build)
+            {
+                CloseScreen();
+            }
+            else if (CurrentScreen == MenuScreen.None)
+            {
+                OpenScreen(MenuScreen.Build);
+            }
+        }
+
+        private void OnEscapePerformed(InputAction.CallbackContext context)
+        {
+            if (CurrentScreen == MenuScreen.None)
+            {
+                if (_session != null && (_session.IsBuildMode || _session.IsRemoveMode))
+                {
+                    return;
+                }
+
+                OpenScreen(MenuScreen.Pause);
+                return;
+            }
+
+            if (CurrentScreen == MenuScreen.Final)
+            {
+                return;
+            }
+
+            if (CurrentScreen == MenuScreen.Pause && _confirmReset)
+            {
+                _confirmReset = false;
+                Rebuild();
+                return;
+            }
+
+            CloseScreen();
+        }
+
+        private void OnSubmitPerformed(InputAction.CallbackContext context)
+        {
+            switch (CurrentScreen)
+            {
+                case MenuScreen.Inventory:
+                    BuySelectedCard();
+                    break;
+                case MenuScreen.Skills:
+                    InvestSelectedSkill();
+                    break;
+                case MenuScreen.Build:
+                    TryInstallSluiceFromMenu();
+                    break;
+                case MenuScreen.Pause:
+                    ActivateSelectedMenuRow();
+                    break;
+                case MenuScreen.Final:
+                    ActivateFinalButton(_finalSelection);
+                    break;
+            }
+        }
+
+        private void OnUpPerformed(InputAction.CallbackContext context)
+        {
+            MoveSelection(-1, false);
+        }
+
+        private void OnDownPerformed(InputAction.CallbackContext context)
+        {
+            MoveSelection(1, false);
+        }
+
+        private void OnLeftPerformed(InputAction.CallbackContext context)
+        {
+            MoveSelection(-1, true);
+        }
+
+        private void OnRightPerformed(InputAction.CallbackContext context)
+        {
+            MoveSelection(1, true);
+        }
+
+        private void OnResetPerformed(InputAction.CallbackContext context)
+        {
+            if (CurrentScreen == MenuScreen.Skills && _session != null && _session.Progression != null)
+            {
+                if (_session.Progression.TryResetSkills())
+                {
+                    Rebuild();
+                }
+            }
+        }
+
+        private void MoveSelection(int direction, bool horizontal)
+        {
+            switch (CurrentScreen)
+            {
+                case MenuScreen.Inventory:
+                    if (horizontal)
+                    {
+                        ShiftTab(direction);
+                    }
+                    else
+                    {
+                        int count = GetVisibleUpgrades(_activeTab).Count;
+                        if (count > 0)
+                        {
+                            _selectedCard = (_selectedCard + direction + count) % count;
+                            Rebuild();
+                        }
+                    }
+
+                    break;
+                case MenuScreen.Skills:
+                    _selectedSkill = (_selectedSkill + direction + PlayerProgression.SkillCount) % PlayerProgression.SkillCount;
+                    Rebuild();
+                    break;
+                case MenuScreen.Build:
+                    _selectedBuildRow = (_selectedBuildRow + direction + 3) % 3;
+                    Rebuild();
+                    break;
+                case MenuScreen.Pause:
+                    MovePauseSelection(direction, horizontal);
+                    break;
+                case MenuScreen.Final:
+                    _finalSelection = (_finalSelection + direction + FinalButtonCount) % FinalButtonCount;
+                    Rebuild();
+                    break;
+            }
+        }
+
+        private void MovePauseSelection(int direction, bool horizontal)
+        {
+            if (_confirmReset)
+            {
+                _confirmChoice = 1 - _confirmChoice;
+                Rebuild();
+                return;
+            }
+
+            if (horizontal && _selectedMenuRow >= 0 && _selectedMenuRow <= 5)
+            {
+                AdjustPauseRow(_selectedMenuRow, direction);
+                return;
+            }
+
+            _selectedMenuRow = (_selectedMenuRow + direction + MenuRowCount) % MenuRowCount;
+            Rebuild();
+        }
+
+        private void AdjustPauseRow(int row, int direction)
+        {
+            const float step = 0.05f;
+            switch (row)
+            {
+                case 0:
+                    _overallVolume = Mathf.Clamp01(_overallVolume + (direction * step));
+                    ApplyAudioSettings();
+                    break;
+                case 1:
+                    _musicVolume = Mathf.Clamp01(_musicVolume + (direction * step));
+                    ApplyAudioSettings();
+                    break;
+                case 2:
+                    _sfxVolume = Mathf.Clamp01(_sfxVolume + (direction * step));
+                    ApplyAudioSettings();
+                    break;
+                case 3:
+                    _sensitivity = Mathf.Clamp01(_sensitivity + (direction * step));
+                    ApplySensitivity();
+                    break;
+                case 4:
+                    _invertY = !_invertY;
+                    ApplySensitivity();
+                    break;
+                case 5:
+                    _fullscreen = !_fullscreen;
+                    Screen.fullScreen = _fullscreen;
+                    break;
+            }
+
+            Rebuild();
+        }
+
+        private void ActivateSelectedMenuRow()
+        {
+            if (_confirmReset)
+            {
+                if (_confirmChoice == 1)
+                {
+                    RestartGame();
+                }
+                else
+                {
+                    _confirmReset = false;
+                    Rebuild();
+                }
+
+                return;
+            }
+
+            switch (_selectedMenuRow)
+            {
+                case 0:
+                    CloseScreen();
+                    break;
+                case 4:
+                case 5:
+                    AdjustPauseRow(_selectedMenuRow, 1);
+                    break;
+                case 6:
+                    _confirmReset = true;
+                    _confirmChoice = 0;
+                    Rebuild();
+                    break;
+                case 7:
+                    ExitGame();
+                    break;
+            }
+        }
+
+        private void ApplyAudioSettings()
+        {
+            AudioListener.volume = Mathf.Clamp01(_overallVolume);
+            _stageAudio?.SetVolumeScales(_musicVolume, _sfxVolume, _sfxVolume);
+        }
+
+        private void ApplySensitivity()
+        {
+            if (_session != null && _session.Walker != null)
+            {
+                _session.Walker.LookSensitivity = Mathf.Lerp(0.04f, 0.20f, _sensitivity);
+                _session.Walker.InvertY = _invertY;
+            }
+        }
+
+        // ------------------------------------------------------------------ Actions
+
+        private static List<int> GetVisibleUpgrades(UpgradeTab tab)
+        {
+            var result = new List<int>(3);
+            for (int i = 0; i < PlayerProgression.UpgradeCount; i++)
+            {
+                if (PlayerProgression.GetUpgradeDef(i).Tab == tab)
+                {
+                    result.Add(i);
+                }
+            }
+
+            return result;
+        }
+
+        private void ShiftTab(int direction)
+        {
+            _activeTab = (UpgradeTab)((((int)_activeTab + direction) + 3) % 3);
+            _selectedCard = 0;
+            Rebuild();
+        }
+
+        private void BuySelectedCard()
+        {
+            if (_session == null || _session.Progression == null)
+            {
+                return;
+            }
+
+            List<int> visible = GetVisibleUpgrades(_activeTab);
+            if (_selectedCard < 0 || _selectedCard >= visible.Count)
+            {
+                return;
+            }
+
+            _session.Progression.TryBuyUpgrade(visible[_selectedCard]);
+            Rebuild();
+        }
+
+        private void InvestSelectedSkill()
+        {
+            if (_session == null || _session.Progression == null)
+            {
+                return;
+            }
+
+            _session.Progression.TryInvestSkill(_selectedSkill);
+            Rebuild();
+        }
+
+        private void TryInstallSluiceFromMenu()
+        {
+            if (_session == null || _session.IsSluiceInstalled)
+            {
+                return;
+            }
+
+            if (_selectedBuildRow != 0)
+            {
+                return;
+            }
+
+            CloseScreen();
+            _session.TryEnterBuildMode();
+        }
+
+        private void ActivateFinalButton(int index)
+        {
+            switch (index)
+            {
+                case 0:
+                    CloseScreen();
+                    break;
+                case 1:
+                    RestartGame();
+                    break;
+                case 2:
+                    ExitGame();
+                    break;
+            }
+        }
+
+        // ------------------------------------------------------------------ Element helpers
+
+        private static VisualElement El(string className)
+        {
+            var element = new VisualElement();
+            if (!string.IsNullOrEmpty(className))
+            {
+                element.AddToClassList(className);
+            }
+
+            return element;
+        }
+
+        private static VisualElement Decor(string className)
+        {
+            var element = new VisualElement { pickingMode = PickingMode.Ignore };
+            if (!string.IsNullOrEmpty(className))
+            {
+                element.AddToClassList(className);
+            }
+
+            return element;
+        }
+
+        private static Label Lbl(string text, string className)
+        {
+            var label = new Label(text ?? string.Empty) { pickingMode = PickingMode.Ignore };
+            if (!string.IsNullOrEmpty(className))
+            {
+                label.AddToClassList(className);
+            }
+
+            return label;
+        }
+
+        private static Label Keycap(string key, bool dark)
+        {
+            Label label = Lbl(key, "keycap");
+            if (dark)
+            {
+                label.AddToClassList("keycap--dark");
+            }
+
+            return label;
+        }
+
+        private static Button MakeButton(string text, string variantClass, Action onClick)
+        {
+            var button = new Button(() => onClick?.Invoke()) { text = text };
+            button.AddToClassList("btn");
+            if (!string.IsNullOrEmpty(variantClass))
+            {
+                string[] parts = variantClass.Split(' ');
+                for (int i = 0; i < parts.Length; i++)
+                {
+                    if (!string.IsNullOrEmpty(parts[i]))
+                    {
+                        button.AddToClassList(parts[i]);
+                    }
+                }
+            }
+
+            return button;
+        }
+
+        private static VisualElement BuildCoinsChip(long coins)
+        {
+            VisualElement chip = Decor("win-chip");
+            VisualElement badge = Decor("coin-badge");
+            badge.Add(Decor("coin-icon"));
+            chip.Add(badge);
+            chip.Add(Lbl(HudFormatting.FormatInteger(coins), "win-chip-value"));
+            chip.Add(Lbl("монет", "win-chip-caption"));
+            return chip;
+        }
+
+        private static VisualElement BuildFoot(string leftText, params string[][] hints)
+        {
+            VisualElement foot = Decor("win-foot");
+            foot.Add(Lbl(leftText, "foot-text"));
+            VisualElement hintsRow = Decor("foot-hints");
+            for (int i = 0; i < hints.Length; i++)
+            {
+                VisualElement hint = Decor("foot-hint");
+                hint.Add(Keycap(hints[i][0], true));
+                hint.Add(Lbl(hints[i][1], "foot-hint-text"));
+                hintsRow.Add(hint);
+            }
+
+            foot.Add(hintsRow);
+            return foot;
+        }
+
+        private static VisualElement BuildHead(string title, string subtitle, VisualElement right = null)
+        {
+            VisualElement head = Decor("win-head");
+            VisualElement textCol = Decor(null);
+            textCol.Add(Lbl(title, "win-title"));
+            if (!string.IsNullOrEmpty(subtitle))
+            {
+                textCol.Add(Lbl(subtitle, "win-sub"));
+            }
+
+            head.Add(textCol);
+            if (right != null)
+            {
+                head.Add(right);
+            }
+
+            return head;
+        }
+
+        // ------------------------------------------------------------------ Rebuild router
+
+        private void Rebuild()
+        {
+            if (_overlayRoot == null)
+            {
+                return;
+            }
+
+            _overlayRoot.Clear();
+            switch (CurrentScreen)
+            {
+                case MenuScreen.Inventory:
+                    _overlayRoot.Add(BuildInventoryScreen());
+                    break;
+                case MenuScreen.Skills:
+                    _overlayRoot.Add(BuildSkillsScreen());
+                    break;
+                case MenuScreen.Build:
+                    _overlayRoot.Add(BuildBuildScreen());
+                    break;
+                case MenuScreen.Pause:
+                    _overlayRoot.Add(BuildPauseScreen());
+                    break;
+                case MenuScreen.Final:
+                    _overlayRoot.Add(BuildFinalScreen());
+                    break;
+            }
+        }
+
+        // ------------------------------------------------------------------ Tab: Inventory
+
+        private VisualElement BuildInventoryScreen()
+        {
+            PlayerProgression progression = _session.Progression;
+            VisualElement layer = El("overlay-layer");
+            VisualElement window = El("window");
+            window.AddToClassList("win-tab");
+            window.Add(BuildHead("СНАРЯЖЕНИЕ", "Улучшения покупаются за монеты и действуют сразу, в том числе на установленный желоб", BuildCoinsChip(_session.Coins)));
+
+            // Tools strip with current upgrade levels.
+            VisualElement strip = Decor("tools-strip");
+            for (int i = 0; i < PlayerProgression.UpgradeCount; i++)
+            {
+                UpgradeDef def = PlayerProgression.GetUpgradeDef(i);
+                VisualElement chip = Decor("tool-chip");
+                VisualElement icon = Decor("tool-chip-icon");
+                icon.AddToClassList(CardIconClasses[i]);
+                chip.Add(icon);
+                chip.Add(Lbl(def.Name, "tool-chip-name"));
+                chip.Add(Lbl($"ур. {progression.GetUpgradeLevel(i)}", "tool-chip-level"));
+                strip.Add(chip);
+            }
+
+            window.Add(strip);
+
+            // Tabs.
+            VisualElement tabs = Decor("tabs");
+            for (int t = 0; t < 3; t++)
+            {
+                var tab = (UpgradeTab)t;
+                string tabName = tab == UpgradeTab.Tools ? "Инструменты" : (tab == UpgradeTab.Mechanization ? "Механизация" : "Промывка");
+                Button tabButton = MakeButton(tabName, null, () =>
+                {
+                    _activeTab = tab;
+                    _selectedCard = 0;
+                    Rebuild();
+                });
+                tabButton.AddToClassList("tab");
+                tabButton.EnableInClassList("is-active", tab == _activeTab);
+                tabs.Add(tabButton);
+            }
+
+            window.Add(tabs);
+
+            // Cards.
+            VisualElement cards = Decor("cards");
+            List<int> visible = GetVisibleUpgrades(_activeTab);
+            for (int v = 0; v < visible.Count; v++)
+            {
+                int upgradeIndex = visible[v];
+                int visibleIndex = v;
+                UpgradeDef def = PlayerProgression.GetUpgradeDef(upgradeIndex);
+                int level = progression.GetUpgradeLevel(upgradeIndex);
+                int maxLevel = progression.UpgradeMaxLevel;
+                int price = progression.GetUpgradePrice(upgradeIndex);
+                bool isMax = price < 0;
+                long missing = isMax ? 0L : price - _session.Coins;
+                bool canBuy = !isMax && missing <= 0L;
+
+                VisualElement card = El("card");
+                card.EnableInClassList("is-max", isMax);
+                card.EnableInClassList("is-focus", visibleIndex == _selectedCard);
+                card.RegisterCallback<ClickEvent>(evt =>
+                {
+                    if (_selectedCard != visibleIndex)
+                    {
+                        _selectedCard = visibleIndex;
+                        Rebuild();
+                    }
+                });
+
+                VisualElement cardHead = Decor("card-head");
+                VisualElement cardIcon = Decor("card-icon");
+                VisualElement cardIconImage = Decor("card-icon-image");
+                cardIconImage.AddToClassList(CardIconClasses[upgradeIndex]);
+                cardIcon.Add(cardIconImage);
+                cardHead.Add(cardIcon);
+                VisualElement nameCol = Decor(null);
+                nameCol.Add(Lbl(def.Name, "card-name"));
+                nameCol.Add(Lbl(def.TabName.ToUpperInvariant(), "card-tab"));
+                cardHead.Add(nameCol);
+                card.Add(cardHead);
+
+                VisualElement pips = Decor("pips");
+                for (int p = 0; p < maxLevel; p++)
+                {
+                    VisualElement pip = Decor("pip");
+                    pip.EnableInClassList("on", p < level);
+                    pips.Add(pip);
+                }
+
+                card.Add(pips);
+                card.Add(Lbl($"Уровень {level} из {maxLevel}", "card-level"));
+                card.Add(Lbl("Сейчас: " + progression.DescribeUpgradeEffect(upgradeIndex, level), "card-effect"));
+                Label nextLabel = Lbl(isMax ? "Дальше улучшать некуда" : "Следующий уровень: " + progression.DescribeUpgradeNext(upgradeIndex, level), "card-next");
+                nextLabel.EnableInClassList("is-max", isMax);
+                card.Add(nextLabel);
+
+                VisualElement buy = Decor("card-buy");
+                VisualElement buyCol = Decor("card-buy-col");
+                if (isMax)
+                {
+                    buy.Add(Lbl("Максимум", "price-value"));
+                    Button maxButton = MakeButton("Максимальный уровень", null, null);
+                    maxButton.SetEnabled(false);
+                    buyCol.Add(maxButton);
+                }
+                else
+                {
+                    VisualElement priceRow = Decor("price");
+                    priceRow.Add(Decor("price-icon"));
+                    priceRow.Add(Lbl(HudFormatting.FormatInteger(price), "price-value"));
+                    buy.Add(priceRow);
+                    Button buyButton = MakeButton(canBuy ? "Купить" : "Не хватает монет", canBuy ? "btn-primary" : null, () =>
+                    {
+                        _selectedCard = visibleIndex;
+                        BuySelectedCard();
+                    });
+                    buyButton.SetEnabled(canBuy);
+                    buyCol.Add(buyButton);
+                    if (!canBuy)
+                    {
+                        buyCol.Add(Lbl("Не хватает " + HudFormatting.FormatInteger(missing) + " монет", "price-missing"));
+                    }
+                }
+
+                buy.Add(buyCol);
+                card.Add(buy);
+                cards.Add(card);
+            }
+
+            window.Add(cards);
+            window.Add(BuildFoot("Мир на паузе · монеты списываются сразу · апгрейды не сбрасываются", new[] { "TAB", "Закрыть" }, new[] { "ESC", "Назад" }));
+            layer.Add(window);
+            return layer;
+        }
+
+        // ------------------------------------------------------------------ K: Skills
+
+        private VisualElement BuildSkillsScreen()
+        {
+            PlayerProgression progression = _session.Progression;
+            VisualElement layer = El("overlay-layer");
+            VisualElement window = El("window");
+            window.AddToClassList("win-skills");
+            window.Add(BuildHead("НАВЫКИ", "Очки дают уровни и закрытие участков · сброс бесплатный в любой момент"));
+
+            VisualElement columns = Decor("skill-cols");
+            for (int b = 0; b < PlayerProgression.SkillBranchCount; b++)
+            {
+                int branchIndex = b;
+                int branchPoints = progression.BranchPoints(b);
+                int crownNeed = PlayerProgression.CrownRequirementForBranch(_session.Balance);
+                bool crownReady = branchPoints >= crownNeed;
+                VisualElement branch = Decor("branch");
+
+                VisualElement head = Decor("branch-head");
+                VisualElement branchIcon = Decor("branch-icon");
+                branchIcon.AddToClassList(BranchIconClasses[b]);
+                if (crownReady)
+                {
+                    branchIcon.AddToClassList("is-ready");
+                }
+
+                head.Add(branchIcon);
+                head.Add(Lbl(PlayerProgression.BranchNames[b], "branch-name"));
+                head.Add(Keycap(PlayerProgression.BranchKeys[b], true));
+                VisualElement progress = Decor("branch-progress");
+                progress.Add(Lbl($"{branchPoints} / {crownNeed} до венца", "branch-progress-main"));
+                progress.Add(Lbl(crownReady ? "венец доступен" : "пассивных очков", "branch-progress-sub"));
+                head.Add(progress);
+                branch.Add(head);
+
+                int firstIndex = b * PlayerProgression.SkillsPerBranch;
+                for (int n = 0; n < PlayerProgression.NodesPerBranch; n++)
+                {
+                    int skillIndex = firstIndex + n;
+                    branch.Add(BuildSkillNode(skillIndex, b, progression, false));
+                }
+
+                branch.Add(BuildSkillNode(firstIndex + PlayerProgression.NodesPerBranch, b, progression, true));
+                columns.Add(branch);
+            }
+
+            window.Add(columns);
+            window.Add(BuildSkillDetail(progression));
+
+            VisualElement foot = Decor("win-foot");
+            VisualElement points = Decor(null);
+            points.style.flexDirection = FlexDirection.Row;
+            points.style.alignItems = Align.Center;
+            points.Add(Lbl("Свободных очков: ", "points-text"));
+            points.Add(Lbl(progression.FreePoints.ToString(), "points-value"));
+            foot.Add(points);
+            VisualElement resetWrap = Decor(null);
+            Button resetButton = MakeButton("Сбросить навыки · бесплатно", "btn-sm", () =>
+            {
+                if (_session.Progression.TryResetSkills())
+                {
+                    Rebuild();
+                }
+            });
+            resetButton.SetEnabled(progression.SpentPoints > 0);
+            resetWrap.Add(resetButton);
+            foot.Add(resetWrap);
+            VisualElement hints = Decor("foot-hints");
+            VisualElement hint = Decor("foot-hint");
+            hint.Add(Keycap("ESC", true));
+            hint.Add(Lbl("Назад", "foot-hint-text"));
+            hints.Add(hint);
+            foot.Add(hints);
+            window.Add(foot);
+
+            layer.Add(window);
+            return layer;
+        }
+
+        private VisualElement BuildSkillNode(int skillIndex, int branchIndex, PlayerProgression progression, bool crown)
+        {
+            SkillNodeDef def = PlayerProgression.GetSkillDef(skillIndex);
+            int rank = progression.GetSkillRank(skillIndex);
+            bool crownAvailable = crown && progression.IsCrownAvailable(skillIndex);
+            int crownNeed = PlayerProgression.CrownRequirementForBranch(_session.Balance);
+
+            VisualElement node = El("node");
+            if (crown)
+            {
+                node.AddToClassList("node--crown");
+                node.EnableInClassList("is-available", crownAvailable);
+                node.EnableInClassList("is-locked", rank == 0 && !crownAvailable);
+            }
+            else
+            {
+                node.EnableInClassList("is-locked", rank == 0);
+            }
+
+            node.EnableInClassList("is-selected", skillIndex == _selectedSkill);
+            node.RegisterCallback<ClickEvent>(evt =>
+            {
+                _selectedSkill = skillIndex;
+                Rebuild();
+            });
+
+            VisualElement icon = Decor("node-icon");
+            if (crown)
+            {
+                icon.AddToClassList(rank > 0 || crownAvailable ? "node-icon--stack-gold" : "node-icon--stack-muted");
+            }
+            else
+            {
+                icon.AddToClassList(rank > 0 ? NodeGoldClasses[branchIndex] : NodeMutedClasses[branchIndex]);
+            }
+
+            node.Add(icon);
+
+            VisualElement body = Decor("node-body");
+            body.Add(Lbl((crown ? "★ " : string.Empty) + def.Name, "node-name"));
+            if (crown)
+            {
+                string tag = rank > 0 ? "ВЕНЕЦ · ОТКРЫТ" : (crownAvailable ? "ВЕНЕЦ · ДОСТУПЕН ЗА 1 ОЧКО" : $"ВЕНЕЦ · НУЖНО {crownNeed} ОЧКА В ВЕТКЕ");
+                body.Add(Lbl(tag, "node-crown-tag"));
+            }
+
+            body.Add(Lbl(def.ShortEffect, "node-effect"));
+            node.Add(body);
+
+            if (crown)
+            {
+                if (rank > 0)
+                {
+                    VisualElement pips = Decor("node-pips");
+                    VisualElement pip = Decor("node-pip");
+                    pip.AddToClassList("on");
+                    pips.Add(pip);
+                    node.Add(pips);
+                }
+                else if (crownAvailable)
+                {
+                    node.Add(Decor("node-pips"));
+                }
+                else
+                {
+                    node.Add(Decor("node-lock"));
+                }
+            }
+            else
+            {
+                VisualElement pips = Decor("node-pips");
+                for (int p = 0; p < def.MaxRank; p++)
+                {
+                    VisualElement pip = Decor("node-pip");
+                    pip.EnableInClassList("on", p < rank);
+                    pips.Add(pip);
+                }
+
+                node.Add(pips);
+            }
+
+            return node;
+        }
+
+        private VisualElement BuildSkillDetail(PlayerProgression progression)
+        {
+            SkillNodeDef def = PlayerProgression.GetSkillDef(_selectedSkill);
+            int rank = progression.GetSkillRank(_selectedSkill);
+            int branchIndex = def.Branch;
+            int branchPoints = progression.BranchPoints(branchIndex);
+            int crownNeed = PlayerProgression.CrownRequirementForBranch(_session.Balance);
+            bool canInvest = progression.CanInvestSkill(_selectedSkill, out string reason);
+
+            VisualElement detail = Decor("skill-detail");
+            VisualElement iconWrap = Decor("skill-detail-icon");
+            VisualElement icon = Decor("skill-detail-icon-image");
+            bool active = rank > 0 || canInvest;
+            if (def.IsCrown)
+            {
+                icon.AddToClassList(active ? "node-icon--stack-gold" : "node-icon--stack-muted");
+            }
+            else
+            {
+                icon.AddToClassList(rank > 0 || canInvest ? NodeGoldClasses[branchIndex] : NodeMutedClasses[branchIndex]);
+            }
+
+            iconWrap.Add(icon);
+            detail.Add(iconWrap);
+
+            VisualElement main = Decor("skill-detail-main");
+            VisualElement nameRow = Decor(null);
+            nameRow.style.flexDirection = FlexDirection.Row;
+            nameRow.style.alignItems = Align.Center;
+            nameRow.Add(Lbl((def.IsCrown ? "★ " : string.Empty) + def.Name, "skill-detail-name"));
+            string rankLabel = def.IsCrown ? (rank > 0 ? "открыт" : "не открыт") : $"ранг {rank} / {def.MaxRank}";
+            nameRow.Add(Lbl(rankLabel, "skill-detail-rank"));
+            main.Add(nameRow);
+            main.Add(Lbl(def.Description, "skill-detail-desc"));
+
+            string nextText;
+            bool warn = false;
+            if (def.IsCrown)
+            {
+                if (rank > 0)
+                {
+                    nextText = "Активный навык открыт: " + def.ShortEffect + ".";
+                }
+                else if (branchPoints < crownNeed)
+                {
+                    nextText = $"Нужно {crownNeed} очка в ветке «{PlayerProgression.BranchNames[branchIndex]}» (вложено {branchPoints} / {crownNeed}).";
+                    warn = true;
+                }
+                else
+                {
+                    nextText = "Условие выполнено — венец можно открыть за 1 очко.";
+                }
+            }
+            else if (rank >= def.MaxRank)
+            {
+                nextText = "Максимальный ранг.";
+            }
+            else
+            {
+                nextText = "Следующий ранг: " + def.NextRank + ".";
+            }
+
+            Label nextLabel = Lbl(nextText, "skill-detail-next");
+            nextLabel.EnableInClassList("is-warn", warn || (!canInvest && reason == "Нет свободных очков"));
+            main.Add(nextLabel);
+            detail.Add(main);
+
+            VisualElement side = Decor("skill-detail-side");
+            side.Add(Lbl(def.IsCrown && rank > 0 ? "Занято 1 очко" : "Стоимость: 1 очко", "skill-cost"));
+            string buttonText;
+            if (def.IsCrown && rank > 0)
+            {
+                buttonText = "Открыт";
+            }
+            else if (!def.IsCrown && rank >= def.MaxRank)
+            {
+                buttonText = "Максимальный ранг";
+            }
+            else if (!canInvest)
+            {
+                buttonText = def.IsCrown && branchPoints < crownNeed ? $"Нужно {crownNeed} очка в ветке" : (reason ?? "Недоступно");
+            }
+            else
+            {
+                buttonText = "Вложить очко";
+            }
+
+            Button investButton = MakeButton(buttonText, canInvest ? "btn-primary" : null, InvestSelectedSkill);
+            investButton.SetEnabled(canInvest);
+            side.Add(investButton);
+            detail.Add(side);
+            return detail;
+        }
+
+        // ------------------------------------------------------------------ B: Build
+
+        private VisualElement BuildBuildScreen()
+        {
+            bool installed = _session.IsSluiceInstalled;
+            VisualElement layer = El("overlay-layer");
+            VisualElement window = El("window");
+            window.AddToClassList("win-build");
+            window.Add(BuildHead("СТРОИТЕЛЬСТВО", "Выберите оборудование, затем наведитесь на площадку у воды"));
+
+            VisualElement list = Decor("build-list");
+
+            // Row 0: sluice.
+            VisualElement sluiceRow = El("build-row");
+            sluiceRow.EnableInClassList("is-active", !installed && _selectedBuildRow == 0);
+            sluiceRow.RegisterCallback<ClickEvent>(evt =>
+            {
+                if (_selectedBuildRow != 0)
+                {
+                    _selectedBuildRow = 0;
+                    Rebuild();
+                }
+            });
+            VisualElement sluiceIcon = Decor("build-icon");
+            VisualElement sluiceImage = Decor("build-icon-image");
+            sluiceImage.AddToClassList(installed ? "build-icon--cream-mine" : "build-icon--gold-mine");
+            sluiceIcon.Add(sluiceImage);
+            sluiceRow.Add(sluiceIcon);
+            VisualElement sluiceBody = Decor("build-body");
+            sluiceBody.Add(Lbl("Желоб", "build-name"));
+            sluiceBody.Add(Lbl("5 загрузок · 12 с на загрузку · до 22–27 г за цикл · ставится на площадку у воды", "build-desc"));
+            sluiceRow.Add(sluiceBody);
+            VisualElement sluiceSide = Decor("build-side");
+            Label statusChip = Lbl(installed ? "Установлен" : "Не установлен", "chip");
+            statusChip.AddToClassList(installed ? "chip--installed" : "chip--free");
+            sluiceSide.Add(statusChip);
+            Button installButton = MakeButton(installed ? "Установлен" : "Установить", installed ? null : "btn-primary", TryInstallSluiceFromMenu);
+            installButton.SetEnabled(!installed);
+            sluiceSide.Add(installButton);
+            sluiceRow.Add(sluiceSide);
+            list.Add(sluiceRow);
+
+            // Row 1: rocking pan (act 2).
+            list.Add(BuildLockedBuildRow(1, "Качающийся лоток", "4 порции · качается сам · 18 с/порцию · 3–4 г за порцию", "Откроется в Акте 2", "build-icon--muted-bucket"));
+            // Row 2: wash gate (act 3).
+            list.Add(BuildLockedBuildRow(2, "Промывочный шлюз", "8 загрузок · 8 с/загрузку · 4–6 г за загрузку", "Откроется в Акте 3", "build-icon--muted-stack"));
+
+            window.Add(list);
+            window.Add(BuildFoot("На каждый тип оборудования — один экземпляр · перенос и удаление бесплатны", new[] { "ENTER", "Установить" }, new[] { "ESC", "Закрыть" }));
+            layer.Add(window);
+            return layer;
+        }
+
+        private VisualElement BuildLockedBuildRow(int rowIndex, string name, string description, string lockedText, string iconClass)
+        {
+            VisualElement row = El("build-row");
+            row.AddToClassList("is-locked");
+            row.RegisterCallback<ClickEvent>(evt =>
+            {
+                if (_selectedBuildRow != rowIndex)
+                {
+                    _selectedBuildRow = rowIndex;
+                    Rebuild();
+                }
+            });
+            VisualElement icon = Decor("build-icon");
+            VisualElement iconImage = Decor("build-icon-image");
+            iconImage.AddToClassList(iconClass);
+            icon.Add(iconImage);
+            row.Add(icon);
+            VisualElement body = Decor("build-body");
+            body.Add(Lbl(name, "build-name"));
+            body.Add(Lbl(description, "build-desc"));
+            row.Add(body);
+            VisualElement side = Decor("build-side");
+            Label lockedChip = Lbl(lockedText, "chip");
+            lockedChip.AddToClassList("chip--locked");
+            side.Add(lockedChip);
+            row.Add(side);
+            return row;
+        }
+
+        // ------------------------------------------------------------------ Esc: Pause menu
+
+        private VisualElement BuildPauseScreen()
+        {
+            VisualElement layer = El("overlay-layer");
+            VisualElement window = El("window");
+            window.AddToClassList("win-menu");
+            window.Add(BuildHead("МЕНЮ", "Мир на паузе · игра автоматически сохраняется"));
+
+            VisualElement top = Decor("menu-top");
+            Button continueButton = MakeButton("Продолжить", "btn-primary btn-lg", CloseScreen);
+            continueButton.AddToClassList("menu-continue");
+            top.Add(continueButton);
+            top.Add(Lbl("Верховье · этап 3 · v0.3", "menu-version"));
+            window.Add(top);
+
+            window.Add(Lbl("ЗВУК", "menu-section-title"));
+            window.Add(BuildSliderRow(0, "Громкость: общая", _overallVolume, value =>
+            {
+                _overallVolume = value;
+                ApplyAudioSettings();
+            }));
+            window.Add(BuildSliderRow(1, "Музыка", _musicVolume, value =>
+            {
+                _musicVolume = value;
+                ApplyAudioSettings();
+            }));
+            window.Add(BuildSliderRow(2, "Эффекты", _sfxVolume, value =>
+            {
+                _sfxVolume = value;
+                ApplyAudioSettings();
+            }));
+
+            window.Add(Lbl("УПРАВЛЕНИЕ", "menu-section-title"));
+            window.Add(BuildSliderRow(3, "Чувствительность мыши", _sensitivity, value =>
+            {
+                _sensitivity = value;
+                ApplySensitivity();
+            }));
+            window.Add(BuildToggleRow(4, "Инвертировать Y", _invertY, () =>
+            {
+                _invertY = !_invertY;
+                ApplySensitivity();
+                Rebuild();
+            }));
+            window.Add(BuildToggleRow(5, "Полноэкранный режим", _fullscreen, () =>
+            {
+                _fullscreen = !_fullscreen;
+                Screen.fullScreen = _fullscreen;
+                Rebuild();
+            }));
+
+            VisualElement actions = Decor("menu-actions");
+            Button restartButton = MakeButton("Начать заново", "btn-danger", () =>
+            {
+                _confirmReset = true;
+                _confirmChoice = 0;
+                Rebuild();
+            });
+            restartButton.EnableInClassList("btn-focus", _selectedMenuRow == 6 && !_confirmReset);
+            actions.Add(restartButton);
+            Button exitButton = MakeButton("Выйти в Windows", null, ExitGame);
+            exitButton.EnableInClassList("btn-focus", _selectedMenuRow == 7 && !_confirmReset);
+            actions.Add(exitButton);
+            window.Add(actions);
+
+            if (_confirmReset)
+            {
+                VisualElement confirm = El("confirm");
+                VisualElement textCol = Decor("confirm-text");
+                textCol.Add(Lbl("Начать заново?", "confirm-line"));
+                textCol.Add(Lbl("Весь прогресс «Верховья» будет потерян: золото, улучшения и навыки.", "confirm-line"));
+                confirm.Add(textCol);
+                Button cancelButton = MakeButton("Отмена", "btn-ghost btn-sm", () =>
+                {
+                    _confirmReset = false;
+                    Rebuild();
+                });
+                cancelButton.EnableInClassList("btn-focus", _confirmChoice == 0);
+                confirm.Add(cancelButton);
+                Button confirmButton = MakeButton("Да, начать заново", "btn-solid-danger btn-sm", RestartGame);
+                confirmButton.EnableInClassList("btn-focus", _confirmChoice == 1);
+                confirm.Add(confirmButton);
+                window.Add(confirm);
+            }
+
+            window.Add(BuildFoot("Выход в Windows сохраняет игру", new[] { "ESC", "Продолжить" }));
+            layer.Add(window);
+            return layer;
+        }
+
+        private VisualElement BuildSliderRow(int rowIndex, string label, float value01, Action<float> onChanged)
+        {
+            VisualElement row = El("menu-row");
+            row.EnableInClassList("is-focus", _selectedMenuRow == rowIndex && !_confirmReset);
+            row.RegisterCallback<ClickEvent>(evt =>
+            {
+                if (_selectedMenuRow != rowIndex)
+                {
+                    _selectedMenuRow = rowIndex;
+                    Rebuild();
+                }
+            });
+            row.Add(Lbl(label, "menu-label"));
+
+            VisualElement slider = El("slider");
+            VisualElement track = Decor("slider-track");
+            VisualElement fill = Decor("slider-fill");
+            fill.style.width = Length.Percent(value01 * 100f);
+            track.Add(fill);
+            slider.Add(track);
+            VisualElement knob = Decor("slider-knob");
+            knob.style.left = Length.Percent(value01 * 100f);
+            slider.Add(knob);
+            Label valueLabel = Lbl(Mathf.RoundToInt(value01 * 100f).ToString(), "menu-value");
+            row.Add(slider);
+            row.Add(valueLabel);
+
+            bool dragging = false;
+            Action<float> applyFromLocalX = x =>
+            {
+                float width = slider.resolvedStyle.width;
+                if (width <= 1f)
+                {
+                    return;
+                }
+
+                float next = Mathf.Clamp01(Mathf.Round((x / width) * 20f) / 20f);
+                fill.style.width = Length.Percent(next * 100f);
+                knob.style.left = Length.Percent(next * 100f);
+                valueLabel.text = Mathf.RoundToInt(next * 100f).ToString();
+                onChanged(next);
+            };
+
+            slider.RegisterCallback<PointerDownEvent>(evt =>
+            {
+                dragging = true;
+                _selectedMenuRow = rowIndex;
+                slider.CapturePointer(evt.pointerId);
+                applyFromLocalX(evt.localPosition.x);
+                evt.StopPropagation();
+            });
+            slider.RegisterCallback<PointerMoveEvent>(evt =>
+            {
+                if (dragging)
+                {
+                    applyFromLocalX(evt.localPosition.x);
+                }
+            });
+            slider.RegisterCallback<PointerUpEvent>(evt =>
+            {
+                if (dragging)
+                {
+                    dragging = false;
+                    slider.ReleasePointer(evt.pointerId);
+                }
+            });
+
+            return row;
+        }
+
+        private VisualElement BuildToggleRow(int rowIndex, string label, bool value, Action onClick)
+        {
+            VisualElement row = El("menu-row");
+            row.EnableInClassList("is-focus", _selectedMenuRow == rowIndex && !_confirmReset);
+            row.RegisterCallback<ClickEvent>(evt =>
+            {
+                if (_selectedMenuRow != rowIndex)
+                {
+                    _selectedMenuRow = rowIndex;
+                }
+
+                onClick?.Invoke();
+            });
+            Label text = Lbl(label, "menu-label");
+            text.style.width = 0;
+            text.style.flexGrow = 1;
+            row.Add(text);
+            VisualElement toggle = El("toggle");
+            toggle.EnableInClassList("on", value);
+            toggle.Add(Decor("toggle-dot"));
+            toggle.RegisterCallback<ClickEvent>(evt =>
+            {
+                evt.StopPropagation();
+                _selectedMenuRow = rowIndex;
+                onClick?.Invoke();
+            });
+            row.Add(toggle);
+            return row;
+        }
+
+        // ------------------------------------------------------------------ Final screen
+
+        private VisualElement BuildFinalScreen()
+        {
+            PlayerProgression progression = _session.Progression;
+            VisualElement layer = Decor("final-layer");
+            VisualElement inner = Decor("final-inner");
+            inner.Add(Lbl("ВЕРХОВЬЕ ПРОЙДЕНО", "final-eyebrow"));
+            inner.Add(Lbl("Ты прошёл демку!", "final-title"));
+            inner.Add(Lbl($"Верховье пройдено · Намыто {HudFormatting.FormatGrams(_session.TotalGoldDg)} г", "final-sub"));
+
+            VisualElement stats = Decor("final-stats");
+            int collectedNuggets = 0;
+            for (int i = 0; i < _session.Nuggets.Length; i++)
+            {
+                if (_session.Nuggets[i] != null && _session.Nuggets[i].IsCollected)
+                {
+                    collectedNuggets++;
+                }
+            }
+
+            int upgradeLevels = 0;
+            for (int i = 0; i < PlayerProgression.UpgradeCount; i++)
+            {
+                upgradeLevels += progression.GetUpgradeLevel(i);
+            }
+
+            int level = progression.Level;
+            string title = LevelTitles[Mathf.Clamp(level - 1, 0, LevelTitles.Length - 1)];
+            int elapsedSeconds = Mathf.Max(0, Mathf.RoundToInt(Time.realtimeSinceStartup - _playStartRealtime));
+            string timeText = $"{elapsedSeconds / 60:00}:{elapsedSeconds % 60:00}";
+
+            AddStat(stats, timeText, "Время в игре", false);
+            AddStat(stats, HudFormatting.FormatGrams(_session.TotalGoldDg) + " г", "Намыто", true);
+            AddStat(stats, collectedNuggets.ToString(), "Самородков собрано", false);
+            AddStat(stats, $"Ур. {level} · {title}", "Уровень и титул", false);
+            AddStat(stats, $"{upgradeLevels} из {PlayerProgression.UpgradeCount * progression.UpgradeMaxLevel}", "Уровней улучшений", false);
+            AddStat(stats, progression.SpentPoints.ToString(), "Очков навыков вложено", false);
+            AddStat(stats, "нет", "Золотая рыбка", false);
+            AddStat(stats, $"{_session.Goals.CompletedCount} / {GoalSystem.GoalCount}", "Целей выполнено", false);
+            inner.Add(stats);
+
+            VisualElement actions = Decor("final-actions");
+            string[] labels = { "Играть ещё", "Начать заново", "Выйти" };
+            string[] variants = { "btn-primary btn-xl", "btn-lg", "btn-lg" };
+            for (int i = 0; i < FinalButtonCount; i++)
+            {
+                int index = i;
+                Button button = MakeButton(labels[i], variants[i], () => ActivateFinalButton(index));
+                button.EnableInClassList("btn-focus", _finalSelection == i);
+                actions.Add(button);
+            }
+
+            inner.Add(actions);
+            inner.Add(Lbl("Дальше — «Порог» и путь к тонне. Продолжение — в полной версии.", "final-note"));
+            layer.Add(inner);
+            return layer;
+        }
+
+        private static void AddStat(VisualElement parent, string value, string label, bool gold)
+        {
+            VisualElement stat = Decor("stat");
+            if (gold)
+            {
+                stat.AddToClassList("is-gold");
+            }
+
+            stat.Add(Lbl(value, "stat-value"));
+            stat.Add(Lbl(label, "stat-label"));
+            parent.Add(stat);
+        }
+    }
+}

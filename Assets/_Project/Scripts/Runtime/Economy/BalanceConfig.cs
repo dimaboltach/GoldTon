@@ -45,6 +45,18 @@ namespace GoldTon.Economy
         [SerializeField] private float _nuggetPickupRadiusMeters = 1.8f;
         [SerializeField] private float _nuggetPickupSeconds = 0.25f;
 
+        [Header("Progression (GDD 9.1, 10.2, 11.3, 13.3)")]
+        // XP needed to reach levels 2..6 (MVP max level is 6; XP above the last threshold is not accumulated).
+        [SerializeField] private int[] _xpThresholds = { 50, 150, 350, 700, 1100 };
+        // Base (first level) prices of the five upgrade cards: hands, pan, shovel, sluice, catcher.
+        [SerializeField] private int[] _upgradeBasePrices = { 80, 120, 140, 180, 160 };
+        [SerializeField] private float _upgradePriceGrowth = 1.7f;
+        [SerializeField] private int _upgradeMaxLevel = 5;
+        [SerializeField] private int _goalNuggets = 5;
+        [SerializeField] private long _goalPanGoldDg = 500;
+        [SerializeField] private int _goalSluiceLoads = 3;
+        [SerializeField] private int _crownBranchPoints = 4;
+
         public long GoalGoldDg => _goalGoldDg;
         public float WalkSpeed => _walkSpeed;
         public float WaterWalkSpeed => _waterWalkSpeed;
@@ -68,5 +80,13 @@ namespace GoldTon.Economy
         public float WaterRangeMeters => _waterRangeMeters;
         public float NuggetPickupRadiusMeters => _nuggetPickupRadiusMeters;
         public float NuggetPickupSeconds => _nuggetPickupSeconds;
+        public int[] XpThresholds => _xpThresholds;
+        public int[] UpgradeBasePrices => _upgradeBasePrices;
+        public float UpgradePriceGrowth => _upgradePriceGrowth;
+        public int UpgradeMaxLevel => _upgradeMaxLevel;
+        public int GoalNuggets => _goalNuggets;
+        public long GoalPanGoldDg => _goalPanGoldDg;
+        public int GoalSluiceLoads => _goalSluiceLoads;
+        public int CrownBranchPoints => _crownBranchPoints;
     }
 }

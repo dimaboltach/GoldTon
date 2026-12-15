@@ -1,5 +1,15 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
     <ui:VisualElement name="hud-root" class="hud-root" picking-mode="Ignore">
+        <!-- Top-left: current goal -->
+        <ui:VisualElement name="goal-block" class="goal-block" picking-mode="Ignore">
+            <ui:Label name="goal-eyebrow" text="ЦЕЛЬ 1/7 · ПЕРВЫЕ КРУПИНКИ" class="goal-eyebrow" picking-mode="Ignore" />
+            <ui:VisualElement name="goal-track" class="goal-track" picking-mode="Ignore">
+                <ui:VisualElement name="goal-fill" class="goal-fill" picking-mode="Ignore" />
+            </ui:VisualElement>
+            <ui:Label name="goal-text" text="0 / 5 самородков" class="goal-text" picking-mode="Ignore" />
+        </ui:VisualElement>
+
+        <!-- Top-center: total gold -->
         <ui:VisualElement name="total-block" class="total-block" picking-mode="Ignore">
             <ui:Label name="total-eyebrow" text="НАМЫТО" class="total-eyebrow" picking-mode="Ignore" />
             <ui:VisualElement name="total-line" class="total-line" picking-mode="Ignore">
@@ -9,18 +19,29 @@
             <ui:VisualElement name="total-track" class="total-track" picking-mode="Ignore">
                 <ui:VisualElement name="total-fill" class="total-fill" picking-mode="Ignore" />
             </ui:VisualElement>
+            <ui:Label name="total-percent" text="0 %" class="total-percent" picking-mode="Ignore" />
         </ui:VisualElement>
 
+        <!-- Top-right: coins, level, XP -->
         <ui:VisualElement name="coins-panel" class="coins-panel" picking-mode="Ignore">
-            <ui:VisualElement name="coin-badge" class="coin-badge" picking-mode="Ignore">
-                <ui:VisualElement name="coin-icon" class="coin-icon" picking-mode="Ignore" />
+            <ui:VisualElement name="status-top-row" class="status-top-row" picking-mode="Ignore">
+                <ui:VisualElement name="coin-badge" class="coin-badge" picking-mode="Ignore">
+                    <ui:VisualElement name="coin-icon" class="coin-icon" picking-mode="Ignore" />
+                </ui:VisualElement>
+                <ui:VisualElement name="coins-column" class="coins-column" picking-mode="Ignore">
+                    <ui:Label name="coins-caption" text="монет" class="coins-caption" picking-mode="Ignore" />
+                    <ui:Label name="coins-value" text="0" class="coins-value" picking-mode="Ignore" />
+                </ui:VisualElement>
             </ui:VisualElement>
-            <ui:VisualElement name="coins-column" class="coins-column" picking-mode="Ignore">
-                <ui:Label name="coins-caption" text="монет" class="coins-caption" picking-mode="Ignore" />
-                <ui:Label name="coins-value" text="0" class="coins-value" picking-mode="Ignore" />
+            <ui:VisualElement name="level-row" class="level-row" picking-mode="Ignore">
+                <ui:Label name="level-text" text="Ур. 1 · 0 / 50 XP" class="level-text" picking-mode="Ignore" />
+                <ui:VisualElement name="xp-track" class="xp-track" picking-mode="Ignore">
+                    <ui:VisualElement name="xp-fill" class="xp-fill" picking-mode="Ignore" />
+                </ui:VisualElement>
             </ui:VisualElement>
         </ui:VisualElement>
 
+        <!-- Center: crosshair, ring, hand -->
         <ui:VisualElement name="crosshair" class="crosshair" picking-mode="Ignore">
             <ui:VisualElement name="ring-mount" class="ring-mount" picking-mode="Ignore" />
             <ui:VisualElement name="crosshair-dot" class="crosshair-dot" picking-mode="Ignore" />
@@ -32,40 +53,19 @@
             <ui:VisualElement name="hint-card" class="hint-card" picking-mode="Ignore" />
         </ui:VisualElement>
 
-        <ui:VisualElement name="slots" class="slots" picking-mode="Ignore">
-            <ui:VisualElement name="slot-item-1" class="slot-item" picking-mode="Ignore">
-                <ui:VisualElement name="slot-1" class="slot" picking-mode="Ignore">
-                    <ui:Label name="slot-key-1" text="1" class="slot-key" picking-mode="Ignore" />
-                    <ui:VisualElement name="slot-icon-1" class="slot-icon slot-icon--hand" picking-mode="Ignore" />
-                </ui:VisualElement>
-                <ui:Label name="slot-label-1" text="Руки" class="slot-label" picking-mode="Ignore" />
-            </ui:VisualElement>
-            <ui:VisualElement name="slot-item-2" class="slot-item" picking-mode="Ignore">
-                <ui:VisualElement name="slot-2" class="slot" picking-mode="Ignore">
-                    <ui:Label name="slot-key-2" text="2" class="slot-key" picking-mode="Ignore" />
-                    <ui:VisualElement name="slot-icon-2" class="slot-icon slot-icon--pan" picking-mode="Ignore" />
-                </ui:VisualElement>
-                <ui:Label name="slot-label-2" text="Лоток" class="slot-label" picking-mode="Ignore" />
-            </ui:VisualElement>
-            <ui:VisualElement name="slot-item-3" class="slot-item" picking-mode="Ignore">
-                <ui:VisualElement name="slot-3" class="slot" picking-mode="Ignore">
-                    <ui:Label name="slot-key-3" text="3" class="slot-key" picking-mode="Ignore" />
-                    <ui:VisualElement name="slot-icon-3" class="slot-icon slot-icon--shovel" picking-mode="Ignore" />
-                </ui:VisualElement>
-                <ui:Label name="slot-label-3" text="Лопата" class="slot-label" picking-mode="Ignore" />
-            </ui:VisualElement>
-        </ui:VisualElement>
+        <!-- Right: toasts -->
+        <ui:VisualElement name="toasts" class="toasts" picking-mode="Ignore" />
 
-        <ui:VisualElement name="key-hints" class="key-hints" picking-mode="Ignore">
-            <ui:VisualElement name="key-hint-build" class="key-hint" picking-mode="Ignore">
-                <ui:Label name="keycap-build" text="B" class="keycap keycap--dark" picking-mode="Ignore" />
-                <ui:Label name="key-hint-build-text" text="Строительство" class="key-hint-text" picking-mode="Ignore" />
-            </ui:VisualElement>
-            <ui:Label name="key-hint-sep" text="·" class="key-hint-sep" picking-mode="Ignore" />
-            <ui:VisualElement name="key-hint-remove" class="key-hint" picking-mode="Ignore">
-                <ui:Label name="keycap-remove" text="X" class="keycap keycap--dark" picking-mode="Ignore" />
-                <ui:Label name="key-hint-remove-text" text="Убрать" class="key-hint-text" picking-mode="Ignore" />
-            </ui:VisualElement>
-        </ui:VisualElement>
+        <!-- Bottom-center: 7 tool slots -->
+        <ui:VisualElement name="slots" class="slots" picking-mode="Ignore" />
+
+        <!-- Bottom-left: contextual hint -->
+        <ui:Label name="context-hint" text="" class="context-hint" picking-mode="Ignore" />
+
+        <!-- Bottom-right: key hints (two columns) -->
+        <ui:VisualElement name="key-hints" class="key-hints" picking-mode="Ignore" />
     </ui:VisualElement>
+
+    <!-- Full-screen menu overlays: Tab / K / B / Esc / final -->
+    <ui:VisualElement name="overlay-root" class="overlay-root" picking-mode="Ignore" />
 </ui:UXML>

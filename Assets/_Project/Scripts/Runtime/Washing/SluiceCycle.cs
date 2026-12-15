@@ -24,8 +24,8 @@ namespace GoldTon.Washing
         }
 
         private readonly List<Load> _loads = new List<Load>();
-        private readonly int _capacity;
-        private readonly float _washSeconds;
+        private int _capacity;
+        private float _washSeconds;
 
         public SluiceCycle(int capacity, float washSeconds)
         {
@@ -72,6 +72,31 @@ namespace GoldTon.Washing
 
         public long ConcentrateDg { get; private set; }
 
+        /// <summary>
+        /// Total number of loads fully washed during this cycle (used by goal 3 and stats).
+        /// </summary>
+        public int WashedLoadsCount { get; private set; }
+
+        /// <summary>
+        /// Applies upgrade bonuses to the sluice: new capacity and wash time per load for future loads.
+        /// Loads already in the trough keep their remaining time.
+        /// </summary>
+        public void ApplyUpgrades(int capacity, float washSeconds)
+        {
+            if (capacity <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(capacity));
+            }
+
+            if (washSeconds <= 0f)
+            {
+                throw new ArgumentOutOfRangeException(nameof(washSeconds));
+            }
+
+            _capacity = Math.Max(capacity, _loads.Count);
+            _washSeconds = washSeconds;
+        }
+
         public long ActiveLoadGoldDg => FindActiveLoad()?.GoldDg ?? 0L;
 
         public float ActiveRemainingSeconds => FindActiveLoad()?.RemainingSeconds ?? 0f;
@@ -86,7 +111,7 @@ namespace GoldTon.Washing
                     return 0f;
                 }
 
-                return 1f - (active.RemainingSeconds / _washSeconds);
+                return _washSeconds > 0f ? Math.Max(0f, 1f - (active.RemainingSeconds / _washSeconds)) : 0f;
             }
         }
 
@@ -154,6 +179,7 @@ namespace GoldTon.Washing
                 active.RemainingSeconds = 0f;
                 active.IsWashed = true;
                 ConcentrateDg += active.GoldDg;
+                WashedLoadsCount++;
                 return true;
             }
 

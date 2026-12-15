@@ -29,6 +29,12 @@ namespace GoldTon.Audio
         private bool _hasStepOrigin;
         private bool _started;
         private bool _isSubscribed;
+        private float _riverBaseVolume;
+        private float _forestBaseVolume;
+        private float _musicBaseVolume;
+        private float _musicScale = 1f;
+        private float _sfxScale = 1f;
+        private float _ambienceScale = 1f;
 
         public void Configure(
             GameSession session,
@@ -54,6 +60,33 @@ namespace GoldTon.Audio
             _stepClips = stepClips ?? Array.Empty<AudioClip>();
             _uiClips = uiClips ?? Array.Empty<AudioClip>();
             _sluiceClips = sluiceClips ?? Array.Empty<AudioClip>();
+            _riverBaseVolume = riverSource != null ? riverSource.volume : 0f;
+            _forestBaseVolume = forestSource != null ? forestSource.volume : 0f;
+            _musicBaseVolume = musicSource != null ? musicSource.volume : 0f;
+        }
+
+        /// <summary>
+        /// Applies the music / effects / ambience volume scales from the Esc menu (0..1 each).
+        /// </summary>
+        public void SetVolumeScales(float music, float sfx, float ambience)
+        {
+            _musicScale = Mathf.Clamp01(music);
+            _sfxScale = Mathf.Clamp01(sfx);
+            _ambienceScale = Mathf.Clamp01(ambience);
+            if (_riverSource != null)
+            {
+                _riverSource.volume = _riverBaseVolume * _ambienceScale;
+            }
+
+            if (_forestSource != null)
+            {
+                _forestSource.volume = _forestBaseVolume * _ambienceScale;
+            }
+
+            if (_musicSource != null)
+            {
+                _musicSource.volume = _musicBaseVolume * _musicScale;
+            }
         }
 
         private void OnEnable()
@@ -68,9 +101,14 @@ namespace GoldTon.Audio
 
         private void Start()
         {
+            // Base volumes are serialized on the AudioSources; capture them at runtime before applying menu scales.
+            _riverBaseVolume = _riverSource != null ? _riverSource.volume : 0f;
+            _forestBaseVolume = _forestSource != null ? _forestSource.volume : 0f;
+            _musicBaseVolume = _musicSource != null ? _musicSource.volume : 0f;
             EnsureLooping(_riverSource);
             EnsureLooping(_forestSource);
             EnsureLooping(_musicSource);
+            SetVolumeScales(_musicScale, _sfxScale, _ambienceScale);
             _started = true;
         }
 
@@ -148,7 +186,7 @@ namespace GoldTon.Audio
             }
 
             _sfxSource.pitch = UnityEngine.Random.Range(pitchMin, pitchMax);
-            _sfxSource.PlayOneShot(clip, volume);
+            _sfxSource.PlayOneShot(clip, volume * _sfxScale);
         }
 
         private void Update()

@@ -16,7 +16,6 @@ namespace GoldTon.Player
     public sealed class PlayerTools : MonoBehaviour
     {
         private const float MessageLatchSeconds = 1.6f;
-        private const string MessageSluiceAlreadyInstalled = "Желоб уже установлен";
         private const string MessageSluiceFull = "Желоб полон — заберите концентрат (E)";
         private const string MessageRemoveNotEmpty = "Сначала заберите концентрат (E)";
         private const string MessageAimAtEquipment = "Наведитесь на своё оборудование";
@@ -129,7 +128,6 @@ namespace GoldTon.Player
         private InputAction _primaryAction;
         private InputAction _secondaryAction;
         private InputAction _interactAction;
-        private InputAction _buildAction;
         private InputAction _removeAction;
         private InputAction _escapeAction;
         private InputAction _scrollAction;
@@ -193,7 +191,6 @@ namespace GoldTon.Player
             _primaryAction = new InputAction("Primary", InputActionType.Button, "<Mouse>/leftButton");
             _secondaryAction = new InputAction("Secondary", InputActionType.Button, "<Mouse>/rightButton");
             _interactAction = new InputAction("Interact", InputActionType.Button, "<Keyboard>/e");
-            _buildAction = new InputAction("Build", InputActionType.Button, "<Keyboard>/b");
             _removeAction = new InputAction("Remove", InputActionType.Button, "<Keyboard>/x");
             _escapeAction = new InputAction("Escape", InputActionType.Button, "<Keyboard>/escape");
             _scrollAction = new InputAction("Scroll", InputActionType.Value, "<Mouse>/scroll", expectedControlType: "Vector2");
@@ -214,6 +211,14 @@ namespace GoldTon.Player
 
             TickMessage(deltaTime);
 
+            if (_session.IsMenuOpen)
+            {
+                // A full-screen menu (Tab / K / B / Esc / final) pauses the world and owns the input.
+                ResetTransientProgress();
+                _session.ReportHudState(HudState.Idle);
+                return;
+            }
+
             if (_walker == null || !_walker.IsCursorLocked)
             {
                 ResetTransientProgress();
@@ -230,17 +235,11 @@ namespace GoldTon.Player
 
             if (_escapeAction.WasPressedThisFrame())
             {
+                // In placement / removal modes Esc cancels the mode. Otherwise the Esc pause menu is opened by MenuView.
                 if (_session.IsBuildMode || _session.IsRemoveMode)
                 {
                     _session.CancelModes();
                     ClearMessage();
-                }
-                else
-                {
-                    ResetTransientProgress();
-                    _walker.UnlockCursor();
-                    _session.ReportHudState(HudState.Idle);
-                    return;
                 }
             }
 
@@ -297,19 +296,7 @@ namespace GoldTon.Player
 
         private void HandleModeInput()
         {
-            if (_buildAction.WasPressedThisFrame() && !_session.IsBuildMode && !_session.IsRemoveMode)
-            {
-                if (_session.TryEnterBuildMode())
-                {
-                    ResetTransientProgress();
-                    ClearMessage();
-                }
-                else
-                {
-                    ShowMessage(MessageSluiceAlreadyInstalled);
-                }
-            }
-
+            // Build placement is started from the B menu (see MenuView); X toggles the removal mode here.
             if (_removeAction.WasPressedThisFrame())
             {
                 ClearMessage();
@@ -451,7 +438,7 @@ namespace GoldTon.Player
             bool canPickup = aim.Nugget != null
                 && aim.Nugget.isActiveAndEnabled
                 && !aim.Nugget.IsCollected
-                && InteractionRules.CanPickupNugget(GetPlayerPosition(), aim.Nugget.transform.position, _balance.NuggetPickupRadiusMeters);
+                && InteractionRules.CanPickupNugget(GetPlayerPosition(), aim.Nugget.transform.position, _session.Progression.PickupRadiusMeters);
 
             if (!canPickup)
             {
@@ -477,7 +464,7 @@ namespace GoldTon.Player
             }
 
             _pickupProgressSeconds += deltaTime;
-            if (_pickupProgressSeconds >= _balance.NuggetPickupSeconds)
+            if (_pickupProgressSeconds >= _session.Progression.PickupSeconds)
             {
                 _session.TryCollectNugget(aim.Nugget);
                 _pickupNugget = null;
@@ -508,7 +495,7 @@ namespace GoldTon.Player
 
             if (_panPortionActive)
             {
-                float duration = _balance.PanWashSeconds;
+                float duration = _session.Progression.PanWashSeconds;
                 float progress = Mathf.Clamp01(_panProgressSeconds / duration);
 
                 if (!isNearWater)
@@ -528,7 +515,7 @@ namespace GoldTon.Player
 
                     if (_panProgressSeconds >= duration)
                     {
-                        _session.CreditGold(_panPortionGoldDg);
+                        _session.CreditPanGold(_panPortionGoldDg);
                         _panPortionActive = false;
                         _panPortionGoldDg = 0L;
                         _panProgressSeconds = 0f;
@@ -632,7 +619,7 @@ namespace GoldTon.Player
             }
 
             _digProgressSeconds += deltaTime;
-            float duration = _balance.ShovelDigSeconds;
+            float duration = _session.Progression.ShovelDigSeconds;
             _draft.IsRing = true;
             _draft.RingProgress = Mathf.Clamp01(_digProgressSeconds / duration);
 
@@ -883,7 +870,6 @@ namespace GoldTon.Player
             _primaryAction?.Enable();
             _secondaryAction?.Enable();
             _interactAction?.Enable();
-            _buildAction?.Enable();
             _removeAction?.Enable();
             _escapeAction?.Enable();
             _scrollAction?.Enable();
@@ -897,7 +883,6 @@ namespace GoldTon.Player
             _primaryAction?.Disable();
             _secondaryAction?.Disable();
             _interactAction?.Disable();
-            _buildAction?.Disable();
             _removeAction?.Disable();
             _escapeAction?.Disable();
             _scrollAction?.Disable();
@@ -911,7 +896,6 @@ namespace GoldTon.Player
             _primaryAction?.Dispose();
             _secondaryAction?.Dispose();
             _interactAction?.Dispose();
-            _buildAction?.Dispose();
             _removeAction?.Dispose();
             _escapeAction?.Dispose();
             _scrollAction?.Dispose();

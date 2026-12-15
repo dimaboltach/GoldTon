@@ -148,13 +148,16 @@ namespace GoldTon.Editor
             viewTools.Configure(session, panView, shovelView);
 
             GameObject hudObject = new GameObject("HUD");
+            StageAudio stageAudio = BuildAudio(session, walker);
+
             UIDocument document = hudObject.AddComponent<UIDocument>();
             document.panelSettings = panelSettings;
             document.visualTreeAsset = hudUxml;
             HudView hudView = hudObject.AddComponent<HudView>();
             hudView.Configure(session, hudUss);
+            MenuView menuView = hudObject.AddComponent<MenuView>();
+            menuView.Configure(session, hudUss, stageAudio);
 
-            BuildAudio(session, walker);
             BuildFx(session, playerCamera, deposits, materials);
 
             EditorSceneManager.MarkSceneDirty(scene);
@@ -1249,7 +1252,7 @@ namespace GoldTon.Editor
             return clips.ToArray();
         }
 
-        private static void BuildAudio(GameSession session, FirstPersonWalker walker)
+        private static StageAudio BuildAudio(GameSession session, FirstPersonWalker walker)
         {
             var audioObject = new GameObject("StageAudio");
             AudioSource river = AddSource(audioObject, "RiverAmbience", RiverClipPath, true, true, 0.34f);
@@ -1269,6 +1272,7 @@ namespace GoldTon.Editor
 
             StageAudio stageAudio = audioObject.AddComponent<StageAudio>();
             stageAudio.Configure(session, walker, river, forest, music, sfx, digClips, coinClips, stepClips, uiClips, sluiceClips);
+            return stageAudio;
         }
 
         private static ParticleSystem CreateParticleSystem(Transform parent, string name, Vector3 position, Material material, bool looping, bool playOnAwake)

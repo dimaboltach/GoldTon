@@ -32,6 +32,22 @@ namespace GoldTon.Player
         /// </summary>
         public bool IsCursorLocked => _isCursorLocked;
 
+        /// <summary>
+        /// Additive walk-speed multiplier from skills/upgrades (1 = base 3.2 m/s).
+        /// </summary>
+        public float SpeedMultiplier { get; set; } = 1f;
+
+        /// <summary>
+        /// Mouse look sensitivity in degrees per pixel (0.12 by default, adjustable in the Esc menu).
+        /// </summary>
+        public float LookSensitivity
+        {
+            get => _lookSensitivity;
+            set => _lookSensitivity = Mathf.Clamp(value, 0.02f, 0.4f);
+        }
+
+        public bool InvertY { get; set; }
+
         public void Configure(BalanceConfig balance, Transform cameraTransform, WaterZone waterZone, float lookSensitivity = 0.12f)
         {
             _balance = balance;
@@ -118,7 +134,8 @@ namespace GoldTon.Player
             }
 
             transform.Rotate(0f, lookDelta.x * _lookSensitivity, 0f, Space.World);
-            _pitchDegrees = Mathf.Clamp(_pitchDegrees - (lookDelta.y * _lookSensitivity), -_pitchClampDegrees, _pitchClampDegrees);
+            float pitchDelta = lookDelta.y * _lookSensitivity * (InvertY ? 1f : -1f);
+            _pitchDegrees = Mathf.Clamp(_pitchDegrees + pitchDelta, -_pitchClampDegrees, _pitchClampDegrees);
             if (_cameraTransform != null)
             {
                 _cameraTransform.localRotation = Quaternion.Euler(_pitchDegrees, 0f, 0f);
@@ -135,7 +152,7 @@ namespace GoldTon.Player
             }
 
             bool isInWater = _waterZone != null && _waterZone.Area.ContainsXz(transform.position) && transform.position.y < -0.1f;
-            float speed = isInWater ? _balance.WaterWalkSpeed : _balance.WalkSpeed;
+            float speed = (isInWater ? _balance.WaterWalkSpeed : _balance.WalkSpeed) * SpeedMultiplier;
 
             if (_characterController.isGrounded && _verticalVelocity < 0f)
             {

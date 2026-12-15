@@ -1,35 +1,70 @@
-using System.Globalization;
+using System;
 using System.Text;
+using GoldTon.Goals;
+using GoldTon.Progression;
 using UnityEngine;
 using UnityEngine.UIElements;
 
 namespace GoldTon.UI
 {
     /// <summary>
-    /// UI Toolkit HUD for stage 1. Built once in OnEnable, updated only from GameSession events.
+    /// In-game HUD (UI Toolkit) transferred from the approved final HTML prototype: goal, total gold,
+    /// coins/level/XP, crosshair with progress ring, hint card, toasts, 7 tool slots, contextual hint
+    /// and two-column key hints. Updated only from GameSession events, never polled in Update.
     /// </summary>
     [RequireComponent(typeof(UIDocument))]
     public sealed class HudView : MonoBehaviour
     {
+        private const int ToolSlotCount = 7;
+        private const int UnlockedToolSlots = 3;
+        private const int MaxToasts = 5;
+        private const long ToastLifetimeMs = 2600;
+
+        private static readonly string[] SlotLabels = { "Руки", "Лоток", "Лопата", "Эжектор", "Гидромонитор", "Гидрофреза", "Драга" };
+        private static readonly string[] SlotIconClasses = { "slot-icon--hand", "slot-icon--pan", "slot-icon--shovel", "slot-icon--lock", "slot-icon--lock", "slot-icon--lock", "slot-icon--lock" };
+
         [SerializeField] private GameSession _session;
         [SerializeField] private StyleSheet _styleSheet;
 
         private UIDocument _document;
         private VisualElement _root;
+
+        // Goal (top-left)
+        private VisualElement _goalBlock;
+        private VisualElement _goalFill;
+        private Label _goalEyebrow;
+        private Label _goalText;
+
+        // Total (top-center)
         private VisualElement _totalFill;
         private Label _totalValue;
         private Label _totalGoal;
+        private Label _totalPercent;
+
+        // Status (top-right)
+        private VisualElement _coinsPanel;
         private Label _coinsValue;
+        private Label _levelText;
+        private VisualElement _xpFill;
+
+        // Crosshair / hint
         private VisualElement _ringMount;
         private ProgressRingElement _ring;
         private VisualElement _crosshairDot;
         private VisualElement _crosshairHand;
         private Label _washLabel;
         private VisualElement _hintCard;
-        private Label _coinsCaption;
-        private readonly VisualElement[] _slotItems = new VisualElement[3];
         private VisualElement _hintProgressFill;
         private string _hintStructureSignature;
+
+        // Toasts / slots / hints
+        private VisualElement _toastsContainer;
+        private VisualElement _slotsContainer;
+        private Label _contextHint;
+        private VisualElement _keyHintsContainer;
+        private readonly VisualElement[] _slotItems = new VisualElement[ToolSlotCount];
+        private readonly VisualElement[] _slotIcons = new VisualElement[ToolSlotCount];
+
         private bool _isBound;
         private bool _isSubscribed;
 
@@ -53,17 +88,16 @@ namespace GoldTon.UI
                 return;
             }
 
-            // Development flag: the style pilot can be launched with -noHud to capture clean backdrops
-            // (used for the HTML UI prototype and screenshots). Normal runs never pass it.
-            if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-noHud") >= 0)
-            {
-                _root.style.display = DisplayStyle.None;
-                return;
-            }
-
             if (_styleSheet != null && !_root.styleSheets.Contains(_styleSheet))
             {
                 _root.styleSheets.Add(_styleSheet);
+            }
+
+            // Development flag: the style pilot can be launched with -noHud to capture clean backdrops.
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-noHud") >= 0)
+            {
+                _root.style.display = DisplayStyle.None;
+                return;
             }
 
             BindElements();
@@ -78,20 +112,30 @@ namespace GoldTon.UI
 
         private void BindElements()
         {
+            _goalBlock = _root.Q<VisualElement>("goal-block");
+            _goalFill = _root.Q<VisualElement>("goal-fill");
+            _goalEyebrow = _root.Q<Label>("goal-eyebrow");
+            _goalText = _root.Q<Label>("goal-text");
+
             _totalFill = _root.Q<VisualElement>("total-fill");
             _totalValue = _root.Q<Label>("total-value");
             _totalGoal = _root.Q<Label>("total-goal");
+            _totalPercent = _root.Q<Label>("total-percent");
+
+            _coinsPanel = _root.Q<VisualElement>("coins-panel");
             _coinsValue = _root.Q<Label>("coins-value");
-            _coinsCaption = _root.Q<Label>("coins-caption");
+            _levelText = _root.Q<Label>("level-text");
+            _xpFill = _root.Q<VisualElement>("xp-fill");
+
             _ringMount = _root.Q<VisualElement>("ring-mount");
             _crosshairDot = _root.Q<VisualElement>("crosshair-dot");
             _crosshairHand = _root.Q<VisualElement>("crosshair-hand");
             _washLabel = _root.Q<Label>("wash-label");
             _hintCard = _root.Q<VisualElement>("hint-card");
-
-            _slotItems[0] = _root.Q<VisualElement>("slot-item-1");
-            _slotItems[1] = _root.Q<VisualElement>("slot-item-2");
-            _slotItems[2] = _root.Q<VisualElement>("slot-item-3");
+            _toastsContainer = _root.Q<VisualElement>("toasts");
+            _slotsContainer = _root.Q<VisualElement>("slots");
+            _contextHint = _root.Q<Label>("context-hint");
+            _keyHintsContainer = _root.Q<VisualElement>("key-hints");
 
             if (_ringMount != null)
             {
@@ -116,12 +160,94 @@ namespace GoldTon.UI
                 _hintCard.style.display = DisplayStyle.None;
             }
 
-            if (_coinsCaption != null)
+            if (_contextHint != null)
             {
-                _coinsCaption.text = "монет";
+                _contextHint.style.display = DisplayStyle.None;
             }
 
-            _isBound = _totalValue != null && _totalFill != null && _coinsValue != null && _crosshairDot != null;
+            BuildSlots();
+            BuildKeyHints();
+
+            _isBound = _totalValue != null && _totalFill != null && _coinsValue != null && _crosshairDot != null
+                && _slotsContainer != null && _toastsContainer != null && _goalFill != null;
+        }
+
+        private static VisualElement MakeIgnoreElement(string className)
+        {
+            var element = new VisualElement { pickingMode = PickingMode.Ignore };
+            if (!string.IsNullOrEmpty(className))
+            {
+                element.AddToClassList(className);
+            }
+
+            return element;
+        }
+
+        private static Label MakeIgnoreLabel(string text, string className)
+        {
+            var label = new Label(text ?? string.Empty) { pickingMode = PickingMode.Ignore };
+            if (!string.IsNullOrEmpty(className))
+            {
+                label.AddToClassList(className);
+            }
+
+            return label;
+        }
+
+        private void BuildSlots()
+        {
+            if (_slotsContainer == null)
+            {
+                return;
+            }
+
+            _slotsContainer.Clear();
+            for (int i = 0; i < ToolSlotCount; i++)
+            {
+                VisualElement item = MakeIgnoreElement("slot-item");
+                item.name = "slot-item-" + (i + 1);
+                VisualElement slot = MakeIgnoreElement("slot");
+                Label key = MakeIgnoreLabel((i + 1).ToString(), "slot-key");
+                VisualElement icon = MakeIgnoreElement("slot-icon");
+                icon.AddToClassList(SlotIconClasses[i]);
+                slot.Add(key);
+                slot.Add(icon);
+                Label label = MakeIgnoreLabel(SlotLabels[i], "slot-label");
+                item.Add(slot);
+                item.Add(label);
+                _slotsContainer.Add(item);
+                _slotItems[i] = item;
+                _slotIcons[i] = icon;
+            }
+        }
+
+        private void BuildKeyHints()
+        {
+            if (_keyHintsContainer == null)
+            {
+                return;
+            }
+
+            _keyHintsContainer.Clear();
+            _keyHintsContainer.Add(BuildKeyColumn(new[] { new[] { "TAB", "Снаряжение" }, new[] { "K", "Навыки" }, new[] { "B", "Строительство" } }));
+            _keyHintsContainer.Add(BuildKeyColumn(new[] { new[] { "X", "Убрать" }, new[] { "ESC", "Меню" } }));
+        }
+
+        private static VisualElement BuildKeyColumn(string[][] rows)
+        {
+            VisualElement column = MakeIgnoreElement("kh-col");
+            for (int i = 0; i < rows.Length; i++)
+            {
+                VisualElement row = MakeIgnoreElement("kh-row");
+                Label key = MakeIgnoreLabel(rows[i][0], "keycap");
+                key.AddToClassList("keycap--dark");
+                Label text = MakeIgnoreLabel(rows[i][1], "kh-text");
+                row.Add(key);
+                row.Add(text);
+                column.Add(row);
+            }
+
+            return column;
         }
 
         private void Subscribe()
@@ -132,8 +258,13 @@ namespace GoldTon.UI
             }
 
             _session.GoldChanged += OnGoldChanged;
+            _session.GoldCredited += OnGoldCredited;
             _session.ToolChanged += OnToolChanged;
             _session.HudStateChanged += OnHudStateChanged;
+            _session.ProgressChanged += OnProgressChanged;
+            _session.LevelGained += OnLevelGained;
+            _session.GoalCompleted += OnGoalCompleted;
+            _session.SluiceChanged += OnSluiceChanged;
             _isSubscribed = true;
         }
 
@@ -145,8 +276,13 @@ namespace GoldTon.UI
             }
 
             _session.GoldChanged -= OnGoldChanged;
+            _session.GoldCredited -= OnGoldCredited;
             _session.ToolChanged -= OnToolChanged;
             _session.HudStateChanged -= OnHudStateChanged;
+            _session.ProgressChanged -= OnProgressChanged;
+            _session.LevelGained -= OnLevelGained;
+            _session.GoalCompleted -= OnGoalCompleted;
+            _session.SluiceChanged -= OnSluiceChanged;
             _isSubscribed = false;
         }
 
@@ -166,7 +302,10 @@ namespace GoldTon.UI
             OnGoldChanged(_session.TotalGoldDg, _session.Coins);
             OnToolChanged(_session.SelectedTool);
             OnHudStateChanged(_session.CurrentHudState ?? HudState.Idle);
+            OnProgressChanged();
         }
+
+        // ------------------------------------------------------------------ Event handlers
 
         private void OnGoldChanged(long totalGoldDg, long coins)
         {
@@ -176,10 +315,204 @@ namespace GoldTon.UI
             }
 
             _totalValue.text = HudFormatting.FormatGrams(totalGoldDg);
-            _coinsValue.text = HudFormatting.FormatInteger(coins);
             long goalDg = _session != null && _session.Balance != null ? _session.Balance.GoalGoldDg : 10000L;
             float percent = goalDg > 0L ? Mathf.Clamp((float)totalGoldDg / goalDg, 0f, 1f) * 100f : 0f;
             _totalFill.style.width = Length.Percent(percent);
+            if (_totalPercent != null)
+            {
+                _totalPercent.text = FormatPercent(percent);
+            }
+
+            if (_coinsValue != null)
+            {
+                _coinsValue.text = HudFormatting.FormatInteger(coins);
+            }
+
+            RefreshContextHint();
+        }
+
+        private void OnProgressChanged()
+        {
+            if (!_isBound || _session == null)
+            {
+                return;
+            }
+
+            if (_coinsValue != null)
+            {
+                _coinsValue.text = HudFormatting.FormatInteger(_session.Coins);
+            }
+
+            PlayerProgression progression = _session.Progression;
+            if (progression != null && _levelText != null)
+            {
+                if (progression.IsMaxLevel)
+                {
+                    _levelText.text = $"Ур. {progression.Level} · максимум демо";
+                }
+                else
+                {
+                    _levelText.text = $"Ур. {progression.Level} · {progression.Xp} / {progression.XpNextThreshold} XP";
+                }
+
+                if (_xpFill != null)
+                {
+                    float ratio = progression.IsMaxLevel ? 1f : Mathf.Clamp01((float)progression.Xp / Mathf.Max(1, progression.XpNextThreshold));
+                    _xpFill.style.width = Length.Percent(ratio * 100f);
+                }
+            }
+
+            RefreshGoal();
+            RefreshContextHint();
+        }
+
+        private void RefreshGoal()
+        {
+            if (_goalEyebrow == null || _goalFill == null || _goalText == null || _session == null || _session.Goals == null)
+            {
+                return;
+            }
+
+            GoalView view = _session.Goals.GetCurrentGoal();
+            _goalEyebrow.text = $"ЦЕЛЬ {view.Number}/{view.Total} · {view.Title.ToUpperInvariant()}";
+            _goalFill.style.width = Length.Percent(Mathf.Clamp01(view.Progress) * 100f);
+            _goalText.text = view.ProgressText;
+        }
+
+        private void RefreshContextHint()
+        {
+            if (_contextHint == null || _session == null || _session.Goals == null)
+            {
+                return;
+            }
+
+            string text = string.Empty;
+            bool accent = false;
+            GoalSystem goals = _session.Goals;
+            GoalView view = goals.GetCurrentGoal();
+            if (view.AllDone)
+            {
+                text = "Верховье пройдено · можно дособирать золото и улучшения";
+                accent = true;
+            }
+            else
+            {
+                switch (goals.ActiveIndex)
+                {
+                    case 0:
+                        text = "WASD — идти · ЛКМ — подобрать самородок";
+                        break;
+                    case 1:
+                        text = "Возьмите лоток (2) и промойте породу у воды, удерживая ЛКМ";
+                        break;
+                    case 2:
+                        text = _session.IsSluiceInstalled
+                            ? "Лопата: наведитесь на залежь, удерживайте ЛКМ, чтобы набрать"
+                            : "B — поставить желоб";
+                        break;
+                    case 3:
+                        text = "Улучшения — в TAB";
+                        accent = true;
+                        break;
+                    case 4:
+                        text = "У старых корней что-то блестит";
+                        break;
+                    case 5:
+                        if (_session.Progression != null && _session.Progression.FreePoints > 0)
+                        {
+                            text = "K — навыки";
+                            accent = true;
+                        }
+
+                        break;
+                }
+            }
+
+            if (string.IsNullOrEmpty(text))
+            {
+                _contextHint.style.display = DisplayStyle.None;
+                return;
+            }
+
+            _contextHint.text = text;
+            _contextHint.EnableInClassList("is-accent", accent);
+            _contextHint.style.display = DisplayStyle.Flex;
+        }
+
+        private void OnGoldCredited(long goldDg)
+        {
+            if (!_isBound || goldDg <= 0L)
+            {
+                return;
+            }
+
+            AddToast("+" + HudFormatting.FormatGrams(goldDg) + " г", "toast--gold", true);
+        }
+
+        private void OnLevelGained(int level)
+        {
+            if (!_isBound)
+            {
+                return;
+            }
+
+            AddToast("Новый уровень!", "toast--level", false);
+            if (_coinsPanel != null)
+            {
+                _coinsPanel.AddToClassList("is-levelup");
+                _coinsPanel.schedule.Execute(() => _coinsPanel.RemoveFromClassList("is-levelup")).StartingIn(1400);
+            }
+        }
+
+        private void OnGoalCompleted(int index)
+        {
+            if (!_isBound)
+            {
+                return;
+            }
+
+            AddToast("Цель выполнена", "toast--goal", false);
+        }
+
+        private void OnSluiceChanged()
+        {
+            RefreshContextHint();
+        }
+
+        private void AddToast(string text, string kindClass, bool withIcon)
+        {
+            if (_toastsContainer == null)
+            {
+                return;
+            }
+
+            while (_toastsContainer.childCount >= MaxToasts)
+            {
+                _toastsContainer.RemoveAt(0);
+            }
+
+            VisualElement toast = MakeIgnoreElement("toast");
+            if (!string.IsNullOrEmpty(kindClass))
+            {
+                toast.AddToClassList(kindClass);
+            }
+
+            if (withIcon)
+            {
+                VisualElement icon = MakeIgnoreElement("toast-icon");
+                toast.Add(icon);
+            }
+
+            Label label = MakeIgnoreLabel(text, "toast-text");
+            toast.Add(label);
+            _toastsContainer.Add(toast);
+            toast.schedule.Execute(() =>
+            {
+                if (toast.parent != null)
+                {
+                    toast.RemoveFromHierarchy();
+                }
+            }).StartingIn(ToastLifetimeMs);
         }
 
         private void OnToolChanged(ToolId tool)
@@ -189,12 +522,25 @@ namespace GoldTon.UI
                 return;
             }
 
-            int selectedIndex = (int)tool;
-            for (int i = 0; i < _slotItems.Length; i++)
+            for (int i = 0; i < ToolSlotCount; i++)
             {
-                if (_slotItems[i] != null)
+                VisualElement item = _slotItems[i];
+                if (item == null)
                 {
-                    _slotItems[i].EnableInClassList("selected", i == selectedIndex);
+                    continue;
+                }
+
+                bool locked = i >= UnlockedToolSlots;
+                bool selected = !locked && (int)tool == i;
+                item.EnableInClassList("selected", selected);
+                item.EnableInClassList("locked", locked);
+                if (_slotIcons[i] != null)
+                {
+                    _slotIcons[i].RemoveFromClassList("slot-icon--hand");
+                    _slotIcons[i].RemoveFromClassList("slot-icon--pan");
+                    _slotIcons[i].RemoveFromClassList("slot-icon--shovel");
+                    _slotIcons[i].RemoveFromClassList("slot-icon--lock");
+                    _slotIcons[i].AddToClassList(locked ? "slot-icon--lock" : SlotIconClasses[i]);
                 }
             }
         }
@@ -290,11 +636,11 @@ namespace GoldTon.UI
 
             if (state.HasHintTitle)
             {
-                var titleRow = CreateElement("hint-title");
-                titleRow.Add(CreateLabel(state.HintTitleMain, "hint-title-main"));
+                VisualElement titleRow = MakeIgnoreElement("hint-title");
+                titleRow.Add(MakeIgnoreLabel(state.HintTitleMain, "hint-title-main"));
                 if (!string.IsNullOrEmpty(state.HintTitleRest))
                 {
-                    titleRow.Add(CreateLabel(state.HintTitleRest, "hint-title-rest"));
+                    titleRow.Add(MakeIgnoreLabel(state.HintTitleRest, "hint-title-rest"));
                 }
 
                 _hintCard.Add(titleRow);
@@ -302,13 +648,13 @@ namespace GoldTon.UI
 
             if (state.HasHintStatus)
             {
-                _hintCard.Add(CreateLabel(state.HintStatus, "hint-status"));
+                _hintCard.Add(MakeIgnoreLabel(state.HintStatus, "hint-status"));
             }
 
             if (state.HasHintProgress)
             {
-                var track = CreateElement("hint-progress");
-                _hintProgressFill = CreateElement("hint-progress-fill");
+                VisualElement track = MakeIgnoreElement("hint-progress");
+                _hintProgressFill = MakeIgnoreElement("hint-progress-fill");
                 track.Add(_hintProgressFill);
                 _hintCard.Add(track);
             }
@@ -316,29 +662,29 @@ namespace GoldTon.UI
             for (int rowIndex = 0; rowIndex < state.HintRows.Count; rowIndex++)
             {
                 HudHintRow row = state.HintRows[rowIndex];
-                var rowElement = CreateElement("hint-row");
+                VisualElement rowElement = MakeIgnoreElement("hint-row");
                 for (int segmentIndex = 0; segmentIndex < row.Segments.Count; segmentIndex++)
                 {
                     HudHintSegment segment = row.Segments[segmentIndex];
                     if (segment.IsSeparator)
                     {
-                        rowElement.Add(CreateLabel(segment.SeparatorText, "hint-sep"));
+                        rowElement.Add(MakeIgnoreLabel(segment.SeparatorText, "hint-sep"));
                         continue;
                     }
 
                     if (!string.IsNullOrEmpty(segment.Prefix))
                     {
-                        rowElement.Add(CreateLabel(segment.Prefix, "hint-prefix"));
+                        rowElement.Add(MakeIgnoreLabel(segment.Prefix, "hint-prefix"));
                     }
 
                     if (!string.IsNullOrEmpty(segment.Key))
                     {
-                        rowElement.Add(CreateLabel(segment.Key, "keycap"));
+                        rowElement.Add(MakeIgnoreLabel(segment.Key, "keycap"));
                     }
 
                     if (!string.IsNullOrEmpty(segment.Text))
                     {
-                        rowElement.Add(CreateLabel(segment.Text, "hint-text"));
+                        rowElement.Add(MakeIgnoreLabel(segment.Text, "hint-text"));
                     }
                 }
 
@@ -372,24 +718,20 @@ namespace GoldTon.UI
             return builder.ToString();
         }
 
-        private static VisualElement CreateElement(string className)
+        private static string FormatPercent(long totalGoldDg, long goalDg)
         {
-            var element = new VisualElement
-            {
-                pickingMode = PickingMode.Ignore
-            };
-            element.AddToClassList(className);
-            return element;
+            float percent = goalDg > 0L ? Mathf.Clamp((float)totalGoldDg / goalDg, 0f, 1f) * 100f : 0f;
+            return FormatPercent(percent);
         }
 
-        private static Label CreateLabel(string text, string className)
+        private static string FormatPercent(float percent)
         {
-            var label = new Label(text ?? string.Empty)
+            if (percent >= 99.95f)
             {
-                pickingMode = PickingMode.Ignore
-            };
-            label.AddToClassList(className);
-            return label;
+                return percent.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',') + " %";
+            }
+
+            return Mathf.RoundToInt(percent) + " %";
         }
 
         private static string FormatWholeGrams(long goldDg)

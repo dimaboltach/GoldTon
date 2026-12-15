@@ -29,6 +29,7 @@ namespace GoldTon.Tests.PlayMode
         private Keyboard _keyboard;
         private Mouse _mouse;
         private VisualElement _root;
+        private MenuView _menuView;
         private InputSettings.BackgroundBehavior _previousBackgroundBehavior;
         private InputSettings.UpdateMode _previousUpdateMode;
         private InputSettings.EditorInputBehaviorInPlayMode _previousEditorBehavior;
@@ -55,6 +56,8 @@ namespace GoldTon.Tests.PlayMode
             _walker = _session.Walker;
             _camera = Object.FindAnyObjectByType<Camera>();
             _root = Object.FindAnyObjectByType<UIDocument>().rootVisualElement;
+            _menuView = Object.FindAnyObjectByType<MenuView>();
+            Assert.That(_menuView, Is.Not.Null, "MenuView must exist in Act01_Verkhovye.");
 
             _keyboard = InputSystem.AddDevice<Keyboard>();
             _mouse = InputSystem.AddDevice<Mouse>();
@@ -94,9 +97,22 @@ namespace GoldTon.Tests.PlayMode
             yield return null;
             yield return null;
 
+            // B opens the build panel (world paused); "Установить" (Enter) closes it and starts placement mode.
             yield return PressKey(Key.B);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Build), "B must open the build panel.");
+            Assert.That(_session.IsMenuOpen, Is.True);
+            Assert.That(_session.IsBuildMode, Is.False, "Placement mode starts only after choosing the sluice in the panel.");
+            Assert.That(Time.timeScale, Is.EqualTo(0f), "The world is paused while a full-screen menu is open.");
 
-            Assert.That(_session.IsBuildMode, Is.True, "B must enter build mode.");
+            yield return PressKey(Key.Enter);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None));
+            Assert.That(_session.IsMenuOpen, Is.False);
+            Assert.That(_session.IsBuildMode, Is.True, "Choosing the sluice in the B panel enters placement mode.");
+            Assert.That(Time.timeScale, Is.EqualTo(1f));
+            Assert.That(_session.Walker.IsCursorLocked, Is.True);
+            yield return null;
+            yield return null;
+
             HudState buildState = _session.CurrentHudState;
             Assert.That(buildState.HintKind, Is.EqualTo(HudHintKind.Simple));
             Assert.That(buildState.HintStatus, Is.EqualTo("Режим строительства"));
@@ -131,21 +147,24 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.Anchors[0].transform.Find("Highlight").gameObject.activeSelf, Is.False);
             Assert.That(_session.Anchors[1].transform.Find("Highlight").gameObject.activeSelf, Is.False);
 
-            // B again: refused with the message, card shows the aimed sluice (empty).
+            // B again: the build panel shows the sluice as already installed; Enter cannot start placement again.
             yield return PressKey(Key.B);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Build));
             Assert.That(_session.IsBuildMode, Is.False);
+            yield return PressKey(Key.Enter);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Build), "The installed sluice cannot be placed twice.");
+            Assert.That(_session.IsBuildMode, Is.False);
+            Assert.That(_session.SluiceCycle.LoadCount, Is.EqualTo(0));
+
+            yield return PressKey(Key.Escape);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None));
+            Assert.That(_session.IsMenuOpen, Is.False);
+            Assert.That(Time.timeScale, Is.EqualTo(1f));
+            Assert.That(_session.Walker.IsCursorLocked, Is.True);
+            yield return null;
+            yield return null;
+
             HudState state = _session.CurrentHudState;
-            Assert.That(state.HintKind, Is.EqualTo(HudHintKind.Warning));
-            Assert.That(state.HintRows[0].Segments[0].Text, Is.EqualTo("Желоб уже установлен"));
-
-            // Wait for the message latch to expire: the empty sluice card appears.
-            float until = Time.realtimeSinceStartup + 2.5f;
-            while (Time.realtimeSinceStartup < until)
-            {
-                yield return null;
-            }
-
-            state = _session.CurrentHudState;
             Assert.That(state.HintKind, Is.EqualTo(HudHintKind.Sluice));
             Assert.That(state.HintTitleMain, Is.EqualTo("ЖЕЛОБ"));
             Assert.That(state.HintTitleRest, Is.EqualTo("· пусто"));

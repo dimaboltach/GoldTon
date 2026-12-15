@@ -1,0 +1,341 @@
+using System.Collections;
+using GoldTon.Player;
+using GoldTon.Progression;
+using GoldTon.UI;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
+using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
+using UnityEngine.UIElements;
+
+namespace GoldTon.Tests.PlayMode
+{
+    /// <summary>
+    /// Stage 2/3.1 integration: UI Toolkit HUD and full-screen menus (Tab / K / B / Esc / final)
+    /// driven through the real Input System with a simulated keyboard, plus progression side effects.
+    /// </summary>
+    public sealed class MenuAndProgressionTests
+    {
+        private GameSession _session;
+        private FirstPersonWalker _walker;
+        private MenuView _menuView;
+        private VisualElement _root;
+        private Keyboard _keyboard;
+        private Mouse _mouse;
+        private InputSettings.BackgroundBehavior _previousBackgroundBehavior;
+        private InputSettings.UpdateMode _previousUpdateMode;
+        private InputSettings.EditorInputBehaviorInPlayMode _previousEditorBehavior;
+
+        [UnitySetUp]
+        public IEnumerator SetUp()
+        {
+            Time.timeScale = 1f;
+            _previousBackgroundBehavior = InputSystem.settings.backgroundBehavior;
+            _previousUpdateMode = InputSystem.settings.updateMode;
+            _previousEditorBehavior = InputSystem.settings.editorInputBehaviorInPlayMode;
+            InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+            InputSystem.settings.updateMode = InputSettings.UpdateMode.ProcessEventsManually;
+            InputSystem.settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+
+            SceneManager.LoadScene("Act01_Verkhovye", LoadSceneMode.Single);
+            yield return null;
+            yield return null;
+
+            _session = Object.FindAnyObjectByType<GameSession>();
+            _walker = _session.Walker;
+            _menuView = Object.FindAnyObjectByType<MenuView>();
+            _root = Object.FindAnyObjectByType<UIDocument>().rootVisualElement;
+            Assert.That(_menuView, Is.Not.Null);
+
+            _keyboard = InputSystem.AddDevice<Keyboard>();
+            _mouse = InputSystem.AddDevice<Mouse>();
+            InputSystem.Update();
+            yield return null;
+
+            _walker.LockCursor();
+            yield return null;
+        }
+
+        [UnityTearDown]
+        public IEnumerator TearDown()
+        {
+            Time.timeScale = 1f;
+            if (_keyboard != null && _keyboard.added)
+            {
+                InputSystem.RemoveDevice(_keyboard);
+            }
+
+            if (_mouse != null && _mouse.added)
+            {
+                InputSystem.RemoveDevice(_mouse);
+            }
+
+            InputSystem.Update();
+            InputSystem.settings.updateMode = _previousUpdateMode;
+            InputSystem.settings.backgroundBehavior = _previousBackgroundBehavior;
+            InputSystem.settings.editorInputBehaviorInPlayMode = _previousEditorBehavior;
+            _walker?.UnlockCursor();
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator Hud_ShowsGoalCoinsLevelSlotsToastsAndKeyHints()
+        {
+            yield return null;
+
+            Assert.That(_root.Q<Label>("goal-eyebrow").text, Is.EqualTo("ЦЕЛЬ 1/7 · ПЕРВЫЕ КРУПИНКИ"));
+            Assert.That(_root.Q<Label>("goal-text").text, Is.EqualTo("0 / 5 самородков"));
+            Assert.That(_root.Q("slots").childCount, Is.EqualTo(7), "The HUD must show 7 tool slots.");
+            Assert.That(_root.Q("slot-item-1").ClassListContains("selected"), Is.True);
+            Assert.That(_root.Q("slot-item-3").ClassListContains("locked"), Is.False);
+            Assert.That(_root.Q("slot-item-4").ClassListContains("locked"), Is.True);
+            Assert.That(_root.Q<Label>("level-text").text, Is.EqualTo("Ур. 1 · 0 / 50 XP"));
+
+            // Two-column key hints: TAB Снаряжение / K Навыки / B Строительство and X Убрать / ESC Меню.
+            Assert.That(_root.Q("key-hints").childCount, Is.EqualTo(2));
+            Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("TAB"));
+            Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Снаряжение"));
+            Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Навыки"));
+            Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Строительство"));
+            Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Убрать"));
+            Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("ESC"));
+            Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Меню"));
+            Assert.That(_root.Q<Label>("context-hint").text, Is.EqualTo("WASD — идти · ЛКМ — подобрать самородок"));
+
+            // Nugget: +2,5 г, goal progress and a gold toast.
+            Assert.That(_session.TryCollectNugget(_session.Nuggets[0]), Is.True);
+            yield return null;
+            Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo("2,5"));
+            Assert.That(_root.Q<Label>("coins-value").text, Is.EqualTo("25"));
+            Assert.That(_root.Q<Label>("goal-text").text, Is.EqualTo("1 / 5 самородков"));
+            Assert.That(ToastTexts(), Does.Contain("+2,5 г"));
+
+            // 50 g of gold gives 50 XP → level 2, one skill point and a level-up toast.
+            _session.CreditGold(500);
+            yield return null;
+            Assert.That(_session.Progression.Level, Is.EqualTo(2));
+            Assert.That(_session.Progression.FreePoints, Is.EqualTo(1));
+            Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo("52,5"));
+            Assert.That(_root.Q<Label>("coins-value").text, Is.EqualTo("525"));
+            Assert.That(_root.Q<Label>("level-text").text, Is.EqualTo("Ур. 2 · 52 / 150 XP"), "52.5 g of gold = 52 XP (full grams only).");
+            Assert.That(ToastTexts(), Does.Contain("Новый уровень!"));
+        }
+
+        [UnityTest]
+        public IEnumerator Inventory_OpensOnTab_BuysUpgradesWithTabsAndEnter()
+        {
+            _session.CreditGold(500); // coins 500, 50 XP → level 2
+            yield return null;
+            PlayerProgression progression = _session.Progression;
+
+            yield return PressKey(Key.Tab);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Inventory));
+            Assert.That(_session.IsMenuOpen, Is.True);
+            Assert.That(Time.timeScale, Is.EqualTo(0f));
+            Assert.That(_walker.IsCursorLocked, Is.False);
+            Assert.That(_root.Q<Label>(className: "win-title").text, Is.EqualTo("СНАРЯЖЕНИЕ"));
+
+            // First card of the Tools tab: Руки, level 1 costs 80.
+            yield return PressKey(Key.Enter);
+            Assert.That(progression.GetUpgradeLevel(0), Is.EqualTo(1));
+            Assert.That(_session.Coins, Is.EqualTo(420));
+            Assert.That(_session.TotalGoldDg, Is.EqualTo(500), "Buying must not reduce the mined gold total.");
+            Assert.That(_root.Q<Label>("coins-value").text, Is.EqualTo("420"));
+
+            // Right → Механизация tab: Желоб, level 1 costs 180 and raises the sluice capacity to 6.
+            yield return PressKey(Key.RightArrow);
+            yield return PressKey(Key.Enter);
+            Assert.That(progression.GetUpgradeLevel(3), Is.EqualTo(1));
+            Assert.That(_session.Coins, Is.EqualTo(240));
+            Assert.That(progression.SluiceCapacity, Is.EqualTo(6));
+            Assert.That(_session.SluiceCycle.Capacity, Is.EqualTo(6));
+
+            // Right → Промывка tab: Уловитель, level 1 costs 160.
+            yield return PressKey(Key.RightArrow);
+            yield return PressKey(Key.Enter);
+            Assert.That(progression.GetUpgradeLevel(4), Is.EqualTo(1));
+            Assert.That(_session.Coins, Is.EqualTo(80));
+
+            // Second level costs 272, only 80 coins left → purchase is refused.
+            yield return PressKey(Key.Enter);
+            Assert.That(progression.GetUpgradeLevel(4), Is.EqualTo(1));
+            Assert.That(_session.Coins, Is.EqualTo(80));
+
+            yield return PressKey(Key.Tab);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None));
+            Assert.That(_session.IsMenuOpen, Is.False);
+            Assert.That(Time.timeScale, Is.EqualTo(1f));
+            Assert.That(_walker.IsCursorLocked, Is.True);
+        }
+
+        [UnityTest]
+        public IEnumerator Skills_InvestResetAndBonuses_WithKeyboard()
+        {
+            _session.CreditGold(1500); // 150 XP → level 3, two skill points
+            yield return null;
+            PlayerProgression progression = _session.Progression;
+            Assert.That(progression.Level, Is.EqualTo(3));
+            Assert.That(progression.FreePoints, Is.EqualTo(2));
+
+            yield return PressKey(Key.K);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Skills));
+            Assert.That(Time.timeScale, Is.EqualTo(0f));
+            Assert.That(_root.Q<Label>(className: "win-title").text, Is.EqualTo("НАВЫКИ"));
+
+            // Default selected node is index 3: Набитая рука (+10 % to pan/shovel gold per rank).
+            yield return PressKey(Key.Enter);
+            Assert.That(progression.GetSkillRank(3), Is.EqualTo(1));
+            Assert.That(progression.FreePoints, Is.EqualTo(1));
+            Assert.That(progression.PanGoldBp, Is.EqualTo(1000));
+            Assert.That(progression.CreditedPanGold(20), Is.EqualTo(22));
+
+            yield return PressKey(Key.Enter);
+            Assert.That(progression.GetSkillRank(3), Is.EqualTo(2));
+            Assert.That(progression.FreePoints, Is.EqualTo(0));
+
+            yield return PressKey(Key.Enter);
+            Assert.That(progression.GetSkillRank(3), Is.EqualTo(2), "No free points: no further investment.");
+
+            // R resets all skills for free.
+            yield return PressKey(Key.R);
+            Assert.That(progression.SpentPoints, Is.EqualTo(0));
+            Assert.That(progression.FreePoints, Is.EqualTo(2));
+            Assert.That(progression.GetSkillRank(3), Is.EqualTo(0));
+            Assert.That(progression.PanGoldBp, Is.EqualTo(0));
+
+            // Up → index 2 (Чистюля: +4 % extraction to pan and sluice per rank).
+            yield return PressKey(Key.UpArrow);
+            yield return PressKey(Key.Enter);
+            Assert.That(progression.GetSkillRank(2), Is.EqualTo(1));
+            Assert.That(progression.FreePoints, Is.EqualTo(1));
+            Assert.That(progression.PanGoldBp, Is.EqualTo(400));
+
+            yield return PressKey(Key.K);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None));
+            Assert.That(Time.timeScale, Is.EqualTo(1f));
+            Assert.That(_walker.IsCursorLocked, Is.True);
+        }
+
+        [UnityTest]
+        public IEnumerator BuildMenu_EscCancel_AndPauseMenuSettings_WithKeyboard()
+        {
+            // B → panel, Enter → placement mode, Esc → cancels the placement (no pause menu opens).
+            yield return PressKey(Key.B);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Build));
+            yield return PressKey(Key.Enter);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None));
+            Assert.That(_session.IsBuildMode, Is.True);
+            Assert.That(Time.timeScale, Is.EqualTo(1f));
+            Assert.That(_walker.IsCursorLocked, Is.True);
+
+            yield return PressKey(Key.Escape);
+            Assert.That(_session.IsBuildMode, Is.False, "Esc cancels placement mode first.");
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None));
+            Assert.That(_session.IsMenuOpen, Is.False);
+
+            // Esc in normal play opens the pause menu and pauses the world.
+            yield return PressKey(Key.Escape);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Pause));
+            Assert.That(Time.timeScale, Is.EqualTo(0f));
+            Assert.That(_walker.IsCursorLocked, Is.False);
+            Assert.That(_root.Q<Label>(className: "win-title").text, Is.EqualTo("МЕНЮ"));
+
+            // Down ×3 → sensitivity row; Right → +5 % → 0.128 deg/px.
+            yield return PressKey(Key.DownArrow);
+            yield return PressKey(Key.DownArrow);
+            yield return PressKey(Key.DownArrow);
+            yield return PressKey(Key.RightArrow);
+            Assert.That(_walker.LookSensitivity, Is.EqualTo(0.128f).Within(0.001f));
+
+            // Down → Инвертировать Y; Enter toggles it.
+            yield return PressKey(Key.DownArrow);
+            yield return PressKey(Key.Enter);
+            Assert.That(_walker.InvertY, Is.True);
+
+            yield return PressKey(Key.Escape);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None));
+            Assert.That(Time.timeScale, Is.EqualTo(1f));
+            Assert.That(_walker.IsCursorLocked, Is.True);
+            Assert.That(_walker.InvertY, Is.True, "Settings survive closing the menu.");
+
+            // Reopen: "Начать заново" asks for confirmation; Enter on the default «Отмена» cancels without restarting.
+            yield return PressKey(Key.Escape);
+            for (int i = 0; i < 6; i++)
+            {
+                yield return PressKey(Key.DownArrow);
+            }
+
+            yield return PressKey(Key.Enter);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Pause));
+            Assert.That(Time.timeScale, Is.EqualTo(0f));
+            yield return PressKey(Key.Enter);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Pause), "Cancel in the confirmation keeps the menu open.");
+            Assert.That(Time.timeScale, Is.EqualTo(0f));
+            Assert.That(_session.IsMenuOpen, Is.True);
+
+            yield return PressKey(Key.Escape);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None));
+            Assert.That(Time.timeScale, Is.EqualTo(1f));
+        }
+
+        [UnityTest]
+        public IEnumerator FinalScreen_ContinueReturnsToWorld()
+        {
+            _menuView.OpenScreen(MenuScreen.Final);
+            yield return null;
+
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Final));
+            Assert.That(Time.timeScale, Is.EqualTo(0f));
+            Assert.That(_session.IsMenuOpen, Is.True);
+            Assert.That(_walker.IsCursorLocked, Is.False);
+            Assert.That(_root.Q<Label>(className: "final-title").text, Is.EqualTo("Ты прошёл демку!"));
+
+            // Enter activates the default button «Играть ещё»: the world resumes in free mode.
+            yield return PressKey(Key.Enter);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None));
+            Assert.That(_session.IsMenuOpen, Is.False);
+            Assert.That(Time.timeScale, Is.EqualTo(1f));
+            Assert.That(_walker.IsCursorLocked, Is.True);
+        }
+
+        // ------------------------------------------------------------------ Helpers
+
+        private IEnumerator PressKey(Key key)
+        {
+            InputSystem.QueueStateEvent(_keyboard, new KeyboardState(key));
+            InputSystem.Update();
+            yield return null;
+            InputSystem.QueueStateEvent(_keyboard, new KeyboardState());
+            InputSystem.Update();
+            yield return null;
+            yield return null;
+        }
+
+        private string[] ToastTexts()
+        {
+            VisualElement toasts = _root.Q("toasts");
+            var labels = toasts.Query<Label>(className: "toast-text").ToList();
+            var result = new string[labels.Count];
+            for (int i = 0; i < labels.Count; i++)
+            {
+                result[i] = labels[i].text;
+            }
+
+            return result;
+        }
+
+        private static string[] LabelTexts(VisualElement root)
+        {
+            var labels = root.Query<Label>().ToList();
+            var result = new string[labels.Count];
+            for (int i = 0; i < labels.Count; i++)
+            {
+                result[i] = labels[i].text;
+            }
+
+            return result;
+        }
+    }
+}

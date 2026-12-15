@@ -109,12 +109,16 @@ namespace GoldTon.Tests.EditMode
             Assert.That(document.panelSettings.themeStyleSheet, Is.Not.Null, "Runtime theme must be assigned to PanelSettings.");
             Assert.That(document.visualTreeAsset, Is.Not.Null, "Hud.uxml must be assigned to UIDocument.");
 
+            Assert.That(Object.FindAnyObjectByType<MenuView>(), Is.Not.Null, "MenuView (Tab/K/B/Esc/final overlays) is missing.");
+
             VisualElement root = document.visualTreeAsset.CloneTree();
             string[] required =
             {
-                "total-block", "total-value", "total-goal", "total-fill", "coins-panel", "coins-value",
-                "crosshair-dot", "crosshair-hand", "ring-mount", "wash-label", "hint-card",
-                "slot-item-1", "slot-item-2", "slot-item-3", "key-hint-build", "key-hint-remove"
+                "goal-block", "goal-eyebrow", "goal-fill", "goal-text",
+                "total-block", "total-value", "total-goal", "total-fill", "total-percent",
+                "coins-panel", "coins-value", "coins-caption", "level-text", "xp-fill",
+                "crosshair", "crosshair-dot", "crosshair-hand", "ring-mount", "wash-label", "hint-card",
+                "toasts", "slots", "context-hint", "key-hints", "overlay-root"
             };
             foreach (string name in required)
             {
@@ -124,21 +128,24 @@ namespace GoldTon.Tests.EditMode
             Assert.That(root.Q<Label>("total-eyebrow").text, Is.EqualTo("НАМЫТО"));
             Assert.That(root.Q<Label>("total-goal").text, Is.EqualTo("/ 1 000 г"));
             Assert.That(root.Q<Label>("coins-caption").text, Is.EqualTo("монет"));
-            Assert.That(root.Q<Label>("slot-key-1").text, Is.EqualTo("1"));
-            Assert.That(root.Q<Label>("slot-key-2").text, Is.EqualTo("2"));
-            Assert.That(root.Q<Label>("slot-key-3").text, Is.EqualTo("3"));
-            Assert.That(root.Q<Label>("slot-label-1").text, Is.EqualTo("Руки"));
-            Assert.That(root.Q<Label>("slot-label-2").text, Is.EqualTo("Лоток"));
-            Assert.That(root.Q<Label>("slot-label-3").text, Is.EqualTo("Лопата"));
-            Assert.That(root.Q<Label>("keycap-build").text, Is.EqualTo("B"));
-            Assert.That(root.Q<Label>("keycap-remove").text, Is.EqualTo("X"));
+            Assert.That(root.Q<Label>("goal-eyebrow").text, Does.StartWith("ЦЕЛЬ 1/7"));
+            Assert.That(root.Q<Label>("level-text").text, Does.StartWith("Ур. 1"));
 
             StyleSheet styleSheet = AssetDatabase.LoadAssetAtPath<StyleSheet>("Assets/_Project/UI/Hud.uss");
             Assert.That(styleSheet, Is.Not.Null);
-            foreach (string icon in new[] { "icon-hand", "icon-pan", "icon-shovel", "icon-coin" })
+            foreach (string icon in new[] { "icon-hand", "icon-pan", "icon-shovel", "icon-coin", "icon-lock", "icon-nugget" })
             {
                 Texture2D texture = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/_Project/UI/Icons/" + icon + ".png");
                 Assert.That(texture, Is.Not.Null, "Missing HUD icon " + icon + ".png");
+            }
+
+            foreach (string tint in new[] { "ui-gold", "ui-cream", "ui-muted" })
+            {
+                foreach (string icon in new[] { "gold-nuggets", "empty-wood-bucket", "trench-spade", "gold-mine", "gold-stack" })
+                {
+                    Texture2D texture = AssetDatabase.LoadAssetAtPath<Texture2D>($"Assets/_Project/UI/Icons/{tint}/{icon}.png");
+                    Assert.That(texture, Is.Not.Null, $"Missing menu icon {tint}/{icon}.png");
+                }
             }
         }
 
@@ -170,6 +177,14 @@ namespace GoldTon.Tests.EditMode
             Assert.That(balance.WaterRangeMeters, Is.EqualTo(3f));
             Assert.That(balance.NuggetPickupRadiusMeters, Is.EqualTo(1.8f));
             Assert.That(balance.NuggetPickupSeconds, Is.EqualTo(0.25f));
+            Assert.That(balance.XpThresholds, Is.EqualTo(new[] { 50, 150, 350, 700, 1100 }));
+            Assert.That(balance.UpgradeBasePrices, Is.EqualTo(new[] { 80, 120, 140, 180, 160 }));
+            Assert.That(balance.UpgradePriceGrowth, Is.EqualTo(1.7f));
+            Assert.That(balance.UpgradeMaxLevel, Is.EqualTo(5));
+            Assert.That(balance.GoalNuggets, Is.EqualTo(5));
+            Assert.That(balance.GoalPanGoldDg, Is.EqualTo(500));
+            Assert.That(balance.GoalSluiceLoads, Is.EqualTo(3));
+            Assert.That(balance.CrownBranchPoints, Is.EqualTo(4));
         }
 
         [Test]
