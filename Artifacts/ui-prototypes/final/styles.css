@@ -1,4 +1,4 @@
-/* ==========================================================================
+﻿/* ==========================================================================
    «Намыть тонну» · Финальный HUD и меню — HTML-прототип (этап 2, Approval 1)
    Сцена 1920×1080 (масштабируется под окно), шрифт Rubik (локальные файлы).
    ========================================================================== */
@@ -85,7 +85,7 @@ body {
 #backdrop {
   position: absolute;
   inset: 0;
-  background: #0b0d0a url("bg.jpg?v=2") center / cover no-repeat;
+  background: #0b0d0a url("bg.jpg?v=7") center / cover no-repeat;
   transition: filter 0.25s ease;
 }
 
@@ -680,11 +680,18 @@ body {
 .key-hints {
   position: absolute;
   right: 36px;
-  bottom: 38px;
+  bottom: 34px;
   display: flex;
-  align-items: center;
-  gap: 5px;
+  align-items: flex-end;
+  gap: 22px;
   white-space: nowrap;
+}
+
+.kh-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
 }
 
 .kh {

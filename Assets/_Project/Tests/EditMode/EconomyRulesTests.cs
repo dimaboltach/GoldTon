@@ -189,6 +189,24 @@ namespace GoldTon.Tests.EditMode
         }
 
         [Test]
+        public void ReturnPortion_RestoresTakenPortionAndGold ()
+        {
+            var grid = new DepositGrid(1, 1, 7, 3, 3, 20, 20);
+            long initialGold = grid.RemainingGoldDg;
+
+            long taken = grid.TakePanPortion(0);
+            Assert.That(grid.GetCell(0).PortionsRemaining, Is.EqualTo(2));
+            Assert.That(grid.RemainingGoldDg, Is.EqualTo(initialGold - taken));
+
+            grid.ReturnPortion(0);
+            Assert.That(grid.GetCell(0).PortionsRemaining, Is.EqualTo(3));
+            Assert.That(grid.RemainingGoldDg, Is.EqualTo(initialGold));
+
+            Assert.Throws<ArgumentOutOfRangeException>(() => grid.ReturnPortion(5));
+            Assert.Throws<ArgumentOutOfRangeException>(() => grid.ReturnPortion(-1));
+        }
+
+        [Test]
         public void TakeShovelLoad_TakesTwoPortionsAndAllowsOnePortionTail ()
         {
             var grid = new DepositGrid(1, 1, 7, 3, 3, 20, 20);

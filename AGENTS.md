@@ -53,7 +53,9 @@ project-specific instruction wins; call out the override when it matters.
 - **Этап 2 — ассеты и стилевой пилот: идёт.** Ассеты скачаны и отобраны в
   `Assets/ThirdParty/` (`Docs/CREDITS.md`, `Docs/licenses/`); сцена
   `Act01_Verkhovye` пересобрана как стилевой пилот (`Act01SceneBuilder.Build()`,
-  сборка `Builds/Pilot/GoldTonPilot.exe`, FPS≈774, скриншоты `pilot-*.png`);
+  сборка `Builds/Pilot/GoldTonPilot.exe`, FPS≈1240 после правок по отзыву,
+  коллайдеры декора, ПКМ лотка возвращает порцию в ячейку — нужно внести в
+  GDD v1.2);
   финальный HTML HUD и меню — `Artifacts/ui-prototypes/final/` (19 состояний,
   `?state=<id>`, `?clean=1`; **ждёт Approval 1**). Перенос HUD/меню в UI Toolkit и
   Approval 2 — после Approval 1; Rubik FontAsset в UI Toolkit пока не решён.

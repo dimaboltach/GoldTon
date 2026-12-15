@@ -289,7 +289,7 @@ namespace GoldTon.Tests.PlayMode
 
             Assert.That(_session.PlayerTools.HasPanPortion, Is.False, "RMB must discard the unfinished portion.");
             Assert.That(_session.TotalGoldDg, Is.EqualTo(goldAtStart));
-            Assert.That(_session.GetCell(0, 0).PortionsRemaining, Is.EqualTo(portionsBefore - 1), "Discarded portion is not returned in the prototype.");
+            Assert.That(_session.GetCell(0, 0).PortionsRemaining, Is.EqualTo(portionsBefore), "The unwashed portion must return to the cell: the finite gold stock is not lost.");
             HudState afterDiscard = _session.CurrentHudState;
             Assert.That(afterDiscard.IsRingVisible, Is.False);
             Assert.That(afterDiscard.HintRows[0].Segments[0].Text, Is.EqualTo("зачерпнуть"));

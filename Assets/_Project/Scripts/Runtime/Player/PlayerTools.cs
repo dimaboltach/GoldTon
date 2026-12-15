@@ -144,6 +144,8 @@ namespace GoldTon.Player
         private bool _panPortionActive;
         private long _panPortionGoldDg;
         private float _panProgressSeconds;
+        private int _panDepositIndex = -1;
+        private int _panCellIndex = -1;
 
         private bool _shovelHasLoad;
         private long _shovelLoadGoldDg;
@@ -495,7 +497,7 @@ namespace GoldTon.Player
 
             if (_secondaryAction.WasPressedThisFrame() && _panPortionActive)
             {
-                DiscardPanPortion();
+                ReturnPanPortion();
             }
 
             bool hasTargetCell = aim.HasDepositCell && !_session.GetCell(aim.DepositIndex, aim.CellIndex).IsEmpty;
@@ -530,6 +532,8 @@ namespace GoldTon.Player
                         _panPortionActive = false;
                         _panPortionGoldDg = 0L;
                         _panProgressSeconds = 0f;
+                        _panDepositIndex = -1;
+                        _panCellIndex = -1;
 
                         if (hasTargetCell && _primaryAction.IsPressed() && TryStartPanPortion(aim.DepositIndex, aim.CellIndex))
                         {
@@ -772,7 +776,19 @@ namespace GoldTon.Player
             _panPortionActive = true;
             _panPortionGoldDg = goldDg;
             _panProgressSeconds = 0f;
+            _panDepositIndex = depositIndex;
+            _panCellIndex = cellIndex;
             return true;
+        }
+
+        private void ReturnPanPortion()
+        {
+            if (_panDepositIndex >= 0 && _panCellIndex >= 0)
+            {
+                _session.ReturnPanPortionToCell(_panDepositIndex, _panCellIndex);
+            }
+
+            DiscardPanPortion();
         }
 
         private void DiscardPanPortion()
@@ -780,6 +796,8 @@ namespace GoldTon.Player
             _panPortionActive = false;
             _panPortionGoldDg = 0L;
             _panProgressSeconds = 0f;
+            _panDepositIndex = -1;
+            _panCellIndex = -1;
         }
 
         private Vector3 GetPlayerPosition()

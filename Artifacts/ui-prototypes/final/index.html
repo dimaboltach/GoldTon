@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Намыть тонну · Финальный HUD и меню (HTML-прототип, этап 2)</title>
-<link rel="stylesheet" href="styles.css?v=5">
+<link rel="stylesheet" href="styles.css?v=7">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -94,12 +94,17 @@
       <div class="slots" id="slots"></div>
       <div class="context-hint" id="contextHint" hidden></div>
 
+      <!-- Key hints: two columns so they never crowd the tool slots -->
       <div class="key-hints">
-        <span class="kh"><kbd>TAB</kbd>Снаряжение</span><span class="kh-sep">·</span>
-        <span class="kh"><kbd>K</kbd>Навыки</span><span class="kh-sep">·</span>
-        <span class="kh"><kbd>B</kbd>Строительство</span><span class="kh-sep">·</span>
-        <span class="kh"><kbd>X</kbd>Убрать</span><span class="kh-sep">·</span>
-        <span class="kh"><kbd>ESC</kbd>Меню</span>
+        <div class="kh-col">
+          <span class="kh"><kbd>TAB</kbd>Снаряжение</span>
+          <span class="kh"><kbd>K</kbd>Навыки</span>
+          <span class="kh"><kbd>B</kbd>Строительство</span>
+        </div>
+        <div class="kh-col">
+          <span class="kh"><kbd>X</kbd>Убрать</span>
+          <span class="kh"><kbd>ESC</kbd>Меню</span>
+        </div>
       </div>
     </div>
 
@@ -111,6 +116,6 @@
 <!-- ===================== Prototype state switcher (hidden with ?clean=1) ===================== -->
 <nav id="devbar"></nav>
 
-<script src="app.js?v=5"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

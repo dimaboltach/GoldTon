@@ -177,6 +177,26 @@ namespace GoldTon
             return goldDg;
         }
 
+        /// <summary>
+        /// Returns an unfinished pan portion to its source cell (RMB discards the sample, not the limited gold stock).
+        /// </summary>
+        public void ReturnPanPortionToCell(int depositIndex, int cellIndex)
+        {
+            if (depositIndex < 0 || depositIndex >= _depositGrids.Length)
+            {
+                return;
+            }
+
+            DepositGrid grid = _depositGrids[depositIndex];
+            if (cellIndex < 0 || cellIndex >= grid.CellCount)
+            {
+                return;
+            }
+
+            grid.ReturnPortion(cellIndex);
+            _deposits[depositIndex].RefreshCell(cellIndex);
+        }
+
         public long TakeShovelLoadFromCell(int depositIndex, int cellIndex, out int portionsTaken)
         {
             long goldDg = _depositGrids[depositIndex].TakeShovelLoad(cellIndex, _balance.ShovelLoadPortions, out portionsTaken);

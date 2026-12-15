@@ -113,6 +113,16 @@ namespace GoldTon.Deposits
             return TakePortions(cellIndex, 1, out _);
         }
 
+        /// <summary>
+        /// Puts one unwashed pan portion back into the cell (RMB "discard tails"): the finite gold stock is not lost.
+        /// </summary>
+        public void ReturnPortion(int cellIndex)
+        {
+            ValidateIndex(cellIndex);
+            _portionsRemaining[cellIndex] += 1;
+            RemainingGoldDg += _portionGoldDg[cellIndex];
+        }
+
         public long TakeShovelLoad(int cellIndex, int loadPortions, out int portionsTaken)
         {
             if (loadPortions <= 0)

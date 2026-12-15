@@ -51,7 +51,7 @@ namespace GoldTon.Editor
         private const float RiverSizeZ = 9f;
         private const float RiverBedTopY = -0.30f;
         private const float WaterSurfaceY = -0.08f;
-        private const float NorthBankTopY = 1.0f;
+        private const float NorthBankTopY = 1.04f;
         private const float CellSize = 0.75f;
         private const int DepositSeedSand = 101;
         private const int DepositSeedGravel = 202;
@@ -324,6 +324,7 @@ namespace GoldTon.Editor
             materials["SandStrip"] = CreateLitFlat("SandStrip", "#DAC69B", 0f, 0.06f);
             materials["RiverBed"] = CreateLitTextured("RiverBed", "#CFC9B4", GravelTexColor, GravelTexNormal, new Vector2(7f, 3f), 0.22f, 0f);
             materials["NorthBank"] = CreateLitFlat("NorthBank", "#8FA36A", 0f, 0.06f);
+            materials["BankEarth"] = CreateLitFlat("BankEarth", "#9C8767", 0f, 0.06f);
             materials["DepositSand"] = CreateLitFlat("DepositSand", "#DCC08A", 0f, 0.08f);
             materials["DepositGravel"] = CreateLitFlat("DepositGravel", "#A2A6A3", 0f, 0.12f);
             materials["Water"] = CreateLitFlat("Water", "#36808F", 0f, 0.93f, 0.74f);
@@ -674,7 +675,7 @@ namespace GoldTon.Editor
         /// Instantiates a model, scales it to the target height, puts its base at position and
         /// remaps its materials to the pilot palette. Models are decor only: colliders are stripped.
         /// </summary>
-        private static GameObject PlaceModel(Transform parent, string assetPath, string name, Vector3 position, float targetHeight, float yawDegrees, Dictionary<string, Material> palette, Material fallback, bool castShadows = true)
+        private static GameObject PlaceModel(Transform parent, string assetPath, string name, Vector3 position, float targetHeight, float yawDegrees, Dictionary<string, Material> palette, Material fallback, bool castShadows = true, bool addBoxCollider = false)
         {
             GameObject prefab = LoadAsset(assetPath);
             if (prefab == null)
@@ -704,7 +705,33 @@ namespace GoldTon.Editor
                 UnityEngine.Object.DestroyImmediate(collider);
             }
 
+            if (addBoxCollider)
+            {
+                // Simple solid box for big decor (rocks, camp props): the player must not walk inside them.
+                // Kept as an unscaled sibling so the box matches the model's world bounds.
+                Bounds solid = ComputeBounds(instance);
+                var colliderObject = new GameObject(name + "_Collider");
+                colliderObject.transform.SetParent(parent, false);
+                colliderObject.transform.position = solid.center;
+                colliderObject.transform.rotation = Quaternion.identity;
+                BoxCollider box = colliderObject.AddComponent<BoxCollider>();
+                box.size = new Vector3(solid.size.x * 0.82f, solid.size.y, solid.size.z * 0.82f);
+            }
+
             return instance;
+        }
+
+        private static void AddTrunkCollider(Transform parent, string name, Vector3 basePosition, float treeHeight)
+        {
+            var colliderObject = new GameObject(name + "_TrunkCollider");
+            colliderObject.transform.SetParent(parent, false);
+            float radius = 0.24f + (treeHeight * 0.022f);
+            float height = Mathf.Clamp(treeHeight * 0.62f, 1.6f, 3.6f);
+            colliderObject.transform.position = basePosition + (Vector3.up * (height * 0.5f));
+            CapsuleCollider capsule = colliderObject.AddComponent<CapsuleCollider>();
+            capsule.direction = 1;
+            capsule.radius = radius;
+            capsule.height = height;
         }
 
         private static void ApplyPalette(GameObject instance, Dictionary<string, Material> palette, Material fallback, bool castShadows, bool receiveShadows)
@@ -733,11 +760,10 @@ namespace GoldTon.Editor
             CreateBox(parent, "BeachStrip", new Vector3(3f, -0.003f, 1.95f), new Vector3(RiverSizeX - 0.02f, 0.018f, 1.1f), materials["SandStrip"], false);
             // River bed: top at y = -0.30, z from 2.5 to 11.5.
             CreateBox(parent, "RiverBed", new Vector3(RiverCenterX, -0.65f, RiverCenterZ), new Vector3(RiverSizeX, 0.7f, RiverSizeZ), materials["RiverBed"], true);
-            // North bank collider (kept invisible; the far bank is shown with cliff models).
-            GameObject northBank = CreateBox(parent, "NorthBank", new Vector3(RiverCenterX, 0.35f, 12.25f), new Vector3(RiverSizeX, 1.3f, 1.5f), materials["NorthBank"], true);
-            northBank.GetComponent<MeshRenderer>().enabled = false;
-            // Grassy top behind the cliffs, where the far-bank trees stand.
-            CreateBox(parent, "NorthBankTop", new Vector3(RiverCenterX, NorthBankTopY - 0.035f, 13.55f), new Vector3(RiverSizeX, 0.07f, 4.0f), materials["NorthBank"], false);
+            // Far bank: calm earthen bank face with a grassy turf lip on top (collider matches the visible face,
+            // so the player stops at the bank instead of walking inside decor rocks).
+            CreateBox(parent, "NorthBank", new Vector3(RiverCenterX, 0.325f, 12.25f), new Vector3(RiverSizeX, 1.35f, 1.9f), materials["BankEarth"], true);
+            CreateBox(parent, "NorthBankTop", new Vector3(RiverCenterX, NorthBankTopY - 0.04f, 13.45f), new Vector3(RiverSizeX, 0.08f, 4.34f), materials["NorthBank"], false);
 
             // Water surface visual (no collider).
             CreateBox(parent, "WaterSurface", new Vector3(RiverCenterX, WaterSurfaceY, RiverCenterZ), new Vector3(RiverSizeX - 0.04f, 0.02f, RiverSizeZ - 0.04f), materials["Water"], false);
@@ -745,27 +771,15 @@ namespace GoldTon.Editor
             CreateBox(parent, "FoamSouth", new Vector3(RiverCenterX, -0.068f, 2.52f), new Vector3(RiverSizeX - 0.2f, 0.008f, 0.12f), materials["Foam"], false);
             CreateBox(parent, "FoamNorth", new Vector3(RiverCenterX, -0.068f, 11.45f), new Vector3(RiverSizeX - 0.2f, 0.008f, 0.14f), materials["Foam"], false);
 
-            // Far bank (decor): a boulder line along the north wall, two staggered rows for depth.
-            string[] bankRocks = { "rock_largeA", "rock_largeC", "rock_largeE", "rock_tallA", "rock_tallD" };
-            var bankRng = new System.Random(4242);
-            for (int i = 0; i < 11; i++)
+            // A few half-buried rocks at the foot of the far bank break the straight wall line
+            // (they sit just behind the bank collider face, so no separate colliders are needed).
+            string[] bankRocks = { "rock_largeA", "rock_largeC", "rock_largeE", "rock_smallC", "rock_largeA", "rock_largeE", "rock_largeC", "rock_smallC" };
+            float[] bankRockX = { -9.8f, -6.2f, -2.4f, 1.2f, 5.0f, 8.8f, 12.6f, 15.9f };
+            float[] bankRockH = { 1.05f, 1.2f, 0.9f, 0.85f, 1.15f, 0.95f, 1.2f, 1.0f };
+            float[] bankRockYaw = { 20f, 140f, 260f, 75f, 300f, 185f, 40f, 230f };
+            for (int i = 0; i < bankRockX.Length; i++)
             {
-                float x = -11.2f + (i * 2.82f);
-                string model = bankRocks[i % bankRocks.Length];
-                float h = 1.35f + (float)(bankRng.NextDouble() * 0.5f);
-                float z = 12.05f + (float)(bankRng.NextDouble() * 0.3f);
-                float yaw = (float)(bankRng.NextDouble() * 360.0);
-                PlaceModel(parent, KenneyModelFolder + model + ".fbx", "BankRock_Front_" + i, new Vector3(x, RiverBedTopY, z), h, yaw, palette, materials["Stone"]);
-            }
-
-            for (int i = 0; i < 10; i++)
-            {
-                float x = -10.0f + (i * 3.1f);
-                string model = bankRocks[(i + 2) % bankRocks.Length];
-                float h = 1.7f + (float)(bankRng.NextDouble() * 0.5f);
-                float z = 12.75f + (float)(bankRng.NextDouble() * 0.3f);
-                float yaw = (float)(bankRng.NextDouble() * 360.0);
-                PlaceModel(parent, KenneyModelFolder + model + ".fbx", "BankRock_Back_" + i, new Vector3(x, -0.05f, z), h, yaw, palette, materials["Stone"]);
+                PlaceModel(parent, KenneyModelFolder + bankRocks[i] + ".fbx", "BankRock_" + i, new Vector3(bankRockX[i], RiverBedTopY, 12.12f), bankRockH[i], bankRockYaw[i], palette, materials["Stone"]);
             }
 
             // Invisible boundaries around the playable rectangle.
@@ -789,12 +803,12 @@ namespace GoldTon.Editor
             camp.SetParent(parent, false);
 
             Material fallback = materials["DefaultMat"];
-            PlaceModel(camp, QuaterniusModelFolder + "Tent.obj", "Tent", new Vector3(-10.0f, 0f, -3.8f), 1.85f, 28f, palette, fallback);
-            PlaceModel(camp, QuaterniusModelFolder + "Barrel.obj", "Barrel", new Vector3(-8.5f, 0f, -4.8f), 0.95f, 15f, palette, fallback);
-            PlaceModel(camp, QuaterniusModelFolder + "Crate.obj", "Crate", new Vector3(-7.8f, 0f, -4.4f), 0.6f, -20f, palette, fallback);
-            PlaceModel(camp, QuaterniusModelFolder + "TreeStumpMoss.obj", "Stump", new Vector3(-7.2f, 0f, -3.8f), 0.5f, 40f, palette, fallback);
+            PlaceModel(camp, QuaterniusModelFolder + "Tent.obj", "Tent", new Vector3(-10.0f, 0f, -3.8f), 1.85f, 28f, palette, fallback, true, true);
+            PlaceModel(camp, QuaterniusModelFolder + "Barrel.obj", "Barrel", new Vector3(-8.5f, 0f, -4.8f), 0.95f, 15f, palette, fallback, true, true);
+            PlaceModel(camp, QuaterniusModelFolder + "Crate.obj", "Crate", new Vector3(-7.8f, 0f, -4.4f), 0.6f, -20f, palette, fallback, true, true);
+            PlaceModel(camp, QuaterniusModelFolder + "TreeStumpMoss.obj", "Stump", new Vector3(-7.2f, 0f, -3.8f), 0.5f, 40f, palette, fallback, true, true);
             PlaceModel(camp, QuaterniusModelFolder + "Bonfire.obj", "Bonfire", new Vector3(-8.2f, 0f, -2.3f), 0.24f, 0f, palette, fallback);
-            PlaceModel(camp, KenneyModelFolder + "log.fbx", "SitLog", new Vector3(-9.2f, 0f, -2.2f), 0.34f, 96f, palette, fallback);
+            PlaceModel(camp, KenneyModelFolder + "log.fbx", "SitLog", new Vector3(-9.2f, 0f, -2.2f), 0.34f, 96f, palette, fallback, true, true);
 
             // Warm campfire light.
             var fireLightObject = new GameObject("CampfireLight");
@@ -828,17 +842,19 @@ namespace GoldTon.Editor
             for (int i = 0; i < southTrees.Length; i++)
             {
                 var t = southTrees[i];
-                PlaceModel(decor, KenneyModelFolder + t.model + ".fbx", "Tree_S" + i, new Vector3(t.x, 0f, t.z), t.h, t.yaw, palette, fallback);
+                var basePosition = new Vector3(t.x, 0f, t.z);
+                PlaceModel(decor, KenneyModelFolder + t.model + ".fbx", "Tree_S" + i, basePosition, t.h, t.yaw, palette, fallback);
+                AddTrunkCollider(decor, "Tree_S" + i, basePosition, t.h);
             }
 
             // Far bank trees standing on top of the north bank (set back so they frame the skyline without crowding).
             (float x, float z, string model, float h, float yaw)[] northTrees =
             {
-                (-10.6f, 13.9f, "tree_tall", 6.6f, 15f), (-7.2f, 13.7f, "tree_default", 5.4f, 220f),
-                (-3.8f, 14.0f, "tree_oak_fall", 5.2f, 60f), (0.0f, 13.8f, "tree_oak", 5.8f, 140f),
-                (4.0f, 14.0f, "tree_tall", 6.4f, 280f), (7.8f, 13.8f, "tree_detailed", 5.4f, 95f),
-                (11.6f, 13.9f, "tree_default_fall", 5.2f, 310f), (15.2f, 13.8f, "tree_oak", 5.6f, 185f),
-                (17.4f, 14.0f, "tree_simple", 4.8f, 25f)
+                (-10.6f, 14.15f, "tree_tall", 6.2f, 15f), (-7.2f, 13.95f, "tree_default", 5.2f, 220f),
+                (-3.8f, 14.25f, "tree_oak_fall", 5.0f, 60f), (0.0f, 14.05f, "tree_oak", 5.6f, 140f),
+                (4.0f, 14.25f, "tree_tall", 6.0f, 280f), (7.8f, 14.05f, "tree_detailed", 5.2f, 95f),
+                (11.6f, 14.15f, "tree_default_fall", 5.0f, 310f), (15.2f, 14.05f, "tree_oak", 5.4f, 185f),
+                (17.4f, 14.25f, "tree_simple", 4.6f, 25f)
             };
             for (int i = 0; i < northTrees.Length; i++)
             {
@@ -861,13 +877,13 @@ namespace GoldTon.Editor
             for (int i = 0; i < fixedRocks.Length; i++)
             {
                 var r = fixedRocks[i];
-                PlaceModel(decor, KenneyModelFolder + r.model + ".fbx", "Rock_" + i, new Vector3(r.x, r.y, r.z), r.h, r.yaw, palette, fallback);
+                PlaceModel(decor, KenneyModelFolder + r.model + ".fbx", "Rock_" + i, new Vector3(r.x, r.y, r.z), r.h, r.yaw, palette, fallback, true, true);
             }
 
-            PlaceModel(decor, KenneyModelFolder + "stump_old.fbx", "Stump_Old", new Vector3(16.1f, 0f, 0.45f), 0.55f, 30f, palette, fallback);
-            PlaceModel(decor, KenneyModelFolder + "stump_round.fbx", "Stump_Round", new Vector3(-4.9f, 0f, -3.4f), 0.42f, 110f, palette, fallback);
-            PlaceModel(decor, KenneyModelFolder + "log_large.fbx", "Log_Large", new Vector3(13.0f, 0f, -4.2f), 0.45f, 20f, palette, fallback);
-            PlaceModel(decor, KenneyModelFolder + "log_stack.fbx", "Log_Stack", new Vector3(-11.0f, 0f, -2.1f), 0.55f, 65f, palette, fallback);
+            PlaceModel(decor, KenneyModelFolder + "stump_old.fbx", "Stump_Old", new Vector3(16.1f, 0f, 0.45f), 0.55f, 30f, palette, fallback, true, true);
+            PlaceModel(decor, KenneyModelFolder + "stump_round.fbx", "Stump_Round", new Vector3(-4.9f, 0f, -3.4f), 0.42f, 110f, palette, fallback, true, true);
+            PlaceModel(decor, KenneyModelFolder + "log_large.fbx", "Log_Large", new Vector3(13.0f, 0f, -4.2f), 0.45f, 20f, palette, fallback, true, true);
+            PlaceModel(decor, KenneyModelFolder + "log_stack.fbx", "Log_Stack", new Vector3(-11.0f, 0f, -2.1f), 0.55f, 65f, palette, fallback, true, true);
 
             // Lily pads on the water near the far bank.
             (float x, float z, string model, float h, float yaw)[] lilies =
@@ -904,17 +920,17 @@ namespace GoldTon.Editor
 
             // Vegetation on top of the far bank, behind the boulders.
             var northRng = new System.Random(777);
-            for (int i = 0; i < 12; i++)
+            for (int i = 0; i < 16; i++)
             {
-                float x = -11.2f + (float)(northRng.NextDouble() * 28.0);
-                float z = 13.4f + (float)(northRng.NextDouble() * 0.8);
-                PlaceModel(decor, KenneyModelFolder + bushModels[i % bushModels.Length] + ".fbx", "Bush_N" + i, new Vector3(x, NorthBankTopY, z), 0.6f + (float)(northRng.NextDouble() * 0.4), (float)(northRng.NextDouble() * 360.0), palette, fallback);
+                float x = -11.4f + (float)(northRng.NextDouble() * 28.6);
+                float z = 11.75f + (float)(northRng.NextDouble() * 2.6);
+                PlaceModel(decor, KenneyModelFolder + bushModels[i % bushModels.Length] + ".fbx", "Bush_N" + i, new Vector3(x, NorthBankTopY, z), 0.55f + (float)(northRng.NextDouble() * 0.4), (float)(northRng.NextDouble() * 360.0), palette, fallback);
             }
 
-            for (int i = 0; i < 18; i++)
+            for (int i = 0; i < 26; i++)
             {
-                float x = -11.2f + (float)(northRng.NextDouble() * 28.0);
-                float z = 13.45f + (float)(northRng.NextDouble() * 0.7);
+                float x = -11.4f + (float)(northRng.NextDouble() * 28.6);
+                float z = 11.65f + (float)(northRng.NextDouble() * 2.8);
                 PlaceModel(decor, KenneyModelFolder + new[] { "grass", "grass_large", "grass_leafs" }[i % 3] + ".fbx", "Grass_N" + i, new Vector3(x, NorthBankTopY, z), 0.26f + (float)(northRng.NextDouble() * 0.12), (float)(northRng.NextDouble() * 360.0), palette, fallback);
             }
         }
