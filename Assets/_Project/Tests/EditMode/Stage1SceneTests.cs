@@ -220,6 +220,43 @@ namespace GoldTon.Tests.EditMode
         }
 
         [Test]
+        public void FirstPersonViewModels_HaveWoodenGoldPanWithSand_AndShovelArm()
+        {
+            EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            FirstPersonViewTools viewTools = Object.FindAnyObjectByType<FirstPersonViewTools>();
+            Assert.That(viewTools, Is.Not.Null, "FirstPersonViewTools is missing.");
+
+            Transform pan = viewTools.transform.Find("PlayerCamera/PanView");
+            Assert.That(pan, Is.Not.Null, "PanView must be a child of the player camera.");
+            MeshFilter panFilter = pan.GetComponent<MeshFilter>();
+            MeshRenderer panRenderer = pan.GetComponent<MeshRenderer>();
+            Assert.That(panFilter, Is.Not.Null);
+            Assert.That(panFilter.sharedMesh, Is.Not.Null);
+            Assert.That(panFilter.sharedMesh.subMeshCount, Is.EqualTo(3), "Gold pan mesh: outer wood, inner wood, rim.");
+            Assert.That(panRenderer.sharedMaterials.Length, Is.EqualTo(3));
+            Bounds bounds = panFilter.sharedMesh.bounds;
+            Assert.That(bounds.size.x, Is.InRange(0.9f, 1.1f), "Pan must be a wide round dish, not a long-handled frying pan.");
+            Assert.That(bounds.size.z, Is.InRange(0.9f, 1.1f), "Pan must not have a long handle along Z.");
+            Assert.That(bounds.size.y, Is.LessThan(0.3f), "Pan must be shallow.");
+            Transform sand = pan.Find("PanSand");
+            Assert.That(sand, Is.Not.Null, "Pan must have a sand content object shown while a portion is held.");
+            Assert.That(sand.gameObject.activeSelf, Is.False);
+            Assert.That(sand.GetComponent<MeshFilter>().sharedMesh, Is.Not.Null);
+
+            Transform pivot = viewTools.transform.Find("PlayerCamera/ShovelPivot");
+            Assert.That(pivot, Is.Not.Null, "Shovel must sit on a shoulder pivot shared with the arm.");
+            Assert.That(pivot.Find("ShovelView"), Is.Not.Null);
+            Transform arm = pivot.Find("ShovelArm");
+            Assert.That(arm, Is.Not.Null, "The shovel needs a visible sleeve/hand.");
+            Assert.That(arm.Find("Hand"), Is.Not.Null);
+            Assert.That(arm.Find("Sleeve"), Is.Not.Null);
+            foreach (Collider collider in pivot.GetComponentsInChildren<Collider>(true))
+            {
+                Assert.That(collider, Is.Null, "View models must not carry colliders.");
+            }
+        }
+
+        [Test]
         public void SluiceCycle_ConfiguredFromBalance_MatchesStageOneGdd()
         {
             ScriptableObject balanceObject = AssetDatabase.LoadAssetAtPath<ScriptableObject>(BalancePath);

@@ -814,7 +814,7 @@ namespace GoldTon.UI
         private static VisualElement BuildHead(string title, string subtitle, VisualElement right = null)
         {
             VisualElement head = Decor("win-head");
-            VisualElement textCol = Decor(null);
+            VisualElement textCol = Decor("win-head-text");
             textCol.Add(Lbl(title, "win-title"));
             if (!string.IsNullOrEmpty(subtitle))
             {
@@ -1157,6 +1157,20 @@ namespace GoldTon.UI
                 }
 
                 node.Add(pips);
+            }
+
+            // Inline invest button right on the node: one click on "+" selects and invests a point.
+            if (progression.CanInvestSkill(skillIndex, out _))
+            {
+                Button addButton = MakeButton("+", "btn-primary", () =>
+                {
+                    _selectedSkill = skillIndex;
+                    InvestSelectedSkill();
+                });
+                addButton.AddToClassList("node-add");
+                addButton.tooltip = "Вложить очко";
+                addButton.RegisterCallback<ClickEvent>(evt => evt.StopPropagation());
+                node.Add(addButton);
             }
 
             return node;

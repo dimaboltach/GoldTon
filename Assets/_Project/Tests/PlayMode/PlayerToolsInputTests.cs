@@ -332,8 +332,24 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(aimState.HintRows[0].Segments[0].Text, Is.EqualTo("копнуть"));
 
             // Hold LMB for more than one dig duration (1.2 s): exactly one load is collected.
+            FirstPersonViewTools viewTools = Object.FindAnyObjectByType<FirstPersonViewTools>();
+            Assert.That(viewTools, Is.Not.Null, "FirstPersonViewTools must exist for the view-model animation.");
             Time.timeScale = 4f;
             QueueMouseButton(InputMouseButton.Left);
+            yield return null;
+            yield return null;
+
+            // A few frames into the dig the shovel is pushed into the ground (procedural dig animation).
+            float digProbeUntil = Time.realtimeSinceStartup + 0.06f;
+            while (Time.realtimeSinceStartup < digProbeUntil)
+            {
+                yield return null;
+            }
+
+            Assert.That(_session.PlayerTools.HasShovelLoad, Is.False, "Still digging: the load is not filled yet.");
+            Assert.That(viewTools.DigPose, Is.GreaterThan(0.05f), "Holding LMB must engage the shovel dig animation.");
+            Assert.That(viewTools.ShovelPivotLocalPosition.y, Is.LessThan(-0.001f), "The dig animation lowers the shovel pivot.");
+
             float realUntil = Time.realtimeSinceStartup + 0.65f;
             while (Time.realtimeSinceStartup < realUntil)
             {

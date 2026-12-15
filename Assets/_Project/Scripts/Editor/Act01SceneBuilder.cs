@@ -138,14 +138,17 @@ namespace GoldTon.Editor
             PlayerTools playerTools;
             FirstPersonViewTools viewTools;
             Transform panView;
+            GameObject panContent;
             Transform shovelView;
-            Camera playerCamera = BuildPlayer(balance, waterZone, materials, palette, out walker, out playerTools, out viewTools, out panView, out shovelView);
+            GameObject shovelArm;
+            Transform shovelPivot;
+            Camera playerCamera = BuildPlayer(balance, waterZone, materials, palette, out walker, out playerTools, out viewTools, out panView, out panContent, out shovelView, out shovelArm, out shovelPivot);
 
             GameObject sessionObject = new GameObject("GameSession");
             GameSession session = sessionObject.AddComponent<GameSession>();
             session.Configure(balance, walker, playerTools, playerCamera, deposits, nuggets, anchors, sluiceView, waterZone);
             sessionObject.AddComponent<PilotPerfProbe>();
-            viewTools.Configure(session, panView, shovelView);
+            viewTools.Configure(session, panView, panContent, shovelView, shovelArm, shovelPivot);
 
             GameObject hudObject = new GameObject("HUD");
             StageAudio stageAudio = BuildAudio(session, walker);
@@ -364,6 +367,8 @@ namespace GoldTon.Editor
 
             materials["PadPlate"] = CreateLitFlat("PadPlate", "#7C7565", 0f, 0.12f);
             materials["Ember"] = CreateLitFlat("Ember", "#E08A3C", 0f, 0.2f);
+            // First-person hand of the character (bare skin tone of the view-model arm).
+            materials["Hand"] = CreateLitFlat("Hand", "#DFB08F", 0f, 0.12f);
             materials["PadHighlight"] = CreateUnlitMaterial("PadHighlight", "#58A6E8", 0.55f);
             materials["GhostFree"] = CreateUnlitMaterial("GhostFree", "#49A7FF", 0.62f);
             materials["GhostBlocked"] = CreateUnlitMaterial("GhostBlocked", "#E2574C", 0.62f);
@@ -1138,7 +1143,10 @@ namespace GoldTon.Editor
             out PlayerTools playerTools,
             out FirstPersonViewTools viewTools,
             out Transform panView,
-            out Transform shovelView)
+            out GameObject panContent,
+            out Transform shovelView,
+            out GameObject shovelArm,
+            out Transform shovelPivot)
         {
             var playerObject = new GameObject("Player");
             // Ignore Raycast layer: interaction rays must never hit the player's own CharacterController.
@@ -1162,21 +1170,282 @@ namespace GoldTon.Editor
             AddUrpCameraData(cameraObject);
 
             // First-person view models (decor only, view layer = Ignore Raycast).
-            Transform panRoot = CreateViewModel(cameraObject.transform, "PanView", QuaterniusModelFolder + "Pan.obj",
-                new Vector3(0.4f, -0.17f, 0.58f), new Vector3(36f, -24f, -8f), 0.22f, palette, materials["Wood"]);
-            Transform shovelRoot = CreateViewModel(cameraObject.transform, "ShovelView", QuaterniusModelFolder + "Shovel.obj",
+            // The wooden gold pan is a generated mesh (the Quaternius "Pan" was a frying pan with a long handle).
+            GameObject sandContent;
+            Transform panRoot = CreateGoldPanView(cameraObject.transform, materials, out sandContent);
+
+            // Shovel and the sleeve/hand share one shoulder pivot so the digging swing moves them together.
+            var shovelPivotObject = new GameObject("ShovelPivot");
+            shovelPivotObject.layer = LayerMask.NameToLayer("Ignore Raycast");
+            shovelPivotObject.transform.SetParent(cameraObject.transform, false);
+            Transform shovelRoot = CreateViewModel(shovelPivotObject.transform, "ShovelView", QuaterniusModelFolder + "Shovel.obj",
                 new Vector3(0.45f, -0.42f, 0.52f), new Vector3(58f, 8f, 204f), 0.21f, palette, materials["Wood"]);
+            GameObject armRoot = CreateShovelArm(shovelPivotObject.transform, materials);
             panRoot.gameObject.SetActive(false);
             shovelRoot.gameObject.SetActive(false);
+            armRoot.SetActive(false);
 
             walker = playerObject.AddComponent<FirstPersonWalker>();
             walker.Configure(balance, cameraObject.transform, waterZone);
             playerTools = playerObject.AddComponent<PlayerTools>();
             viewTools = playerObject.AddComponent<FirstPersonViewTools>();
             panView = panRoot;
+            panContent = sandContent;
             shovelView = shovelRoot;
+            shovelArm = armRoot;
+            shovelPivot = shovelPivotObject.transform;
 
             return cameraComponent;
+        }
+
+        // ------------------------------------------------------------------ First-person view models
+
+        private static Transform CreateGoldPanView(Transform camera, Dictionary<string, Material> materials, out GameObject panContent)
+        {
+            Mesh panMesh = SaveGeneratedMesh("GoldPan", BuildGoldPanMesh());
+            Mesh sandMesh = SaveGeneratedMesh("GoldPanSand", BuildGoldPanSandMesh());
+
+            var root = new GameObject("PanView");
+            root.layer = LayerMask.NameToLayer("Ignore Raycast");
+            root.transform.SetParent(camera, false);
+            // Tilted so the inner dish faces the player: negative X pitches the open side up toward the camera,
+            // positive Y turns the dish toward the camera at its lower-right position.
+            root.transform.localPosition = new Vector3(0.375f, -0.222f, 0.52f);
+            root.transform.localRotation = Quaternion.Euler(-48f, 24f, -6f);
+            root.transform.localScale = Vector3.one * 0.245f;
+
+            var filter = root.AddComponent<MeshFilter>();
+            filter.sharedMesh = panMesh;
+            var renderer = root.AddComponent<MeshRenderer>();
+            renderer.sharedMaterials = new[] { materials["Wood"], materials["WoodInner"], materials["WoodDark"] };
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+
+            // Sand and a few gold specks in the dish appear while the pan holds a portion.
+            var sand = new GameObject("PanSand");
+            sand.layer = root.layer;
+            sand.transform.SetParent(root.transform, false);
+            var sandFilter = sand.AddComponent<MeshFilter>();
+            sandFilter.sharedMesh = sandMesh;
+            var sandRenderer = sand.AddComponent<MeshRenderer>();
+            sandRenderer.sharedMaterial = materials["DepositSand"];
+            sandRenderer.shadowCastingMode = ShadowCastingMode.Off;
+            sandRenderer.receiveShadows = false;
+
+            Vector3[] specks =
+            {
+                new Vector3(0.11f, -0.031f, 0.06f),
+                new Vector3(-0.09f, -0.031f, 0.10f),
+                new Vector3(0.03f, -0.031f, -0.12f),
+                new Vector3(-0.14f, -0.031f, -0.05f),
+                new Vector3(0.16f, -0.031f, -0.07f)
+            };
+            for (int i = 0; i < specks.Length; i++)
+            {
+                GameObject speck = CreateViewPrimitive(PrimitiveType.Sphere, "GoldSpeck_" + i, sand.transform, materials["Gold"]);
+                speck.transform.localPosition = specks[i];
+                speck.transform.localScale = new Vector3(0.06f, 0.02f, 0.06f) * (0.8f + (0.12f * (i % 3)));
+            }
+
+            sand.SetActive(false);
+            panContent = sand;
+            return root.transform;
+        }
+
+        private static GameObject CreateShovelArm(Transform pivot, Dictionary<string, Material> materials)
+        {
+            var armRoot = new GameObject("ShovelArm");
+            armRoot.layer = LayerMask.NameToLayer("Ignore Raycast");
+            armRoot.transform.SetParent(pivot, false);
+
+            // Camera-space positions: the fist sits on the lower part of the shaft, the sleeve leaves the view.
+            Vector3 handPosition = new Vector3(0.30f, -0.27f, 0.43f);
+            Vector3 shoulderPosition = new Vector3(0.57f, -0.54f, 0.09f);
+            Vector3 armDirection = shoulderPosition - handPosition;
+            Quaternion armRotation = Quaternion.FromToRotation(Vector3.up, armDirection.normalized);
+
+            GameObject sleeve = CreateViewPrimitive(PrimitiveType.Capsule, "Sleeve", armRoot.transform, materials["TentGreen"]);
+            sleeve.transform.localPosition = handPosition + (armDirection * 0.5f);
+            sleeve.transform.localRotation = armRotation;
+            sleeve.transform.localScale = new Vector3(0.058f, armDirection.magnitude * 0.5f, 0.058f);
+
+            GameObject cuff = CreateViewPrimitive(PrimitiveType.Capsule, "Cuff", armRoot.transform, materials["TentLight"]);
+            cuff.transform.localPosition = handPosition + (armDirection.normalized * 0.055f);
+            cuff.transform.localRotation = armRotation;
+            cuff.transform.localScale = new Vector3(0.066f, 0.026f, 0.066f);
+
+            GameObject palm = CreateViewPrimitive(PrimitiveType.Sphere, "Hand", armRoot.transform, materials["Hand"]);
+            palm.transform.localPosition = handPosition;
+            palm.transform.localRotation = Quaternion.Euler(30f, 30f, -40f);
+            palm.transform.localScale = new Vector3(0.08f, 0.066f, 0.094f);
+
+            GameObject thumb = CreateViewPrimitive(PrimitiveType.Capsule, "Thumb", armRoot.transform, materials["Hand"]);
+            thumb.transform.localPosition = handPosition + new Vector3(-0.03f, 0.028f, 0.03f);
+            thumb.transform.localRotation = Quaternion.Euler(65f, 25f, -35f);
+            thumb.transform.localScale = new Vector3(0.036f, 0.048f, 0.036f);
+            return armRoot;
+        }
+
+        private static GameObject CreateViewPrimitive(PrimitiveType type, string name, Transform parent, Material material)
+        {
+            GameObject go = GameObject.CreatePrimitive(type);
+            go.name = name;
+            go.layer = LayerMask.NameToLayer("Ignore Raycast");
+            Collider collider = go.GetComponent<Collider>();
+            if (collider != null)
+            {
+                UnityEngine.Object.DestroyImmediate(collider);
+            }
+
+            go.transform.SetParent(parent, false);
+            var renderer = go.GetComponent<MeshRenderer>();
+            renderer.sharedMaterial = material;
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+            return go;
+        }
+
+        private static Mesh SaveGeneratedMesh(string name, Mesh mesh)
+        {
+            EnsureFolder("Assets/_Project/Art");
+            EnsureFolder("Assets/_Project/Art/Generated");
+            string path = "Assets/_Project/Art/Generated/" + name + ".asset";
+            Mesh existing = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+            if (existing != null)
+            {
+                EditorUtility.CopySerialized(mesh, existing);
+                UnityEngine.Object.DestroyImmediate(mesh);
+                existing.name = name;
+                EditorUtility.SetDirty(existing);
+                return existing;
+            }
+
+            mesh.name = name;
+            AssetDatabase.CreateAsset(mesh, path);
+            return mesh;
+        }
+
+        private static Mesh BuildGoldPanMesh()
+        {
+            const int segments = 18;
+            // Profile from the inner bottom centre, up over the rim and back to the outer bottom centre.
+            // Slots: 0 = outer wood, 1 = lighter inner wood, 2 = dark rim.
+            float[] radius = { 0.00f, 0.30f, 0.34f, 0.42f, 0.445f, 0.445f, 0.49f, 0.49f, 0.47f, 0.395f, 0.33f, 0.00f };
+            float[] height = { -0.044f, -0.044f, -0.034f, 0.030f, 0.078f, 0.096f, 0.096f, 0.078f, 0.030f, -0.058f, -0.090f, -0.096f };
+            int[] slot = { 1, 1, 1, 1, 2, 2, 2, 0, 0, 0, 0 };
+
+            var vertices = new List<Vector3>[3];
+            var triangles = new List<int>[3];
+            for (int s = 0; s < 3; s++)
+            {
+                vertices[s] = new List<Vector3>();
+                triangles[s] = new List<int>();
+            }
+
+            for (int strip = 0; strip < slot.Length; strip++)
+            {
+                float rA = radius[strip];
+                float yA = height[strip];
+                float rB = radius[strip + 1];
+                float yB = height[strip + 1];
+                int materialIndex = slot[strip];
+                float normalRadial = -(yB - yA);
+                float normalY = rB - rA;
+                for (int seg = 0; seg < segments; seg++)
+                {
+                    float a0 = (Mathf.PI * 2f * seg) / segments;
+                    float a1 = (Mathf.PI * 2f * (seg + 1)) / segments;
+                    Vector3 a0p = new Vector3(rA * Mathf.Cos(a0), yA, rA * Mathf.Sin(a0));
+                    Vector3 a1p = new Vector3(rA * Mathf.Cos(a1), yA, rA * Mathf.Sin(a1));
+                    Vector3 b0p = new Vector3(rB * Mathf.Cos(a0), yB, rB * Mathf.Sin(a0));
+                    Vector3 b1p = new Vector3(rB * Mathf.Cos(a1), yB, rB * Mathf.Sin(a1));
+                    float midAngle = (a0 + a1) * 0.5f;
+                    Vector3 desired = new Vector3(normalRadial * Mathf.Cos(midAngle), normalY, normalRadial * Mathf.Sin(midAngle)).normalized;
+                    AddFacet(vertices[materialIndex], triangles[materialIndex], a0p, b0p, b1p, desired);
+                    AddFacet(vertices[materialIndex], triangles[materialIndex], a0p, b1p, a1p, desired);
+                }
+            }
+
+            var combinedVertices = new List<Vector3>();
+            var submeshIndices = new int[3][];
+            for (int s = 0; s < 3; s++)
+            {
+                int offset = combinedVertices.Count;
+                combinedVertices.AddRange(vertices[s]);
+                var indices = new int[triangles[s].Count];
+                for (int i = 0; i < indices.Length; i++)
+                {
+                    indices[i] = triangles[s][i] + offset;
+                }
+
+                submeshIndices[s] = indices;
+            }
+
+            var mesh = new Mesh();
+            mesh.subMeshCount = 3;
+            mesh.SetVertices(combinedVertices);
+            for (int s = 0; s < 3; s++)
+            {
+                mesh.SetTriangles(submeshIndices[s], s);
+            }
+
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        private static void AddFacet(List<Vector3> vertices, List<int> triangles, Vector3 p0, Vector3 p1, Vector3 p2, Vector3 desiredNormal)
+        {
+            Vector3 normal = Vector3.Cross(p1 - p0, p2 - p0);
+            if (normal.sqrMagnitude < 1e-12f)
+            {
+                return;
+            }
+
+            if (Vector3.Dot(normal, desiredNormal) < 0f)
+            {
+                Vector3 swap = p1;
+                p1 = p2;
+                p2 = swap;
+            }
+
+            int start = vertices.Count;
+            vertices.Add(p0);
+            vertices.Add(p1);
+            vertices.Add(p2);
+            triangles.Add(start);
+            triangles.Add(start + 1);
+            triangles.Add(start + 2);
+        }
+
+        private static Mesh BuildGoldPanSandMesh()
+        {
+            const int segments = 18;
+            const float radius = 0.30f;
+            const float y = -0.036f;
+            var vertices = new List<Vector3> { new Vector3(0f, y, 0f) };
+            for (int seg = 0; seg < segments; seg++)
+            {
+                float angle = (Mathf.PI * 2f * seg) / segments;
+                vertices.Add(new Vector3(radius * Mathf.Cos(angle), y, radius * Mathf.Sin(angle)));
+            }
+
+            var triangles = new List<int>();
+            for (int seg = 0; seg < segments; seg++)
+            {
+                int ringA = 1 + seg;
+                int ringB = 1 + ((seg + 1) % segments);
+                triangles.Add(0);
+                triangles.Add(ringB);
+                triangles.Add(ringA);
+            }
+
+            var mesh = new Mesh();
+            mesh.SetVertices(vertices);
+            mesh.SetTriangles(triangles, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
         }
 
         private static Transform CreateViewModel(Transform camera, string name, string assetPath, Vector3 localPosition, Vector3 localEuler, float uniformScale, Dictionary<string, Material> palette, Material fallback)

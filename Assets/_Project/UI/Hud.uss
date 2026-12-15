@@ -660,6 +660,8 @@
     margin-bottom: 20px;
 }
 
+.win-head-text { flex-grow: 1; flex-shrink: 1; min-width: 0; margin-right: 16px; }
+
 .win-title {
     font-size: 32px;
     -unity-font-style: bold;
@@ -676,6 +678,7 @@
 .win-chip {
     flex-direction: row;
     align-items: center;
+    flex-shrink: 0;
     padding-top: 8px;
     padding-bottom: 8px;
     padding-left: 10px;
@@ -807,11 +810,12 @@
     color: #f3d48c;
 }
 
-.cards { flex-direction: row; align-items: flex-start; min-height: 326px; }
+/* Fixed height: all three tabs (Tools / Mechanization / Washing) keep the window the same size. */
+.cards { flex-direction: row; align-items: stretch; height: 372px; }
 
 .card {
     width: 352px;
-    min-height: 318px;
+    height: 100%;
     margin-right: 16px;
     padding-top: 18px;
     padding-bottom: 16px;
@@ -823,7 +827,7 @@
     border-color: rgba(236, 226, 202, 0.13);
 }
 
-.card.is-focus { border-color: #f3d48c; }
+.card.is-focus { border-color: #ffd766; background-color: rgba(243, 212, 140, 0.07); }
 .card.is-max { border-color: rgba(233, 193, 108, 0.36); }
 
 .card-head { flex-direction: row; align-items: center; }
@@ -932,25 +936,29 @@
 .node {
     flex-direction: row;
     align-items: center;
-    height: 48px;
+    min-height: 48px;
     padding-left: 10px;
-    padding-right: 10px;
+    padding-right: 8px;
     margin-top: 7px;
     border-radius: 12px;
     background-color: rgba(20, 24, 19, 0.45);
-    border-width: 1px;
+    border-width: 2px;
     border-color: rgba(236, 226, 202, 0.1);
 }
 
 .node.is-selected {
-    border-color: #f3d48c;
-    background-color: rgba(40, 36, 22, 0.7);
+    border-color: #ffd766;
+    background-color: rgba(233, 193, 108, 0.2);
 }
 
-.node.is-locked { border-color: rgba(236, 226, 202, 0.08); }
-.node.is-focus { border-color: rgba(243, 212, 140, 0.7); }
+.node.is-selected .node-name { color: #fff6e2; }
+.node.is-selected .node-effect { color: rgba(255, 243, 218, 0.92); }
+.node.is-selected .node-crown-tag { color: #ffd766; }
 
-.node-icon { width: 24px; height: 24px; margin-right: 10px; -unity-background-scale-mode: scale-to-fit; }
+.node.is-locked { border-color: rgba(236, 226, 202, 0.08); }
+.node.is-focus { border-color: rgba(255, 215, 102, 0.75); }
+
+.node-icon { width: 24px; height: 24px; margin-right: 10px; flex-shrink: 0; -unity-background-scale-mode: scale-to-fit; }
 .node-icon--gold { background-image: url("Icons/ui-gold/gold-nuggets.png"); }
 .node-icon--muted { background-image: url("Icons/ui-muted/gold-nuggets.png"); }
 .node-icon--miner-gold { background-image: url("Icons/ui-gold/miner.png"); }
@@ -960,13 +968,13 @@
 .node-icon--stack-gold { background-image: url("Icons/ui-gold/gold-stack.png"); }
 .node-icon--stack-muted { background-image: url("Icons/ui-muted/gold-stack.png"); }
 
-.node-body { flex-grow: 1; flex-shrink: 1; overflow: hidden; }
+.node-body { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; overflow: hidden; }
 .node-name { font-size: 15px; -unity-font-style: bold; color: #f2e9d4; }
 .node-effect { margin-top: 1px; font-size: 12.5px; color: rgba(242, 233, 212, 0.62); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .node.is-locked .node-name { color: rgba(242, 233, 212, 0.62); }
 .node.is-locked .node-effect { color: rgba(242, 233, 212, 0.4); }
 
-.node-pips { flex-direction: row; align-items: center; margin-left: 8px; }
+.node-pips { flex-direction: row; align-items: center; flex-shrink: 0; margin-left: 8px; }
 .node-pip {
     width: 8px;
     height: 8px;
@@ -979,16 +987,42 @@
 .node-lock {
     width: 18px;
     height: 18px;
+    flex-shrink: 0;
     margin-left: 8px;
     background-image: url("Icons/icon-lock.png");
     -unity-background-scale-mode: scale-to-fit;
     -unity-background-image-tint-color: rgba(242, 233, 212, 0.45);
 }
 
-.node--crown { height: 70px; margin-top: 11px; border-radius: 14px; padding-top: 10px; padding-bottom: 10px; }
-.node--crown .node-effect { white-space: normal; }
-.node-crown-tag { margin-top: 1px; font-size: 11.5px; -unity-font-style: bold; letter-spacing: 0.6px; color: rgba(242, 233, 212, 0.62); }
-.node--crown.is-available { border-width: 1.5px; border-color: #e9c16c; background-color: rgba(233, 193, 108, 0.09); }
+/* Inline "+" at the end of an affordable node: invests a point without going down to the detail panel. */
+.node-add {
+    flex-shrink: 0;
+    width: 30px;
+    height: 28px;
+    min-width: 30px;
+    padding-left: 0;
+    padding-right: 0;
+    margin-left: 8px;
+    border-radius: 8px;
+    font-size: 20px;
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+}
+
+/* Crown nodes grow with their text: wrapped descriptions never spill outside the border. */
+.node--crown {
+    height: auto;
+    min-height: 70px;
+    margin-top: 11px;
+    border-radius: 14px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+}
+.node--crown .node-body { overflow: visible; }
+.node--crown .node-effect { white-space: normal; overflow: visible; }
+.node--crown .node-effect { margin-top: 1px; }
+.node-crown-tag { margin-top: 1px; font-size: 11.5px; -unity-font-style: bold; letter-spacing: 0.6px; color: rgba(242, 233, 212, 0.62); white-space: normal; }
+.node--crown.is-available { border-color: #e9c16c; background-color: rgba(233, 193, 108, 0.09); }
 .node--crown.is-available .node-crown-tag { color: #f3d48c; }
 .node--crown.is-available .node-name { color: #f2e9d4; }
 
@@ -1060,6 +1094,7 @@
 .build-icon {
     width: 56px;
     height: 56px;
+    flex-shrink: 0;
     border-radius: 15px;
     margin-right: 15px;
     align-items: center;
@@ -1075,10 +1110,11 @@
 .build-icon--muted-stack { background-image: url("Icons/ui-muted/gold-stack.png"); }
 .build-icon--cream-mine { background-image: url("Icons/ui-cream/gold-mine.png"); }
 
-.build-body { flex-grow: 1; flex-shrink: 1; margin-right: 12px; }
+/* flex-basis 0 + min-width 0: the text column shrinks and wraps first, the action buttons never leave the window. */
+.build-body { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; margin-right: 12px; }
 .build-name { font-size: 20px; -unity-font-style: bold; color: #f2e9d4; }
 .build-desc { margin-top: 3px; font-size: 14px; color: rgba(242, 233, 212, 0.62); white-space: normal; }
-.build-side { flex-direction: row; align-items: center; }
+.build-side { flex-direction: row; align-items: center; flex-shrink: 0; }
 
 .chip {
     height: 30px;

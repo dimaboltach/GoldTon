@@ -184,6 +184,11 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(Time.timeScale, Is.EqualTo(0f));
             Assert.That(_root.Q<Label>(className: "win-title").text, Is.EqualTo("НАВЫКИ"));
 
+            // With free points every affordable node shows an inline "+" button (clicking it invests a point).
+            int addButtonsBefore = _root.Query<Button>(className: "node-add").ToList().Count;
+            Assert.That(addButtonsBefore, Is.GreaterThanOrEqualTo(12), "Affordable nodes must show inline '+' buttons.");
+            Assert.That(_root.Q("overlay-root").Q(className: "node-add"), Is.Not.Null);
+
             // Default selected node is index 3: Набитая рука (+10 % to pan/shovel gold per rank).
             yield return PressKey(Key.Enter);
             Assert.That(progression.GetSkillRank(3), Is.EqualTo(1));
@@ -194,6 +199,7 @@ namespace GoldTon.Tests.PlayMode
             yield return PressKey(Key.Enter);
             Assert.That(progression.GetSkillRank(3), Is.EqualTo(2));
             Assert.That(progression.FreePoints, Is.EqualTo(0));
+            Assert.That(_root.Query<Button>(className: "node-add").ToList().Count, Is.EqualTo(0), "No free points: no inline '+' buttons.");
 
             yield return PressKey(Key.Enter);
             Assert.That(progression.GetSkillRank(3), Is.EqualTo(2), "No free points: no further investment.");
