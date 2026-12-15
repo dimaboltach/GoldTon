@@ -1,0 +1,440 @@
+.hud-root {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+}
+
+/* ---------- Top center: total gold ---------- */
+
+.total-block {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 26px;
+    align-items: center;
+}
+
+.total-eyebrow {
+    font-size: 13px;
+    -unity-font-style: bold;
+    letter-spacing: 1.8px;
+    color: rgba(242, 233, 212, 0.82);
+    -unity-text-align: upper-center;
+}
+
+.total-line {
+    flex-direction: row;
+    align-items: flex-end;
+    justify-content: center;
+    margin-top: 1px;
+}
+
+.total-value {
+    font-size: 44px;
+    -unity-font-style: bold;
+    color: #f3d48c;
+    margin-right: 7px;
+}
+
+.total-goal {
+    font-size: 25px;
+    color: #f2e9d4;
+    margin-bottom: 4px;
+}
+
+.total-track {
+    margin-top: 8px;
+    width: 372px;
+    height: 7px;
+    border-radius: 4px;
+    background-color: rgba(243, 233, 211, 0.26);
+    overflow: hidden;
+}
+
+.total-fill {
+    width: 0;
+    height: 100%;
+    border-radius: 4px;
+    background-color: #efc670;
+}
+
+/* ---------- Top right: coins ---------- */
+
+.coins-panel {
+    position: absolute;
+    top: 28px;
+    right: 36px;
+    flex-direction: row;
+    align-items: center;
+    padding-top: 13px;
+    padding-bottom: 13px;
+    padding-left: 16px;
+    padding-right: 24px;
+    border-radius: 20px;
+    background-color: rgba(20, 24, 19, 0.86);
+    border-width: 1px;
+    border-color: rgba(233, 193, 108, 0.32);
+}
+
+.coin-badge {
+    width: 58px;
+    height: 58px;
+    border-radius: 29px;
+    align-items: center;
+    justify-content: center;
+    background-color: rgba(38, 40, 29, 0.92);
+    border-width: 1px;
+    border-color: rgba(233, 193, 108, 0.35);
+    margin-right: 14px;
+}
+
+.coin-icon {
+    width: 44px;
+    height: 44px;
+    background-image: url("Icons/icon-coin.png");
+    -unity-background-scale-mode: scale-to-fit;
+}
+
+.coins-column {
+    flex-direction: column;
+}
+
+.coins-caption {
+    font-size: 13px;
+    color: rgba(242, 233, 212, 0.62);
+    letter-spacing: 0.6px;
+}
+
+.coins-value {
+    margin-top: 1px;
+    font-size: 34px;
+    -unity-font-style: bold;
+    color: #f2e9d4;
+}
+
+/* ---------- Center: crosshair, progress ring, hand ---------- */
+
+.crosshair {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 0;
+    height: 0;
+}
+
+.crosshair-dot {
+    position: absolute;
+    left: -4px;
+    top: -4px;
+    width: 8px;
+    height: 8px;
+    border-radius: 4px;
+    background-color: #f6ecd6;
+    border-width: 3px;
+    border-color: rgba(18, 22, 18, 0.34);
+}
+
+.crosshair-hand {
+    position: absolute;
+    left: -19px;
+    top: -19px;
+    width: 38px;
+    height: 38px;
+    background-image: url("Icons/icon-hand.png");
+    -unity-background-scale-mode: scale-to-fit;
+}
+
+.ring-mount {
+    position: absolute;
+    left: -36px;
+    top: -36px;
+    width: 72px;
+    height: 72px;
+}
+
+.wash-ring {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 72px;
+    height: 72px;
+}
+
+.wash-label {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    margin-top: 42px;
+    font-size: 16px;
+    -unity-font-style: bold;
+    color: #f2e9d4;
+    -unity-text-align: upper-center;
+}
+
+/* ---------- Near crosshair: hint card ---------- */
+
+.hint-layer {
+    position: absolute;
+    left: 50%;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    padding-left: 68px;
+    justify-content: center;
+    align-items: flex-start;
+}
+
+.hint-card {
+    background-color: rgba(18, 22, 17, 0.92);
+    border-width: 1px;
+    border-color: rgba(236, 226, 202, 0.16);
+    border-radius: 14px;
+    padding-top: 12px;
+    padding-bottom: 12px;
+    padding-left: 16px;
+    padding-right: 16px;
+    max-width: 470px;
+}
+
+.hint-card.is-sluice {
+    width: 404px;
+    padding-top: 18px;
+    padding-bottom: 16px;
+    padding-left: 20px;
+    padding-right: 20px;
+    border-radius: 16px;
+    border-color: rgba(233, 193, 108, 0.32);
+}
+
+.hint-card.is-simple.has-status {
+    min-width: 280px;
+    padding-top: 14px;
+    padding-bottom: 14px;
+    padding-left: 18px;
+    padding-right: 18px;
+}
+
+.hint-card.is-warning {
+    background-color: rgba(28, 25, 18, 0.9);
+    border-color: rgba(240, 181, 92, 0.45);
+}
+
+.hint-title {
+    flex-direction: row;
+    align-items: center;
+}
+
+.hint-title-main {
+    font-size: 19px;
+    -unity-font-style: bold;
+    letter-spacing: 0.4px;
+    color: #e9c16c;
+    margin-right: 8px;
+}
+
+.hint-title-rest {
+    font-size: 19px;
+    -unity-font-style: bold;
+    letter-spacing: 0.4px;
+    color: #f2e9d4;
+}
+
+.hint-status {
+    margin-top: 6px;
+    font-size: 18px;
+    color: #f2e9d4;
+}
+
+.hint-card.is-simple.has-status .hint-status {
+    margin-top: 8px;
+}
+
+.hint-card.is-warning .hint-status {
+    color: #f0b55c;
+}
+
+.hint-progress {
+    margin-top: 10px;
+    height: 6px;
+    border-radius: 3px;
+    background-color: rgba(243, 233, 211, 0.2);
+    overflow: hidden;
+}
+
+.hint-progress-fill {
+    width: 0;
+    height: 100%;
+    border-radius: 3px;
+    background-color: #efc670;
+}
+
+.hint-row {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    margin-top: 10px;
+}
+
+.hint-card.is-simple .hint-row {
+    margin-top: 8px;
+}
+
+.hint-card.is-sluice .hint-row {
+    margin-top: 12px;
+}
+
+.hint-prefix {
+    font-size: 18px;
+    color: #f2e9d4;
+    margin-right: 7px;
+}
+
+.hint-sep {
+    font-size: 18px;
+    color: rgba(242, 233, 212, 0.62);
+    margin-left: 1px;
+    margin-right: 7px;
+}
+
+.hint-text {
+    font-size: 18px;
+    color: #f2e9d4;
+}
+
+.hint-card.is-warning .hint-text {
+    color: #f0b55c;
+}
+
+.keycap {
+    height: 26px;
+    min-width: 30px;
+    padding-left: 8px;
+    padding-right: 8px;
+    border-radius: 6px;
+    background-color: #f1e4c3;
+    color: #1c2119;
+    font-size: 14px;
+    -unity-font-style: bold;
+    letter-spacing: 0.4px;
+    -unity-text-align: middle-center;
+    margin-right: 7px;
+}
+
+/* ---------- Bottom center: tool slots ---------- */
+
+.slots {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 34px;
+    flex-direction: row;
+    justify-content: center;
+    align-items: flex-start;
+}
+
+.slot-item {
+    width: 80px;
+    align-items: center;
+    margin-left: 4px;
+    margin-right: 4px;
+}
+
+.slot {
+    width: 80px;
+    height: 84px;
+    border-radius: 15px;
+    background-color: rgba(20, 24, 19, 0.86);
+    border-width: 1px;
+    border-color: rgba(236, 226, 202, 0.16);
+    align-items: center;
+    justify-content: center;
+}
+
+.slot-key {
+    position: absolute;
+    top: 6px;
+    left: 10px;
+    font-size: 13px;
+    color: rgba(242, 233, 212, 0.72);
+}
+
+.slot-icon {
+    width: 46px;
+    height: 46px;
+    -unity-background-scale-mode: scale-to-fit;
+}
+
+.slot-icon--hand {
+    background-image: url("Icons/icon-hand.png");
+}
+
+.slot-icon--pan {
+    background-image: url("Icons/icon-pan.png");
+}
+
+.slot-icon--shovel {
+    background-image: url("Icons/icon-shovel.png");
+}
+
+.slot-label {
+    margin-top: 9px;
+    font-size: 15px;
+    color: rgba(242, 233, 212, 0.82);
+}
+
+.slot-item.selected .slot {
+    border-width: 2px;
+    border-color: #e9c16c;
+    background-color: rgba(40, 38, 26, 0.92);
+}
+
+.slot-item.selected .slot-icon {
+    -unity-background-image-tint-color: #f3d48c;
+}
+
+.slot-item.selected .slot-label {
+    color: #e9c16c;
+    -unity-font-style: bold;
+}
+
+/* ---------- Bottom right: key hints ---------- */
+
+.key-hints {
+    position: absolute;
+    right: 36px;
+    bottom: 36px;
+    flex-direction: row;
+    align-items: center;
+}
+
+.key-hint {
+    flex-direction: row;
+    align-items: center;
+    margin-left: 0;
+    margin-right: 0;
+}
+
+.keycap--dark {
+    background-color: rgba(20, 24, 19, 0.72);
+    color: #f2e9d4;
+    border-width: 1px;
+    border-color: rgba(242, 233, 212, 0.34);
+    font-size: 13px;
+    padding-left: 7px;
+    padding-right: 7px;
+}
+
+.key-hint-text {
+    font-size: 15px;
+    color: rgba(242, 233, 212, 0.82);
+}
+
+.key-hint-sep {
+    font-size: 15px;
+    color: rgba(242, 233, 212, 0.62);
+    margin-left: 10px;
+    margin-right: 10px;
+}

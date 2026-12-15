@@ -7,7 +7,7 @@ using UnityEngine.TestTools;
 namespace GoldTon.Tests.PlayMode
 {
     /// <summary>
-    /// Smoke check for the bootstrap scene: it loads and contains its camera and light.
+    /// Smoke check for the stage 1 scene: it loads and contains its camera and light.
     /// </summary>
     public sealed class Act01SceneSmokeTests
     {
@@ -19,8 +19,8 @@ namespace GoldTon.Tests.PlayMode
             yield return null;
 
             Assert.That(SceneManager.GetActiveScene().name, Is.EqualTo("Act01_Verkhovye"));
-            Assert.That(Object.FindFirstObjectByType<Camera>(), Is.Not.Null, "Scene must contain a camera.");
-            Assert.That(Object.FindObjectsByType<Light>(FindObjectsSortMode.None).Length, Is.GreaterThan(0),
+            Assert.That(Object.FindAnyObjectByType<Camera>(), Is.Not.Null, "Scene must contain a camera.");
+            Assert.That(Object.FindObjectsByType<Light>(FindObjectsInactive.Exclude).Length, Is.GreaterThan(0),
                 "Scene must contain a light.");
         }
     }

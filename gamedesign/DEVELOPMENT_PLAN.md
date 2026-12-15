@@ -81,24 +81,47 @@ Feature Readiness:
 - confidence: 92%
 ```
 
-- [ ] HTML-макет минимального HUD прототипа в `Artifacts/ui-prototypes/prototype-hud/`
-  → Approval 1 (человек).
-- [ ] Runtime-логика в `Game.Runtime`: `EconomyRules`, `GoldLedger`, `DepositGrid`,
+- [x] HTML-макет минимального HUD прототипа в `Artifacts/ui-prototypes/prototype-hud/`
+  → Approval 1 (человек, 15.12.2026): макет утверждён; по замечанию человека
+  «Намыто» отцентрировано, добавлены подсказки клавиш `B Строительство · X Убрать`,
+  пояснение про 1 000 г / тонну; `TAB`/`K` — позже по плану.
+- [x] Runtime-логика в `Game.Runtime`: `EconomyRules`, `GoldLedger`, `DepositGrid`,
   `SluiceCycle`, DTO/`BalanceConfig` (числа — GDD 13.1–13.2: порция 3 кг / 7 с /
   1,5–2,5 г; загрузка 10 кг / 12 с / 3,5–5,5 г; ёмкость 5; самородок 2–5 г;
   радиус подбора 1,8 м / 0,25 с; вода ≤ 3 м; монеты 1 г = 10).
-- [ ] Сцена `Act01_Verkhovye`: река, коса, 2 залежи (6×4), 6 самородков, 3 площадки,
-  лагерь-намёк, свет/камера URP.
-- [ ] `FirstPersonWalker` (Input System, `CharacterController`, захват курсора).
-- [ ] Взаимодействие и инструменты: руки (самородки), лоток (зачерпнуть/держать/
+- [x] Сцена `Act01_Verkhovye`: река, коса, 2 залежи (6×4), 6 самородков, 3 площадки,
+  лагерь-намёк, свет/камера URP. Собирается из кода Editor-скриптом
+  `GoldTon.Editor.Stage1SceneBuilder.Build()` (меню `GoldTon/Stage 1/Rebuild Act01 Scene`).
+- [x] `FirstPersonWalker` (Input System, `CharacterController`, захват курсора).
+- [x] Взаимодействие и инструменты: руки (самородки), лоток (зачерпнуть/держать/
   отпустить/ПКМ слить хвосты, только у воды), лопата (копок 1,2 с, одна загрузка,
   загрузка в желоб / отказ при полном), желоб (постановка `B` на площадку, отмена
   `ПКМ`/`Esc`, удаление `X` только пустым, 5 загрузок, 12 с последовательно,
   `E` забрать концентрат).
-- [ ] Минимальный HUD на UI Toolkit (после Approval 1).
-- [ ] EditMode-тесты логики и PlayMode smoke.
-- [ ] Сборка `Builds/Prototype/GoldTon.exe`, запуск, скриншоты, лог без ошибок.
+- [x] Минимальный HUD на UI Toolkit (`Hud.uxml`, `Hud.uss`, `HudView`,
+  `ProgressRingElement`, PNG-иконки из HTML-макета, `PanelSettings` с
+  `UnityDefaultRuntimeTheme`). Отличия от HTML: шрифт по умолчанию UI Toolkit
+  вместо Rubik (Rubik — этап 2), плоские цвета вместо градиентов/теней.
+- [x] EditMode-тесты логики (32/32) и PlayMode smoke + интеграции + ввод через
+  Input System (11/11).
+- [x] Сборка `Builds/Prototype/GoldTon.exe`, запуск, скриншоты в
+  `Artifacts/screenshots/`, лог игрока без ошибок.
+- [ ] Approval 2 (человек): HUD в Unity по сравнению с HTML.
 - [ ] Ручная проверка человеком 15–20 минут; feedback записан в журнал.
+
+Допущения и решения, принятые при реализации этапа 1 (зафиксировать в отчёте):
+- Новые формулировки подсказок: «Лопата полна — загрузите в желоб» (бросили
+  копать с полной лопатой), «[ПКМ] Отмена» в режиме удаления, когда прицел не
+  на оборудовании.
+- Удержание ЛКМ после завершения порции лотка (если прицел всё ещё на ячейке и
+  в ней есть порода) автоматически берёт следующую порцию; отпустили — новая
+  порция замирает. `ПКМ` — слить хвосты (порция не возвращается в ячейку).
+- Желоб стартует неустановленным; площадки подсвечиваются в режиме стройки,
+  призрак показывается на наведённой площадке (голубой/красный).
+- `Esc` в прототипе освобождает курсор (вне режимов) или отменяет режим
+  стройки/удаления; ЛКМ возвращает захват курсора.
+- Игрок на слое `Ignore Raycast`, чтобы луч взаимодействия не попадал в
+  собственный `CharacterController`.
 
 ## Этап 2. Ассеты и стилевой пилот (после подтверждения петли)
 
@@ -156,3 +179,30 @@ Feature Readiness:
   (это этап 1); шаблонная сцена `Act01_Verkhovye.unity` содержит только
   стартовую камеру/свет URP.
 - **Следующее:** этап 1 — серый прототип «Верховья» (Feature Readiness выше).
+
+### 15.12.2026 · Этап 1 — серый прототип «Верховья» (реализовано, ждёт Approval 2 и ручной проверки)
+
+- **Что сделано:** HTML-макет HUD утверждён (Approval 1) и перенесён в UI Toolkit
+  (`Assets/_Project/UI/Hud.uxml`, `Hud.uss`, иконки PNG в `UI/Icons/`,
+  `PanelSettings.asset`); runtime-логика (`EconomyRules`, `GoldLedger`,
+  `DepositGrid`, `SluiceCycle`, `BalanceConfig`), `GameSession`,
+  `FirstPersonWalker`, `PlayerTools`, view-компоненты (`DepositView`,
+  `NuggetView`, `SluiceAnchorView`, `SluiceView`, `WaterZone`), `HudView` и
+  кольцо прогресса на `Painter2D`; сцена `Act01_Verkhovye` пересобрана
+  Editor-скриптом `Stage1SceneBuilder.Build()` (серые примитивы, коллайдеры,
+  материалы в `Materials/Stage1/`, `Settings/BalanceConfig.asset`); тесты
+  `EconomyRulesTests`, `Stage1SceneTests`, `Stage1IntegrationTests`,
+  `PlayerToolsInputTests`.
+- **Проверка:** EditMode — 32/32 passed (`Artifacts/test-results/editmode.xml`);
+  PlayMode — 11/11 passed (`Artifacts/test-results/playmode.xml`); сборка
+  `Builds/Prototype/GoldTon.exe` запущена, лог `Artifacts/logs/player-run.log`
+  без ошибок; скриншоты в `Artifacts/screenshots/` (старт, лоток «зачерпнуть»,
+  промывка с кольцом, пауза, «Нужна вода», стройка, удаление, карточка желоба
+  «загрузки 1/5» с концентратом и «пусто»). В сборке вручную-скриптованным
+  вводом пройдено: подбор самородков, стройка и установка желоба, загрузка
+  лопаты, промывка 12 с, `E` — зачисление 3,6 г, промывка лотком 7 с (+2,1 г).
+- **Границы:** без арта, звука, сохранения, меню, целей и прогрессии; запас
+  золота сцены 368,2 г (2 залежи 345,7 г + самородки 22,5 г), 1 кг недостижим;
+  шрифт — встроенный UI Toolkit, Rubik — этап 2; ассеты не скачивались.
+- **Следующее:** Approval 2 (HUD в Unity vs HTML) и ручная проверка человеком
+  15–20 минут; по feedback — правки прототипа, затем этап 2 (ассеты, Rubik).

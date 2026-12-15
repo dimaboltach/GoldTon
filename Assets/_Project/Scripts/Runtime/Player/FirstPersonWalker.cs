@@ -1,0 +1,174 @@
+using GoldTon.Economy;
+using GoldTon.World;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace GoldTon.Player
+{
+    /// <summary>
+    /// First-person walker: WASD + mouse, CharacterController, no jump. Water walking is slower (GDD 13.2).
+    /// </summary>
+    [RequireComponent(typeof(CharacterController))]
+    public sealed class FirstPersonWalker : MonoBehaviour
+    {
+        [SerializeField] private BalanceConfig _balance;
+        [SerializeField] private Transform _cameraTransform;
+        [SerializeField] private WaterZone _waterZone;
+        [SerializeField] private float _lookSensitivity = 0.12f;
+        [SerializeField] private float _pitchClampDegrees = 80f;
+        [SerializeField] private float _gravity = -18f;
+
+        private CharacterController _characterController;
+        private InputAction _moveAction;
+        private InputAction _lookAction;
+        private float _pitchDegrees;
+        private float _verticalVelocity;
+        private bool _isInitialized;
+        private bool _isCursorLocked;
+
+        /// <summary>
+        /// Logical gameplay capture state (cursor locked for play). Kept separate from Cursor.lockState
+        /// so gameplay input gating also works in batch-mode tests where the OS cursor cannot be locked.
+        /// </summary>
+        public bool IsCursorLocked => _isCursorLocked;
+
+        public void Configure(BalanceConfig balance, Transform cameraTransform, WaterZone waterZone, float lookSensitivity = 0.12f)
+        {
+            _balance = balance;
+            _cameraTransform = cameraTransform;
+            _waterZone = waterZone;
+            _lookSensitivity = lookSensitivity;
+        }
+
+        public void Initialize()
+        {
+            if (_isInitialized)
+            {
+                return;
+            }
+
+            _characterController = GetComponent<CharacterController>();
+            _characterController.height = _balance.EyeHeight;
+            _characterController.center = new Vector3(0f, _balance.EyeHeight * 0.5f, 0f);
+            _characterController.stepOffset = 0.4f;
+            _characterController.skinWidth = 0.04f;
+
+            if (_cameraTransform != null)
+            {
+                _cameraTransform.localPosition = new Vector3(0f, _balance.EyeHeight, 0f);
+                _cameraTransform.localRotation = Quaternion.identity;
+                var cameraComponent = _cameraTransform.GetComponent<Camera>();
+                if (cameraComponent != null)
+                {
+                    cameraComponent.fieldOfView = _balance.FieldOfView;
+                }
+            }
+
+            _moveAction = new InputAction("Move", InputActionType.Value, expectedControlType: "Vector2");
+            _moveAction.AddCompositeBinding("2DVector")
+                .With("Up", "<Keyboard>/w")
+                .With("Down", "<Keyboard>/s")
+                .With("Left", "<Keyboard>/a")
+                .With("Right", "<Keyboard>/d");
+            _moveAction.AddCompositeBinding("2DVector")
+                .With("Up", "<Keyboard>/upArrow")
+                .With("Down", "<Keyboard>/downArrow")
+                .With("Left", "<Keyboard>/leftArrow")
+                .With("Right", "<Keyboard>/rightArrow");
+
+            _lookAction = new InputAction("Look", InputActionType.Value, "<Mouse>/delta", expectedControlType: "Vector2");
+
+            _moveAction.Enable();
+            _lookAction.Enable();
+            _isInitialized = true;
+            LockCursor();
+        }
+
+        public void LockCursor()
+        {
+            _isCursorLocked = true;
+            Cursor.lockState = CursorLockMode.Locked;
+            Cursor.visible = false;
+        }
+
+        public void UnlockCursor()
+        {
+            _isCursorLocked = false;
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+        }
+
+        private void Update()
+        {
+            if (!_isInitialized || !IsCursorLocked)
+            {
+                return;
+            }
+
+            UpdateLook();
+            UpdateMovement();
+        }
+
+        private void UpdateLook()
+        {
+            Vector2 lookDelta = _lookAction.ReadValue<Vector2>();
+            if (lookDelta.sqrMagnitude <= 0f)
+            {
+                return;
+            }
+
+            transform.Rotate(0f, lookDelta.x * _lookSensitivity, 0f, Space.World);
+            _pitchDegrees = Mathf.Clamp(_pitchDegrees - (lookDelta.y * _lookSensitivity), -_pitchClampDegrees, _pitchClampDegrees);
+            if (_cameraTransform != null)
+            {
+                _cameraTransform.localRotation = Quaternion.Euler(_pitchDegrees, 0f, 0f);
+            }
+        }
+
+        private void UpdateMovement()
+        {
+            Vector2 moveInput = _moveAction.ReadValue<Vector2>();
+            Vector3 horizontal = (transform.right * moveInput.x) + (transform.forward * moveInput.y);
+            if (horizontal.sqrMagnitude > 1f)
+            {
+                horizontal.Normalize();
+            }
+
+            bool isInWater = _waterZone != null && _waterZone.Area.ContainsXz(transform.position) && transform.position.y < -0.1f;
+            float speed = isInWater ? _balance.WaterWalkSpeed : _balance.WalkSpeed;
+
+            if (_characterController.isGrounded && _verticalVelocity < 0f)
+            {
+                _verticalVelocity = -2f;
+            }
+            else
+            {
+                _verticalVelocity += _gravity * Time.deltaTime;
+            }
+
+            Vector3 velocity = (horizontal * speed) + (Vector3.up * _verticalVelocity);
+            _characterController.Move(velocity * Time.deltaTime);
+        }
+
+        private void OnEnable()
+        {
+            if (_isInitialized)
+            {
+                _moveAction?.Enable();
+                _lookAction?.Enable();
+            }
+        }
+
+        private void OnDisable()
+        {
+            _moveAction?.Disable();
+            _lookAction?.Disable();
+        }
+
+        private void OnDestroy()
+        {
+            _lookAction?.Dispose();
+            _moveAction?.Dispose();
+        }
+    }
+}

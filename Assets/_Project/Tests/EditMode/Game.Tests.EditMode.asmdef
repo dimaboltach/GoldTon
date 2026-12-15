@@ -3,6 +3,7 @@
     "rootNamespace": "GoldTon.Tests.EditMode",
     "references": [
         "Game.Runtime",
+        "Game.Editor",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],

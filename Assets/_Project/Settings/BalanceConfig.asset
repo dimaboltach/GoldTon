@@ -1,0 +1,37 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b449c8d5bcfda6741be93143b5feadd2, type: 3}
+  m_Name: BalanceConfig
+  m_EditorClassIdentifier: Game.Runtime::GoldTon.Economy.BalanceConfig
+  _goalGoldDg: 10000
+  _walkSpeed: 3.2
+  _waterWalkSpeed: 2.4
+  _eyeHeight: 1.65
+  _fieldOfView: 75
+  _panPortionKg: 3
+  _panWashSeconds: 7
+  _shovelLoadKg: 10
+  _shovelDigSeconds: 1.2
+  _shovelLoadPortions: 2
+  _shovelRangeMeters: 2.2
+  _depositColumns: 6
+  _depositRows: 4
+  _cellPortionsMin: 3
+  _cellPortionsMax: 4
+  _cellPortionGoldMinDg: 18
+  _cellPortionGoldMaxDg: 25
+  _sluiceCapacityLoads: 5
+  _sluiceWashSeconds: 12
+  _interactionRangeMeters: 3
+  _waterRangeMeters: 3
+  _nuggetPickupRadiusMeters: 1.8
+  _nuggetPickupSeconds: 0.25

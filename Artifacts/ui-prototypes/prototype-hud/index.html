@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Намыть тонну · HUD серого прототипа (этап 1)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Иконки (оригинальные SVG-заготовки для прототипа) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <defs>
+      <symbol id="icon-hand" viewBox="0 0 48 48">
+        <g fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M13 31V16"/>
+          <path d="M21 29V10"/>
+          <path d="M29 29V9"/>
+          <path d="M37 31V15"/>
+          <path d="M13 31c0 7 5 11 12 11s12-4 12-11"/>
+          <path d="M13 32c-4-2-7-6-8-11"/>
+        </g>
+      </symbol>
+      <symbol id="icon-pan" viewBox="0 0 48 48">
+        <path d="M31 25 43.5 8.5" fill="none" stroke="currentColor" stroke-width="4.6" stroke-linecap="round"/>
+        <path d="M4.5 21.5c3.5 14 18 20.5 31 12.5 2.6-1.6 4.4-4 5.4-6.8-9 4.6-24 4.2-36.4-5.7z" fill="currentColor"/>
+      </symbol>
+      <symbol id="icon-shovel" viewBox="0 0 48 48">
+        <g transform="rotate(45 24 24)">
+          <path d="M24 12V21" fill="none" stroke="currentColor" stroke-width="4.4" stroke-linecap="round"/>
+          <path d="M17.5 10V4.5h13V10" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M15.5 21h17v10.2c0 6.4-3.6 11.2-8.5 13.8-4.9-2.6-8.5-7.4-8.5-13.8z" fill="currentColor"/>
+        </g>
+      </symbol>
+      <symbol id="icon-coin" viewBox="0 0 48 48">
+        <circle cx="24" cy="24" r="21" fill="#EFC670"/>
+        <circle cx="24" cy="24" r="21" fill="none" stroke="#B98737" stroke-width="2.5"/>
+        <path d="M24 10.5 37.5 24 24 37.5 10.5 24Z" fill="#1B2018"/>
+      </symbol>
+    </defs>
+  </svg>
+
+  <main class="page">
+    <div class="stage-wrap" id="stageWrap">
+      <div class="stage" id="stage" aria-label="Макет игрового HUD серого прототипа">
+        <!-- Иллюстративный серый мир (не скриншот игры): небо, лес, река, коса -->
+        <div class="world" aria-hidden="true">
+          <svg viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice">
+            <defs>
+              <linearGradient id="bg-sky" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#a99e85"/>
+                <stop offset="0.5" stop-color="#c7b795"/>
+                <stop offset="0.78" stop-color="#d8c49b"/>
+              </linearGradient>
+              <radialGradient id="bg-sun" cx="0.5" cy="0.5" r="0.5">
+                <stop offset="0" stop-color="#f7e7b8" stop-opacity="0.8"/>
+                <stop offset="0.4" stop-color="#ebd29a" stop-opacity="0.38"/>
+                <stop offset="1" stop-color="#ebd29a" stop-opacity="0"/>
+              </radialGradient>
+              <linearGradient id="bg-river" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#3e6c63"/>
+                <stop offset="0.45" stop-color="#35625a"/>
+                <stop offset="1" stop-color="#294c46"/>
+              </linearGradient>
+              <linearGradient id="bg-bank" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#28443a"/>
+                <stop offset="1" stop-color="#16281f"/>
+              </linearGradient>
+              <linearGradient id="bg-sand" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#9c8861"/>
+                <stop offset="1" stop-color="#76654a"/>
+              </linearGradient>
+            </defs>
+            <rect width="1920" height="1080" fill="url(#bg-sky)"/>
+            <circle cx="1330" cy="430" r="540" fill="url(#bg-sun)"/>
+            <circle cx="1330" cy="430" r="112" fill="#ecd9a8" opacity="0.75"/>
+            <path d="M0 610C260 520 480 558 760 600 1050 642 1350 560 1920 590V760H0Z" fill="#63725f" opacity="0.72"/>
+            <g fill="#2c493f">
+              <polygon points="40,760 76,596 112,760"/><polygon points="110,760 152,570 194,760"/>
+              <polygon points="190,760 228,612 266,760"/><polygon points="268,760 306,580 344,760"/>
+              <polygon points="342,760 386,560 430,760"/><polygon points="424,760 460,606 496,760"/>
+              <polygon points="500,760 538,588 576,760"/><polygon points="580,760 622,566 664,760"/>
+              <polygon points="660,760 696,602 732,760"/><polygon points="738,760 778,584 818,760"/>
+              <polygon points="820,760 860,610 900,760"/><polygon points="900,760 940,590 980,760"/>
+              <polygon points="980,760 1022,612 1064,760"/><polygon points="1060,760 1104,574 1148,760"/>
+              <polygon points="1140,760 1182,604 1224,760"/><polygon points="1220,760 1264,582 1308,760"/>
+              <polygon points="1304,760 1342,610 1380,760"/><polygon points="1380,760 1422,576 1464,760"/>
+              <polygon points="1460,760 1500,602 1540,760"/><polygon points="1540,760 1582,584 1624,760"/>
+              <polygon points="1620,760 1660,612 1700,760"/><polygon points="1700,760 1742,578 1784,760"/>
+              <polygon points="1780,760 1824,600 1868,760"/><polygon points="1860,760 1900,616 1920,690 1920,760"/>
+            </g>
+            <g fill="#213b33">
+              <polygon points="-10,770 40,640 90,770"/><polygon points="70,770 122,616 174,770"/>
+              <polygon points="150,770 196,650 242,770"/><polygon points="300,770 346,630 392,770"/>
+              <polygon points="392,770 432,660 472,770"/><polygon points="560,770 602,640 644,770"/>
+              <polygon points="640,770 686,656 732,770"/><polygon points="790,770 834,640 878,770"/>
+              <polygon points="870,770 910,664 950,770"/><polygon points="1010,770 1054,636 1098,770"/>
+              <polygon points="1090,770 1136,660 1182,770"/><polygon points="1240,770 1284,646 1328,770"/>
+              <polygon points="1320,770 1366,664 1412,770"/><polygon points="1470,770 1516,640 1562,770"/>
+              <polygon points="1550,770 1596,658 1642,770"/><polygon points="1690,770 1734,642 1778,770"/>
+              <polygon points="1770,770 1816,662 1862,770"/>
+            </g>
+            <rect x="0" y="752" width="1920" height="250" fill="url(#bg-river)"/>
+            <path d="M0 752c300-14 620 6 960-2 320-8 640 6 960-4v30c-320 10-640-6-960 2-340 8-660-12-960 2z" fill="#8f7c58" opacity="0.82"/>
+            <g fill="none" stroke="#cfdcc2" stroke-opacity="0.16" stroke-width="5" stroke-linecap="round">
+              <path d="M70 806H470"/><path d="M560 838H920"/><path d="M240 900H690"/>
+              <path d="M1020 792H1360"/><path d="M880 872H1250"/><path d="M1380 920H1760"/>
+              <path d="M620 946H980"/><path d="M140 972H460"/><path d="M1040 976H1320"/>
+            </g>
+            <g fill="none" stroke="#ecd9a1" stroke-opacity="0.28" stroke-width="6" stroke-linecap="round">
+              <path d="M1230 806H1390"/><path d="M1260 842H1420"/><path d="M1210 880H1370"/>
+              <path d="M1240 918H1350"/>
+            </g>
+            <path d="M0 906c140-62 300-42 430 8 88 40 130 100 130 166H0Z" fill="url(#bg-bank)"/>
+            <path d="M1510 1080c38-100 196-180 410-200v200z" fill="url(#bg-bank)"/>
+            <path d="M1180 1080c70-70 240-120 480-100 100 10 190 50 260 80v20z" fill="url(#bg-sand)"/>
+            <path d="M1300 1080c100-44 230-64 360-50 90 10 180 34 260 50z" fill="#6f6047" opacity="0.55"/>
+            <g fill="#f3cf7a">
+              <circle cx="1258" cy="986" r="5" opacity="0.85"/><circle cx="1338" cy="952" r="4" opacity="0.7"/>
+              <circle cx="1410" cy="1010" r="5" opacity="0.8"/><circle cx="1466" cy="960" r="4" opacity="0.65"/>
+              <circle cx="1528" cy="1006" r="4.5" opacity="0.8"/><circle cx="1180" cy="1010" r="4" opacity="0.6"/>
+              <circle cx="1612" cy="972" r="3.5" opacity="0.6"/>
+            </g>
+          </svg>
+        </div>
+        <div class="vignette" aria-hidden="true"></div>
+
+        <div class="hud">
+          <!-- Сверху по центру: «Намыто X,X / 1 000 г» + тонкий золотой прогресс-бар -->
+          <section class="hud-total" aria-live="polite">
+            <div class="hud-eyebrow">Намыто</div>
+            <div class="total-line">
+              <span class="total-value" id="totalValue">0,0</span><span class="total-goal">/ 1 000 г</span>
+            </div>
+            <div class="total-track" aria-hidden="true"><div class="total-fill" id="totalFill"></div></div>
+          </section>
+
+          <!-- Сверху справа: монеты -->
+          <section class="coins-panel" aria-label="Монеты">
+            <span class="coin-badge" aria-hidden="true"><svg viewBox="0 0 48 48"><use href="#icon-coin"/></svg></span>
+            <span class="coins-col">
+              <span class="coins-caption">монет</span>
+              <span class="coins-value" id="coinsValue">0</span>
+            </span>
+          </section>
+
+          <!-- В центре: прицел-точка, кольцо прогресса промывки, ладонь при наведении на самородок -->
+          <div class="crosshair" id="crosshair">
+            <svg class="wash-ring" id="washRing" viewBox="0 0 72 72" aria-hidden="true">
+              <circle class="ring-track" cx="36" cy="36" r="28"/>
+              <circle class="ring-fill" id="ringFill" cx="36" cy="36" r="28"/>
+            </svg>
+            <span class="crosshair-dot" id="crosshairDot"></span>
+            <span class="crosshair-hand" id="crosshairHand" aria-hidden="true">
+              <svg viewBox="0 0 48 48"><use href="#icon-hand"/></svg>
+            </span>
+          </div>
+          <div class="wash-label" id="washLabel" hidden>Промывка…</div>
+
+          <!-- Около прицела: карточка взаимодействия / контекстная подсказка -->
+          <section class="hint-card" id="hintCard" hidden aria-live="polite"></section>
+
+          <!-- Внизу по центру: выбранный инструмент (слоты 1–3) -->
+          <section class="slots" id="slots" aria-label="Инструменты">
+            <div class="slot-item" data-tool="1">
+              <div class="slot">
+                <span class="slot-key">1</span>
+                <span class="slot-icon"><svg viewBox="0 0 48 48"><use href="#icon-hand"/></svg></span>
+              </div>
+              <span class="slot-label">Руки</span>
+            </div>
+            <div class="slot-item" data-tool="2">
+              <div class="slot">
+                <span class="slot-key">2</span>
+                <span class="slot-icon"><svg viewBox="0 0 48 48"><use href="#icon-pan"/></svg></span>
+              </div>
+              <span class="slot-label">Лоток</span>
+            </div>
+            <div class="slot-item" data-tool="3">
+              <div class="slot">
+                <span class="slot-key">3</span>
+                <span class="slot-icon"><svg viewBox="0 0 48 48"><use href="#icon-shovel"/></svg></span>
+              </div>
+              <span class="slot-label">Лопата</span>
+            </div>
+          </section>
+
+          <!-- Внизу справа: подсказки клавиш (в прототипе работают B и X; TAB/K появятся с меню) -->
+          <section class="key-hints" aria-label="Подсказки клавиш">
+            <span class="key-hint"><kbd class="keycap keycap--dark">B</kbd> Строительство</span>
+            <span class="key-hint-sep">·</span>
+            <span class="key-hint"><kbd class="keycap keycap--dark">X</kbd> Убрать</span>
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <!-- Демо-панель для просмотра состояний (не часть HUD; скрывается ?clean=1) -->
+    <footer class="toolbar" id="toolbar">
+      <div class="toolbar-title">
+        <span>HUD серого прототипа · этап 1</span>
+        <span class="toolbar-hint">Состояния для просмотра · <code>?clean=1</code> скрывает панель</span>
+      </div>
+      <div class="toolbar-buttons" id="stateButtons"></div>
+    </footer>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
