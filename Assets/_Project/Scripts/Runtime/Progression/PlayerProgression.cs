@@ -74,7 +74,7 @@ namespace GoldTon.Progression
     /// </summary>
     public sealed class PlayerProgression
     {
-        public const int UpgradeCount = 11;
+        public const int UpgradeCount = 12;
         public const int SkillBranchCount = 3;
         public const int NodesPerBranch = 4;
         public const int SkillsPerBranch = 5;
@@ -90,7 +90,9 @@ namespace GoldTon.Progression
         // Tools after the pick are unlocked by buying their card (level 1). With price growth x2.0 per level the
         // whole set of 55 purchases costs 299 925 dg (~30 kg of gold); the big mountain (52 x 38 x 52 m) holds
         // ~312 kg, but its gold is spread through tens of thousands of voxels, so earning it takes hours of digging.
-        private static readonly int[] DefaultBasePrices = { 240, 210, 840, 1200, 2100, 3600, 135, 330, 240, 330, 450 };
+        private static readonly int[] DefaultBasePrices = { 240, 210, 840, 1200, 2100, 3600, 135, 330, 240, 330, 450, 180 };
+        public const int BaseBackpackCapacity = 250;
+        public const int BackpackCapacityPerLevel = 150;
         public const float DefaultPriceGrowth = 2.0f;
 
         // Tool cards use the exact same icons as the HUD tool slots (card-icon--tool-* == icon-*.png),
@@ -107,7 +109,8 @@ namespace GoldTon.Progression
             new UpgradeDef(7, "lamp", "Фонарь", UpgradeTab.Mechanization, "card-icon--miner", "Шире чутьё к жилам, больше золота из жил"),
             new UpgradeDef(8, "boots", "Крепкая обувь", UpgradeTab.Mechanization, "card-icon--beach", "Быстрее ходьба, легче тяжёлые инструменты"),
             new UpgradeDef(9, "luck", "Старательская жилка", UpgradeTab.Washing, "card-icon--gold", "Больше золота из любой породы"),
-            new UpgradeDef(10, "sense", "Золотое чутьё", UpgradeTab.Washing, "card-icon--stack", "Больше золота из самородков и кристаллов")
+            new UpgradeDef(10, "sense", "Золотое чутьё", UpgradeTab.Washing, "card-icon--stack", "Больше золота из самородков и кристаллов"),
+            new UpgradeDef(11, "backpack", "Рюкзак", UpgradeTab.Mechanization, "card-icon--backpack", "Больше руды в рюкзаке — реже ходить к дробилке")
         };
 
         // Point cost to raise a passive skill from rank r to r+1: the higher the rank, the more points it takes.
@@ -173,6 +176,9 @@ namespace GoldTon.Progression
         public int SpentPoints => _spentPoints;
         public int FreePoints => _earnedPoints - _spentPoints;
         public int UpgradeMaxLevel => Math.Max(1, _balance.UpgradeMaxLevel);
+
+        /// <summary>How many ore pieces the backpack holds right now (base 250 + 150 per «Рюкзак» card level).</summary>
+        public int BackpackCapacity => BaseBackpackCapacity + (_upgradeLevels[11] * BackpackCapacityPerLevel);
         public int XpToNextLevel => IsMaxLevel ? 0 : _thresholds[_level - 1] - _xp;
         public int XpNextThreshold => IsMaxLevel ? _xp : _thresholds[_level - 1];
 
@@ -390,7 +396,8 @@ namespace GoldTon.Progression
                 case 7: return level <= 0 ? "базовое чутьё к жилам и кристаллам" : $"+{10 * next} % к радиусу чутья, +{6 * next} % к золоту жил, кристаллов и Сердца";
                 case 8: return level <= 0 ? "обычная скорость ходьбы и полный вес инструментов" : $"+{6 * next} % к скорости ходьбы, −{Math.Min(100, 15 * next)} % к тяжести инструментов";
                 case 9: return level <= 0 ? "золото из породы без бонуса" : $"+{6 * next} % ко всему добытому золоту";
-                default: return level <= 0 ? "золото самородков и кристаллов без бонуса" : $"+{10 * next} % к золоту самородков и кристаллов";
+                case 10: return level <= 0 ? "золото самородков и кристаллов без бонуса" : $"+{10 * next} % к золоту самородков и кристаллов";
+                default: return level <= 0 ? $"рюкзак на {BaseBackpackCapacity} кусков руды" : $"рюкзак на {BaseBackpackCapacity + (level * BackpackCapacityPerLevel)} кусков руды";
             }
         }
 

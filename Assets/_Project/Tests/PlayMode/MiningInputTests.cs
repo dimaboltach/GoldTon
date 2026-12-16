@@ -174,7 +174,9 @@ namespace GoldTon.Tests.PlayMode
             yield return null;
 
             Assert.That(_session.MtGrid.BlocksBroken, Is.GreaterThan(0), "Holding LMB with the pick must break rock.");
-            Assert.That(_session.TotalGoldDg, Is.GreaterThan(0L), "Broken rock yields gold.");
+            Assert.That(_session.TotalGoldDg, Is.EqualTo(0L), "Ore stays in the backpack until it is crushed.");
+            Assert.That(_session.BackpackCount, Is.GreaterThan(0), "Broken rock fills the backpack with ore.");
+            Assert.That(_session.BackpackGoldDg, Is.GreaterThan(0L), "The ore carries gold value.");
             Assert.That(_session.Progression.Xp, Is.GreaterThanOrEqualTo(30), "The first pick use gives +30 XP.");
             Assert.That(_session.Goals.IsCompleted(GoldTon.Goals.GoalSystem.GoalBlocks), Is.True);
             Assert.That(_session.IsToolUnlocked(ToolId.Shovel), Is.False, "The shovel is bought in the upgrade menu.");

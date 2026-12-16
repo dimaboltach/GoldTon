@@ -19,7 +19,7 @@ namespace GoldTon.Save
     /// </summary>
     public sealed class SaveStore
     {
-        public const int CurrentVersion = 4;
+        public const int CurrentVersion = 5;
         public const int MinimumMigratableVersion = 4;
         public const string SaveFileName = "save_v1.json";
         public const string BackupFileName = "save_v1.bak.json";
@@ -128,9 +128,15 @@ namespace GoldTon.Save
                     return null;
                 }
 
-                // Version 4 is the «Сердце горы» world: older river-era saves (v1-v3) describe a different game
-                // and are rejected (a new game starts with a notice).
-                if (data.version != CurrentVersion)
+                // The «Сердце горы» world starts at v4; older river-era saves (v1-v3) describe a different game
+                // and are rejected (a new game starts with a notice). v4 -> v5 simply adds an empty backpack.
+                if (data.version == 4)
+                {
+                    data.version = CurrentVersion;
+                    data.backpackCount = 0;
+                    data.backpackGoldDg = 0L;
+                }
+                else if (data.version != CurrentVersion)
                 {
                     return null;
                 }

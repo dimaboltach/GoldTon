@@ -46,13 +46,17 @@ namespace GoldTon.Editor
             100, 250, 500, 850, 1300, 1900, 2700, 3700, 5000, 6700, 8900, 11700, 15200, 19500, 25000, 32000, 41000, 53000, 70000
         };
 
-        private static readonly int[] UpgradeBasePrices = { 240, 210, 840, 1200, 2100, 3600, 135, 330, 240, 330, 450 };
+        private static readonly int[] UpgradeBasePrices = { 240, 210, 840, 1200, 2100, 3600, 135, 330, 240, 330, 450, 180 };
 
         // The big mountain (base radius 23 m around (0, 0, 8)) leaves the old small-world layout inside its foot,
         // so the camp, trees, boulders, decorations and the spawn are scaled around the mountain centre.
         private const float WorldScale = 1.8f;
         private static readonly Vector3 SpawnPosition = new Vector3(-5.4f, 0.06f, -23.5f);
         private const float SpawnYaw = 8f;
+        // Processing yard at the foot of the mountain: crusher and truck sit on the dirt pad south of the camp.
+        private static readonly Vector3 CrusherPosition = new Vector3(-4.5f, 0f, -27.5f);
+        private static readonly Vector3 TruckParkedPosition = new Vector3(0.6f, 0f, -29.2f);
+        private static readonly Vector3 TruckExitPosition = new Vector3(0.6f, 0f, -46f);
 
         private static Vector3 WorldPos(float x, float z)
         {
@@ -83,7 +87,7 @@ namespace GoldTon.Editor
 
             PlayerSettings.productName = "Сердце горы";
             PlayerSettings.companyName = "GoldTon";
-            PlayerSettings.bundleVersion = "2.3.0";
+            PlayerSettings.bundleVersion = "2.4.0";
 
             BalanceConfig balance = EnsureBalanceConfig();
             Dictionary<string, Material> materials = EnsureMaterials();
@@ -101,6 +105,7 @@ namespace GoldTon.Editor
             BuildTerrain(environment, materials, palette);
             BuildCamp(environment, materials, palette);
             BuildDecor(environment, materials, palette);
+            YardView yard = BuildYard(environment, materials);
 
             // The mountain: runtime-generated organic voxel meshes.
             var mountainObject = new GameObject("Mountain");
@@ -144,6 +149,7 @@ namespace GoldTon.Editor
             session.Configure(balance, walker, playerTools, playerCamera, mountain, fx, nuggets, artifacts);
             session.ConfigureRespawn(SpawnPosition, SpawnYaw);
             session.ConfigureDynamite(dynamiteTemplate, dynamicRoot);
+            session.ConfigureYard(yard, CrusherPosition);
             sessionObject.AddComponent<PilotPerfProbe>();
             viewTools.Configure(session, pickPivot, toolModels);
 
@@ -289,6 +295,9 @@ namespace GoldTon.Editor
                 AddTrunkCollider(decor, "Tree_" + i, basePosition, treeHeight);
             }
 
+            // Processing yard (crusher + truck + road): keep scatter away from the yard pad east of the camp.
+            // (see PlaceRingScatter below)
+
             // Big boulders and logs at the foot of the mountain.
             (float x, float z, string model, float h, float yaw)[] rocks =
             {
@@ -330,7 +339,7 @@ namespace GoldTon.Editor
                 float x = MountainGrid.MountainCenter.x + (Mathf.Cos(angle) * radius);
                 float z = MountainGrid.MountainCenter.z + (Mathf.Sin(angle) * radius);
                 // Keep the camp, the spawn and the southern approach clear.
-                if (x > -22f && x < -1f && z < -15f)
+                if (x > -22f && x < 6.5f && z < -15f)
                 {
                     continue;
                 }
@@ -353,6 +362,107 @@ namespace GoldTon.Editor
                 PlaceModel(parent, KenneyModelFolder + model + ".fbx", prefix + "_" + placed, new Vector3(x, 0f, z), height, yaw, palette, fallback, true, false);
                 placed++;
             }
+        }
+
+        // ------------------------------------------------------------------ Processing yard (crusher, truck, road)
+
+        private static YardView BuildYard(Transform parent, Dictionary<string, Material> materials)
+        {
+            var yard = new GameObject("Yard").transform;
+            yard.SetParent(parent, false);
+
+            // Dirt pad around the crusher + road heading south where trucks leave.
+            CreateBox(yard, "YardPad", new Vector3(-2.4f, 0.005f, -28.5f), new Vector3(15.5f, 0.01f, 7.6f), materials["PathDirt"], false);
+            CreateBox(yard, "YardRoad", new Vector3(0.6f, 0.006f, -37f), new Vector3(4.8f, 0.012f, 10f), materials["PathDirt"], false);
+
+            // --- Crusher machine
+            var crusher = new GameObject("Crusher");
+            crusher.transform.SetParent(yard, false);
+            crusher.transform.position = CrusherPosition;
+            var head = new GameObject("CrusherHead").transform;
+            head.SetParent(crusher.transform, false);
+
+            CreateBox(crusher.transform, "Base", new Vector3(0f, 0.3f, 0f), new Vector3(2.9f, 0.6f, 2.3f), materials["IronDark"], false);
+            CreateBox(head, "Body", new Vector3(0f, 1.15f, -0.1f), new Vector3(1.95f, 1.1f, 1.65f), materials["ColorYellow"], false);
+            CreateBox(head, "FrontBand", new Vector3(0f, 1.15f, 0.735f), new Vector3(1.97f, 0.22f, 0.05f), materials["IronDark"], false);
+            CreateBox(head, "HopperRim", new Vector3(0f, 1.76f, -0.1f), new Vector3(1.5f, 0.14f, 1.3f), materials["IronDark"], false);
+            CreateBox(head, "Motor", new Vector3(-1.25f, 0.95f, -0.2f), new Vector3(0.55f, 0.7f, 1.0f), materials["IronDark"], false);
+            CreateBox(head, "MotorLight", new Vector3(-1.54f, 1.16f, 0.1f), new Vector3(0.04f, 0.12f, 0.2f), materials["EmissionCyan"], false);
+            CreateBox(head, "Chute", new Vector3(0f, 1.0f, 0.92f), new Vector3(0.62f, 0.08f, 0.82f), materials["IronDark"], false, Quaternion.Euler(32f, 0f, 0f));
+            CreateBox(head, "Tray", new Vector3(0f, 0.66f, 1.24f), new Vector3(0.92f, 0.08f, 0.56f), materials["Steel"], false);
+
+            // Rotating toothed drum on top (spins around its own vertical axis while crushing).
+            var drum = new GameObject("Drum").transform;
+            drum.SetParent(head, false);
+            drum.localPosition = new Vector3(0f, 2.02f, -0.1f);
+            CreatePrimitive(drum, "DrumCore", PrimitiveType.Cylinder, Vector3.zero, new Vector3(0.96f, 0.16f, 0.96f), Quaternion.identity, materials["Steel"], false);
+            CreatePrimitive(drum, "DrumCone", PrimitiveType.Cylinder, new Vector3(0f, 0.22f, 0f), new Vector3(0.42f, 0.12f, 0.42f), Quaternion.identity, materials["IronDark"], false);
+            for (int tooth = 0; tooth < 8; tooth++)
+            {
+                float angle = tooth * Mathf.PI * 0.25f;
+                CreateBox(drum, "Tooth" + tooth, new Vector3(Mathf.Cos(angle) * 0.46f, 0.17f, Mathf.Sin(angle) * 0.46f), new Vector3(0.15f, 0.13f, 0.15f), materials["Helmet"], false, Quaternion.Euler(0f, -angle * Mathf.Rad2Deg, 0f));
+            }
+
+            // Canopy over the machine + sign board.
+            Material wood = materials["WoodDark"];
+            CreateBox(crusher.transform, "PostFL", new Vector3(-1.7f, 1.75f, 1.2f), new Vector3(0.12f, 3.5f, 0.12f), wood, false);
+            CreateBox(crusher.transform, "PostFR", new Vector3(1.7f, 1.75f, 1.2f), new Vector3(0.12f, 3.5f, 0.12f), wood, false);
+            CreateBox(crusher.transform, "PostBL", new Vector3(-1.7f, 1.75f, -1.4f), new Vector3(0.12f, 3.5f, 0.12f), wood, false);
+            CreateBox(crusher.transform, "PostBR", new Vector3(1.7f, 1.75f, -1.4f), new Vector3(0.12f, 3.5f, 0.12f), wood, false);
+            CreateBox(crusher.transform, "Roof", new Vector3(0f, 3.56f, -0.1f), new Vector3(4.2f, 0.14f, 3.2f), materials["TentGreen"], false);
+            CreateBox(crusher.transform, "Sign", new Vector3(0f, 3.08f, 0.95f), new Vector3(1.8f, 0.46f, 0.08f), materials["WoodInner"], false);
+            CreateBox(crusher.transform, "SignMark", new Vector3(0f, 3.08f, 1.0f), new Vector3(0.5f, 0.16f, 0.04f), materials["AccentRed"], false);
+
+            var colliderObject = new GameObject("CrusherCollider");
+            colliderObject.transform.SetParent(crusher.transform, false);
+            colliderObject.transform.localPosition = new Vector3(0f, 1.2f, 0f);
+            BoxCollider box = colliderObject.AddComponent<BoxCollider>();
+            box.size = new Vector3(2.9f, 2.4f, 2.3f);
+
+            // --- Truck (front along +X, parked facing south so the golden cargo is seen from the yard side)
+            var truck = new GameObject("Truck");
+            truck.transform.SetParent(yard, false);
+            truck.transform.position = TruckParkedPosition;
+            truck.transform.rotation = Quaternion.Euler(0f, 90f, 0f);
+            BuildTruckModel(truck.transform, materials, out Transform cargo);
+
+            YardView view = yard.gameObject.AddComponent<YardView>();
+            view.Configure(head, drum, truck.transform, cargo, TruckParkedPosition, TruckExitPosition);
+            return view;
+        }
+
+        private static void BuildTruckModel(Transform root, Dictionary<string, Material> m, out Transform cargo)
+        {
+            CreateBox(root, "Chassis", new Vector3(0f, 0.74f, 0f), new Vector3(4.25f, 0.26f, 1.7f), m["IronDark"], false);
+            CreateBox(root, "Cab", new Vector3(1.42f, 1.4f, 0f), new Vector3(1.25f, 1.12f, 1.62f), m["AccentRed"], false);
+            CreateBox(root, "CabRoof", new Vector3(1.42f, 2.0f, 0f), new Vector3(1.05f, 0.12f, 1.5f), m["Iron"], false);
+            CreateBox(root, "Windshield", new Vector3(2.06f, 1.56f, 0f), new Vector3(0.06f, 0.48f, 1.3f), m["IronDark"], false);
+            CreateBox(root, "SideWindowL", new Vector3(1.42f, 1.56f, 0.815f), new Vector3(0.8f, 0.42f, 0.04f), m["IronDark"], false);
+            CreateBox(root, "SideWindowR", new Vector3(1.42f, 1.56f, -0.815f), new Vector3(0.8f, 0.42f, 0.04f), m["IronDark"], false);
+            CreateBox(root, "Bumper", new Vector3(2.16f, 0.72f, 0f), new Vector3(0.16f, 0.24f, 1.74f), m["Steel"], false);
+            CreateBox(root, "HeadlightL", new Vector3(2.18f, 0.98f, 0.56f), new Vector3(0.05f, 0.16f, 0.24f), m["EmissionSpark"], false);
+            CreateBox(root, "HeadlightR", new Vector3(2.18f, 0.98f, -0.56f), new Vector3(0.05f, 0.16f, 0.24f), m["EmissionSpark"], false);
+            CreateBox(root, "BedFloor", new Vector3(-0.92f, 0.96f, 0f), new Vector3(2.5f, 0.14f, 1.72f), m["IronDark"], false);
+            CreateBox(root, "BedLeft", new Vector3(-0.92f, 1.17f, 0.82f), new Vector3(2.5f, 0.38f, 0.08f), m["ColorYellow"], false);
+            CreateBox(root, "BedRight", new Vector3(-0.92f, 1.17f, -0.82f), new Vector3(2.5f, 0.38f, 0.08f), m["ColorYellow"], false);
+            CreateBox(root, "BedFront", new Vector3(0.31f, 1.17f, 0f), new Vector3(0.08f, 0.38f, 1.72f), m["ColorYellow"], false);
+            CreateBox(root, "BedTail", new Vector3(-2.15f, 1.17f, 0f), new Vector3(0.08f, 0.38f, 1.72f), m["ColorYellow"], false);
+            float[] wheelX = { 1.45f, -0.32f, -1.42f };
+            float[] wheelZ = { 0.9f, -0.9f };
+            for (int i = 0; i < wheelX.Length; i++)
+            {
+                for (int j = 0; j < wheelZ.Length; j++)
+                {
+                    CreatePrimitive(root, "Wheel", PrimitiveType.Cylinder, new Vector3(wheelX[i], 0.46f, wheelZ[j]), new Vector3(0.86f, 0.14f, 0.86f), Quaternion.Euler(90f, 0f, 0f), m["Boots"], false);
+                }
+            }
+
+            var cargoRoot = new GameObject("Cargo").transform;
+            cargoRoot.SetParent(root, false);
+            cargoRoot.localPosition = new Vector3(-0.92f, 1.03f, 0f);
+            CreateBox(cargoRoot, "GoldPile", new Vector3(0f, 0.26f, 0f), new Vector3(2.1f, 0.52f, 1.4f), m["Gold"], false);
+            CreateBox(cargoRoot, "GoldTop", new Vector3(0.08f, 0.6f, 0.04f), new Vector3(1.45f, 0.24f, 1.0f), m["Highlight"], false, Quaternion.Euler(0f, 12f, 0f));
+            cargo = cargoRoot;
         }
 
         private static ArtifactView BuildArtifact(Transform parent, string name, int index, Vector3 position, Dictionary<string, Material> materials)

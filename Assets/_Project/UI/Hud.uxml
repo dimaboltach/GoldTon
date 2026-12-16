@@ -39,6 +39,12 @@
                     <ui:VisualElement name="xp-fill" class="xp-fill" picking-mode="Ignore" />
                 </ui:VisualElement>
             </ui:VisualElement>
+            <ui:VisualElement name="backpack-row" class="backpack-row" picking-mode="Ignore">
+                <ui:Label name="backpack-text" text="РЮКЗАК 0 / 250" class="backpack-text" picking-mode="Ignore" />
+                <ui:VisualElement name="backpack-track" class="backpack-track" picking-mode="Ignore">
+                    <ui:VisualElement name="backpack-fill" class="backpack-fill" picking-mode="Ignore" />
+                </ui:VisualElement>
+            </ui:VisualElement>
         </ui:VisualElement>
 
         <!-- Center: crosshair, ring, hand -->

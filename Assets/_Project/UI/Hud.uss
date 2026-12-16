@@ -1293,6 +1293,7 @@
 .card-icon--tool-dynamite { background-image: url("Icons/icon-dynamite.png"); }
 .card-icon--tool-drill { background-image: url("Icons/icon-drill.png"); }
 .card-icon--tool-cutter { background-image: url("Icons/icon-cutter.png"); }
+.card-icon--backpack { background-image: url("Icons/icon-backpack.png"); }
 .card-icon--miner { background-image: url("Icons/ui-gold/miner.png"); }
 .card-icon--coins { background-image: url("Icons/ui-gold/coins-pile.png"); }
 .card-icon--chest { background-image: url("Icons/ui-gold/locked-chest.png"); }
@@ -1350,3 +1351,12 @@
 .modal-close:hover { background-color: rgba(242, 233, 212, 0.16); border-color: #f3d48c; }
 .crown-hint { margin-top: 10px; padding: 8px 12px 8px 12px; border-radius: 12px; background-color: rgba(233, 193, 108, 0.08); border-width: 1px; border-color: rgba(233, 193, 108, 0.22); }
 .crown-hint-text { font-size: 12px; color: rgba(242, 233, 212, 0.78); white-space: normal; }
+
+/* ---------- Backpack (ore carried from the mountain to the crusher) ---------- */
+.backpack-row { margin-top: 10px; }
+.backpack-text { font-size: 11px; -unity-font-style: bold; letter-spacing: 0.4px; color: rgba(242, 233, 212, 0.74); }
+.backpack-track { height: 6px; margin-top: 5px; border-radius: 3px; background-color: rgba(242, 233, 212, 0.12); overflow: hidden; }
+.backpack-fill { height: 100%; width: 0%; background-color: #9fd0c8; border-radius: 3px; }
+.backpack-row.is-busy .backpack-fill { background-color: #f3d48c; }
+.backpack-row.is-full .backpack-fill { background-color: #f0b55c; }
+.backpack-row.is-full .backpack-text { color: #f0b55c; }

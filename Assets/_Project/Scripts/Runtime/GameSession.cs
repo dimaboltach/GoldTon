@@ -45,6 +45,7 @@ namespace GoldTon
         [SerializeField] private Transform _dynamicRoot;
         [SerializeField] private Vector3 _respawnPosition = new Vector3(-3f, 0.05f, -9.5f);
         [SerializeField] private float _respawnYaw = 0f;
+        [SerializeField] private Vector3 _crusherPosition = new Vector3(-4.5f, 0f, -27.5f);
 
         private GoldLedger _ledger;
         private PlayerProgression _progression;
@@ -60,6 +61,14 @@ namespace GoldTon
         private bool _pendingLoadFailureNotice;
         private bool _qaAllTools;
         private bool _qaApplied;
+        private YardView _yard;
+        private int _backpackCount;
+        private long _backpackGoldDg;
+        private bool _crushActive;
+        private int _crushPendingCount;
+        private long _crushPendingGoldDg;
+        private float _crushRemaining;
+        private float _crushTotal;
         private int _announcedMeter;
         private int _visitedStrataMask;
         private int _crystalsFound;
@@ -84,6 +93,7 @@ namespace GoldTon
         public event Action<Vector3, int> Collapsed;
         public event Action<int> ArtifactCollected;
         public event Action<Vector3> CrystalBroken;
+        public event Action BackpackChanged;
 
         public BalanceConfig Balance => _balance;
         public PlayerProgression Progression => _progression;
@@ -115,6 +125,16 @@ namespace GoldTon
         public string SenseText => _senseRemaining > 0f ? _senseText : null;
         public float SenseRemaining => _senseRemaining;
 
+        // ---- Backpack & processing yard (ore is carried in the backpack and only turns into coins at the crusher)
+        public int BackpackCount => _backpackCount;
+        public long BackpackGoldDg => _backpackGoldDg;
+        public int BackpackCapacity => _progression != null ? _progression.BackpackCapacity : PlayerProgression.BaseBackpackCapacity;
+        public bool IsBackpackFull => _backpackCount >= BackpackCapacity;
+        public bool IsCrushing => _crushActive;
+        public float CrushProgress => _crushActive && _crushTotal > 0f ? 1f - Mathf.Clamp01(_crushRemaining / _crushTotal) : 0f;
+        public Vector3 CrusherPosition => _crusherPosition;
+        public long BackpackValue => _backpackGoldDg;
+
         public void Configure(
             BalanceConfig balance,
             FirstPersonWalker walker,
@@ -145,6 +165,12 @@ namespace GoldTon
         {
             _dynamiteTemplate = template;
             _dynamicRoot = dynamicRoot;
+        }
+
+        public void ConfigureYard(YardView yard, Vector3 crusherPosition)
+        {
+            _yard = yard;
+            _crusherPosition = crusherPosition;
         }
 
         /// <summary>Spawns the dynamite charge visual (template authored in the scene) at a world point.</summary>
@@ -343,20 +369,21 @@ namespace GoldTon
         {
             bool oreStrike = result.VeinVoxels > 0 || result.CrystalVoxels > 0 || result.HeartVoxels > 0;
 
-            if (result.GoldDg > 0L)
+            // Ore goes into the backpack (with skill/luck bonuses baked in); coins appear only after crushing at the yard.
+            int orePieces = result.RemovedVoxels + result.CollapsedVoxels;
+            if (result.GoldDg > 0L || orePieces > 0)
             {
                 int bonusBp = _progression.RockGoldBp + (oreStrike ? _progression.VeinGoldBp : 0);
-                long credited = EconomyRules.CalculateCreditedDg(result.GoldDg, bonusBp, false);
-                CreditGoldInternal(credited);
-                if (oreStrike || result.CollapsedGoldDg > 0L || credited >= 40L)
+                long oreValue = result.GoldDg > 0L ? EconomyRules.CalculateCreditedDg(result.GoldDg, bonusBp, false) : 0L;
+                _backpackCount += orePieces;
+                _backpackGoldDg += oreValue;
+                BackpackChanged?.Invoke();
+                if (result.CollapsedVoxels > 0 && result.CollapsedGoldDg > 0L)
                 {
-                    string toast = result.CollapsedVoxels > 0 && result.CollapsedGoldDg > 0L
-                        ? $"Обвал! +{HudFormatting.FormatGrams(credited)} г"
-                        : $"+{HudFormatting.FormatGrams(credited)} г";
-                    ToastRequested?.Invoke(toast, ToastKind.Gold);
+                    ToastRequested?.Invoke($"Обвал! +{result.CollapsedVoxels} руды в рюкзак", ToastKind.Default);
                 }
 
-                if (result.VeinVoxels > 0)
+                if (result.VeinVoxels > 0 || result.CrystalVoxels > 0 || result.HeartVoxels > 0)
                 {
                     _fx?.PlayGold(center);
                 }
@@ -449,6 +476,61 @@ namespace GoldTon
             {
                 Exploded?.Invoke(center, result.RemovedVoxels);
             }
+        }
+
+        /// <summary>Starts crushing the whole backpack load at the yard crusher. The gold is credited when the drum stops.</summary>
+        public bool TryStartCrushing()
+        {
+            if (_crushActive || _backpackCount <= 0)
+            {
+                return false;
+            }
+
+            _crushActive = true;
+            _crushPendingCount = _backpackCount;
+            _crushPendingGoldDg = _backpackGoldDg;
+            _crushTotal = Mathf.Clamp(0.7f + (_crushPendingCount * 0.03f), 1.2f, 6f);
+            _crushRemaining = _crushTotal;
+            _yard?.PlayCrush(_crushTotal);
+            BackpackChanged?.Invoke();
+            return true;
+        }
+
+        /// <summary>Completes the current load instantly (used by tests and QA).</summary>
+        public void FinishCrushingImmediately()
+        {
+            if (_crushActive)
+            {
+                _crushRemaining = 0f;
+                CompleteCrushing();
+            }
+        }
+
+        private void CompleteCrushing()
+        {
+            if (!_crushActive)
+            {
+                return;
+            }
+
+            _crushActive = false;
+            _crushRemaining = 0f;
+            int crushedPieces = Mathf.Min(_backpackCount, _crushPendingCount);
+            long crushedGold = Math.Min(_backpackGoldDg, _crushPendingGoldDg);
+            _backpackCount = Mathf.Max(0, _backpackCount - crushedPieces);
+            _backpackGoldDg = Math.Max(0L, _backpackGoldDg - crushedGold);
+            _crushPendingCount = 0;
+            _crushPendingGoldDg = 0L;
+            _crushTotal = 0f;
+
+            if (crushedGold > 0L)
+            {
+                CreditGoldInternal(crushedGold);
+                ToastRequested?.Invoke($"Переработано: +{HudFormatting.FormatGoldCompact(crushedGold)}", ToastKind.Gold);
+            }
+
+            _yard?.DispatchTruck(1f);
+            BackpackChanged?.Invoke();
         }
 
         private static int PopCount(int value)
@@ -734,7 +816,9 @@ namespace GoldTon
                 announcedDepthMeters = _announcedMeter,
                 visitedStrataMask = _visitedStrataMask,
                 crystalsFound = _crystalsFound,
-                toolUsed = (bool[])_toolUsed.Clone()
+                toolUsed = (bool[])_toolUsed.Clone(),
+                backpackCount = _backpackCount,
+                backpackGoldDg = _backpackGoldDg
             };
 
             data.artifactCollected = new bool[_artifacts.Length];
@@ -854,6 +938,20 @@ namespace GoldTon
                 float pitch = valid ? data.cameraPitch : 0f;
                 _walker.RestorePose(position, yaw, pitch);
             }
+
+            _backpackCount = Mathf.Max(0, data.backpackCount);
+            _backpackGoldDg = Math.Max(0L, data.backpackGoldDg);
+            if (_backpackCount == 0)
+            {
+                _backpackGoldDg = 0L;
+            }
+
+            _crushActive = false;
+            _crushRemaining = 0f;
+            _crushTotal = 0f;
+            _crushPendingCount = 0;
+            _crushPendingGoldDg = 0L;
+            BackpackChanged?.Invoke();
 
             _activeSkills.ResetTransient();
             _senseRemaining = 0f;
@@ -1025,6 +1123,15 @@ namespace GoldTon
                     {
                         _senseText = null;
                         EffectsChanged?.Invoke();
+                    }
+                }
+
+                if (_crushActive)
+                {
+                    _crushRemaining -= dt;
+                    if (_crushRemaining <= 0f)
+                    {
+                        CompleteCrushing();
                     }
                 }
             }

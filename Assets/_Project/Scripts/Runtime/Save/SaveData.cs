@@ -3,13 +3,13 @@ using System;
 namespace GoldTon.Save
 {
     /// <summary>
-    /// Versioned save snapshot of «Сердце горы» (v4). Plain serializable data: gold/coins in dg (long),
+    /// Versioned save snapshot of «Сердце горы» (v5). Plain serializable data: gold/coins in dg (long),
     /// voxel mountain as RLE bytes, pickups and goals as flags/counters.
     /// </summary>
     [Serializable]
     public sealed class SaveData
     {
-        public const int Version = 4;
+        public const int Version = 5;
 
         public int version = SaveStore.CurrentVersion;
         public string savedAtUtc = string.Empty;
@@ -53,6 +53,10 @@ namespace GoldTon.Save
         public bool[] toolUsed = Array.Empty<bool>();
         public int visitedStrataMask;
         public int crystalsFound;
+
+        // Backpack with unprocessed ore (added in v5)
+        public int backpackCount;
+        public long backpackGoldDg;
 
         // Player pose
         public float playerX;

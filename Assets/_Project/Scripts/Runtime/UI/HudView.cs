@@ -39,6 +39,9 @@ namespace GoldTon.UI
         private Label _coinsValue;
         private Label _levelText;
         private VisualElement _xpFill;
+        private VisualElement _backpackRow;
+        private Label _backpackText;
+        private VisualElement _backpackFill;
         private VisualElement _ringMount;
         private ProgressRingElement _ring;
         private VisualElement _crosshairDot;
@@ -110,6 +113,9 @@ namespace GoldTon.UI
             _coinsValue = _root.Q<Label>("coins-value");
             _levelText = _root.Q<Label>("level-text");
             _xpFill = _root.Q<VisualElement>("xp-fill");
+            _backpackRow = _root.Q<VisualElement>("backpack-row");
+            _backpackText = _root.Q<Label>("backpack-text");
+            _backpackFill = _root.Q<VisualElement>("backpack-fill");
             _ringMount = _root.Q<VisualElement>("ring-mount");
             _crosshairDot = _root.Q<VisualElement>("crosshair-dot");
             _crosshairHand = _root.Q<VisualElement>("crosshair-hand");
@@ -234,6 +240,7 @@ namespace GoldTon.UI
             _session.ToastRequested += OnToastRequested;
             _session.EffectsChanged += OnEffectsChanged;
             _session.ToolUnlockChanged += OnToolUnlockChanged;
+            _session.BackpackChanged += OnBackpackChanged;
             _isSubscribed = true;
         }
 
@@ -253,6 +260,7 @@ namespace GoldTon.UI
             _session.ToastRequested -= OnToastRequested;
             _session.EffectsChanged -= OnEffectsChanged;
             _session.ToolUnlockChanged -= OnToolUnlockChanged;
+            _session.BackpackChanged -= OnBackpackChanged;
             _isSubscribed = false;
         }
 
@@ -292,8 +300,41 @@ namespace GoldTon.UI
             RefreshTotalBlock();
             OnGoldChanged(_session.TotalGoldDg, _session.Coins);
             RefreshSlots(_session.SelectedTool);
+            RefreshBackpack();
             OnHudStateChanged(_session.CurrentHudState ?? HudState.Idle);
             OnProgressChanged();
+        }
+
+        private void OnBackpackChanged()
+        {
+            RefreshBackpack();
+        }
+
+        private void RefreshBackpack()
+        {
+            if (!_isBound || _session == null)
+            {
+                return;
+            }
+
+            int capacity = Mathf.Max(1, _session.BackpackCapacity);
+            int count = _session.BackpackCount;
+            if (_backpackText != null)
+            {
+                string suffix = _session.IsCrushing ? " · переработка…" : string.Empty;
+                _backpackText.text = $"РЮКЗАК {Mathf.Min(count, capacity)} / {capacity}{suffix}";
+            }
+
+            if (_backpackFill != null)
+            {
+                _backpackFill.style.width = Length.Percent(Mathf.Clamp01(count / (float)capacity) * 100f);
+            }
+
+            if (_backpackRow != null)
+            {
+                _backpackRow.EnableInClassList("is-full", count >= capacity);
+                _backpackRow.EnableInClassList("is-busy", _session.IsCrushing);
+            }
         }
 
         private void OnGoldChanged(long totalGoldDg, long coins)
@@ -371,6 +412,7 @@ namespace GoldTon.UI
             RefreshTotalBlock();
             RefreshGoal();
             RefreshContextHint();
+            RefreshBackpack();
         }
 
         private void RefreshGoal()

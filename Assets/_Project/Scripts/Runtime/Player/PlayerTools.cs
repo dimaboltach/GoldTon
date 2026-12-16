@@ -23,6 +23,8 @@ namespace GoldTon.Player
         private const string MessageCutterLocked = "Плазменный резак: купите улучшение в меню (Tab)";
         private const string MessageChargePlaced = "Заряд установлен — отходите!";
         private const string MessagePickAxe = "Возьмите инструмент (2–7)";
+        private const string MessageBackpackFull = "Рюкзак полон — отнесите руду к дробилке у лагеря (E)";
+        private const float CrusherInteractRange = 3.4f;
 
         private sealed class HudDraft
         {
@@ -88,6 +90,7 @@ namespace GoldTon.Player
         private InputAction _qAction;
         private InputAction _fAction;
         private InputAction _rAction;
+        private InputAction _interactAction;
         private readonly HudDraft _draft = new HudDraft();
         private float _cycleTimer;
         private float _dynamiteCooldown;
@@ -98,6 +101,7 @@ namespace GoldTon.Player
         private UnityEngine.Object _pickupTarget;
         private float _pickupProgressSeconds;
         private bool _isInitialized;
+        private bool _nearCrusher;
 
         public bool IsChargePending => _pendingFuse > 0f;
 
@@ -131,11 +135,13 @@ namespace GoldTon.Player
             _qAction = new InputAction("CrownSpeed", InputActionType.Button, "<Keyboard>/q");
             _fAction = new InputAction("CrownSense", InputActionType.Button, "<Keyboard>/f");
             _rAction = new InputAction("CrownBreath", InputActionType.Button, "<Keyboard>/r");
+            _interactAction = new InputAction("Interact", InputActionType.Button, "<Keyboard>/e");
             _primaryAction.Enable();
             _secondaryAction.Enable();
             _qAction.Enable();
             _fAction.Enable();
             _rAction.Enable();
+            _interactAction.Enable();
         }
 
         private void OnDestroy()
@@ -158,7 +164,9 @@ namespace GoldTon.Player
             _fAction?.Disable();
             _fAction?.Dispose();
             _rAction?.Disable();
+            _interactAction?.Disable();
             _rAction?.Dispose();
+            _interactAction?.Dispose();
         }
 
         public void Tick(float deltaTime)
@@ -178,11 +186,13 @@ namespace GoldTon.Player
             }
 
             HandleHotkeys();
+            TickCrusher();
 
             if (_session.SelectedTool == ToolId.Dynamite)
             {
                 AimInfo dynamiteAim = ResolveAim();
                 TickDynamite(dynamiteAim, deltaTime);
+                ApplyCrusherHint();
                 Report();
                 return;
             }
@@ -210,7 +220,53 @@ namespace GoldTon.Player
                     break;
             }
 
+            ApplyCrusherHint();
             Report();
+        }
+
+        private void TickCrusher()
+        {
+            _nearCrusher = false;
+            if (_walker == null || _session == null)
+            {
+                return;
+            }
+
+            Vector3 to = _session.CrusherPosition - _walker.transform.position;
+            to.y = 0f;
+            if (to.magnitude > CrusherInteractRange)
+            {
+                return;
+            }
+
+            _nearCrusher = true;
+            if (_interactAction != null && _interactAction.WasPressedThisFrame() && !_session.IsCrushing)
+            {
+                _session.TryStartCrushing();
+            }
+        }
+
+        private void ApplyCrusherHint()
+        {
+            if (!_nearCrusher || _session == null)
+            {
+                return;
+            }
+
+            if (_session.IsCrushing)
+            {
+                _draft.IsRing = true;
+                _draft.RingProgress = _session.CrushProgress;
+                _draft.SetSimpleRow(new HudHintRow(HudHintSegment.PlainText("Дробилка перерабатывает руду…")));
+            }
+            else if (_session.BackpackCount > 0)
+            {
+                _draft.SetSimpleRow(new HudHintRow(HudHintSegment.KeyText("E", $"переработать руду ({_session.BackpackCount} шт.)")));
+            }
+            else
+            {
+                _draft.SetSimpleRow(new HudHintRow(HudHintSegment.PlainText("Дробилка: рюкзак пуст")));
+            }
         }
 
         private void HandleHotkeys()
@@ -394,6 +450,14 @@ namespace GoldTon.Player
             _draft.ClearHint();
             _draft.IsHand = false;
 
+            if (_session.IsBackpackFull)
+            {
+                _cycleTimer = 0f;
+                _draft.IsRing = false;
+                _draft.SetWarningRow(_session.IsCrushing ? "Рюкзак полон — руда уже перерабатывается" : MessageBackpackFull);
+                return;
+            }
+
             if (!aim.HitsMountain)
             {
                 _cycleTimer = 0f;
@@ -531,6 +595,12 @@ namespace GoldTon.Player
                 _draft.IsRing = true;
                 _draft.RingProgress = 1f - Mathf.Clamp01(_dynamiteCooldown / Mathf.Max(0.01f, _dynamiteCooldownTotal));
                 _draft.SetSimpleRow(new HudHintRow(HudHintSegment.PlainText($"Динамит перезаряжается: {Mathf.CeilToInt(_dynamiteCooldown)} с")));
+                return;
+            }
+
+            if (_session.IsBackpackFull)
+            {
+                _draft.SetWarningRow(_session.IsCrushing ? "Рюкзак полон — руда уже перерабатывается" : MessageBackpackFull);
                 return;
             }
 

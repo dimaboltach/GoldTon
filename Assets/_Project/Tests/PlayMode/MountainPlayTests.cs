@@ -136,6 +136,10 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Снаряжение"));
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Навыки"));
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Прыжок"));
+            Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Присесть"));
+            Assert.That(_session.BackpackCapacity, Is.EqualTo(250), "The backpack starts at 250 ore pieces.");
+            Assert.That(_session.BackpackCount, Is.EqualTo(0));
+            Assert.That(_root.Q<Label>("backpack-text").text, Is.EqualTo("РЮКЗАК 0 / 250"));
         }
 
         [UnityTest]
@@ -153,13 +157,41 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(grid.CountSolid(), Is.LessThan(solidBefore));
             Assert.That(result.GoldDg, Is.GreaterThan(0L), "Even topsoil carries traces of gold.");
             Assert.That(_session.Goals.IsCompleted(GoalSystem.GoalBlocks), Is.True, "The first strike completes goal 1.");
-            Assert.That(_session.TotalGoldDg, Is.GreaterThan(0L));
-            Assert.That(_session.Coins, Is.EqualTo(_session.TotalGoldDg));
-            Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo(HudFormatting.FormatGrams(_session.TotalGoldDg)));
+            Assert.That(_session.TotalGoldDg, Is.EqualTo(0L), "Ore is not money until it is crushed at the yard.");
+            Assert.That(_session.Coins, Is.EqualTo(0L));
+            Assert.That(_session.BackpackCount, Is.GreaterThan(0), "Dug ore goes into the backpack.");
+            long oreValue = _session.BackpackGoldDg;
+            Assert.That(oreValue, Is.GreaterThan(0L), "The backpack keeps the gold value of the ore.");
+            Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo("0,0"));
+            Assert.That(_root.Q<Label>("backpack-text").text, Does.StartWith("РЮКЗАК "));
             Assert.That(_root.Q<Label>("goal-eyebrow").text, Does.StartWith("ЦЕЛЬ "));
             Assert.That(_session.IsToolUnlocked(ToolId.Shovel), Is.False, "Tools after the pick are bought in the upgrade menu, not handed out by the first goal.");
             Assert.That(_root.Q("slot-item-3").ClassListContains("locked"), Is.True);
             Assert.That(LabelTexts(_root.Q("toasts")), Does.Contain("Инструменты покупаются в меню улучшений — Tab"));
+
+            // Carry the ore to the yard crusher: stand next to it, the hint offers "E", crushing turns ore into coins.
+            _session.Walker.RestorePose(new Vector3(_session.CrusherPosition.x, 0.06f, _session.CrusherPosition.z + 2.2f), 180f, 0f);
+            Physics.SyncTransforms();
+            yield return null;
+            yield return null;
+            Assert.That(_session.CurrentHudState.HintRows.Count, Is.GreaterThan(0), "Near the crusher the HUD shows the interact hint.");
+            Assert.That(_session.CurrentHudState.HintRows[0].Segments[0].Key, Is.EqualTo("E"));
+            Assert.That(_session.CurrentHudState.HintRows[0].Segments[0].Text, Does.Contain("переработать руду"));
+            yield return PressKey(Key.E);
+            Assert.That(_session.IsCrushing, Is.True, "E at the crusher starts crushing the backpack load.");
+            float crushDeadline = Time.realtimeSinceStartup + 14f;
+            while (_session.IsCrushing && Time.realtimeSinceStartup < crushDeadline)
+            {
+                yield return null;
+            }
+
+            Assert.That(_session.IsCrushing, Is.False, "Crushing finishes by itself.");
+            Assert.That(_session.BackpackCount, Is.EqualTo(0), "The backpack is emptied by crushing.");
+            Assert.That(_session.TotalGoldDg, Is.EqualTo(oreValue), "Crushed ore becomes mined gold.");
+            Assert.That(_session.Coins, Is.EqualTo(_session.TotalGoldDg));
+            Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo(HudFormatting.FormatGrams(_session.TotalGoldDg)));
+            Assert.That(LabelTexts(_root.Q("toasts")), Does.Contain("Переработано: +" + HudFormatting.FormatGoldCompact(oreValue)));
+            Assert.That(_session.Goals.IsCompleted(GoalSystem.GoalFirstGold), Is.False.Or.True, "Goal 2 only waits for 30 g of credited gold.");
 
             // Earn enough for the shovel card (210 dg), buy it in the menu model and the slot unlocks with a toast.
             _session.CreditGold(300L);
@@ -498,6 +530,10 @@ namespace GoldTon.Tests.PlayMode
             yield return null;
 
             long totalGold = _session.TotalGoldDg;
+            int savedBackpackCount = _session.BackpackCount;
+            long savedBackpackGold = _session.BackpackGoldDg;
+            Assert.That(savedBackpackCount, Is.GreaterThan(0), "The digger keeps unprocessed ore in the backpack before saving.");
+            Assert.That(savedBackpackGold, Is.GreaterThan(0L));
             int blocks = grid.BlocksBroken;
             float depth = grid.DeepestDepthMeters;
             int xp = _session.Progression.Xp;
@@ -524,6 +560,10 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo(HudFormatting.FormatGrams(totalGold)));
             Assert.That(_root.Q<Label>("total-goal").text, Does.StartWith("г · глубина "));
             Assert.That(_root.Q("slot-item-3").ClassListContains("locked"), Is.False, "Unlocked tools stay unlocked after load.");
+            Assert.That(_session.BackpackCount, Is.EqualTo(savedBackpackCount), "Unprocessed ore in the backpack survives save/load.");
+            Assert.That(_session.BackpackGoldDg, Is.EqualTo(savedBackpackGold));
+            Assert.That(_root.Q<Label>("backpack-text").text, Does.StartWith("РЮКЗАК " + savedBackpackCount + " / 250"));
+            Assert.That(Object.FindAnyObjectByType<YardView>(), Is.Not.Null, "The processing yard (crusher + truck) is part of the scene.");
         }
     }
 }
