@@ -229,7 +229,7 @@ namespace GoldTon.Tests.EditMode
             GoalView first = goals.GetCurrentGoal();
             Assert.That(first.Number, Is.EqualTo(1));
             Assert.That(first.Title, Is.EqualTo("Первые крупинки"));
-            Assert.That(first.Total, Is.EqualTo(9), "Seven Verkhovye goals + two Porog goals of the full version.");
+            Assert.That(first.Total, Is.EqualTo(10), "Seven Verkhovye goals + three Porog goals of the full version.");
 
             // Buying an upgrade before goal 4 is active must count retroactively.
             goals.RegisterPurchase();
@@ -272,31 +272,47 @@ namespace GoldTon.Tests.EditMode
             Assert.That(completed, Is.EqualTo(new[] { 0, 1, 2, 3, 4, 5, 6 }));
             Assert.That(goals.ActiveIndex, Is.EqualTo(7));
 
-            // Act 2 "Porog": goal 8 = soften a hard cell, goal 9 = 20 kg mined in total.
+            // Act 2 "Porog": goal 8 = soften a hard stratum, goal 9 = dig down to the bottom of the Gold Mountain
+            // (5 strata = 2.5 m), goal 10 = 20 kg mined in total.
             GoalView softenGoal = goals.GetCurrentGoal();
             Assert.That(softenGoal.Number, Is.EqualTo(8));
-            Assert.That(softenGoal.Total, Is.EqualTo(9));
-            Assert.That(softenGoal.Title, Is.EqualTo("Глина и плотный гравий"));
+            Assert.That(softenGoal.Total, Is.EqualTo(10));
+            Assert.That(softenGoal.Title, Is.EqualTo("Твёрдый пласт"));
             goals.RegisterSoften();
             Assert.That(goals.IsCompleted(7), Is.True);
             Assert.That(goals.ActiveIndex, Is.EqualTo(8));
+            GoalView depthGoal = goals.GetCurrentGoal();
+            Assert.That(depthGoal.Number, Is.EqualTo(9));
+            Assert.That(depthGoal.Title, Is.EqualTo("Дно горы"));
+            Assert.That(depthGoal.Progress, Is.EqualTo(0f));
+            Assert.That(depthGoal.ProgressText, Is.EqualTo("глубина 0,0 / 2,5 м"));
+
+            goals.RegisterDepthLayers(3);
+            Assert.That(goals.ActiveIndex, Is.EqualTo(8), "Three strata is 1.5 m of the 2.5 m depth goal.");
+            Assert.That(goals.GetCurrentGoal().Progress, Is.EqualTo(0.6f).Within(0.001f));
+            Assert.That(goals.GetCurrentGoal().ProgressText, Is.EqualTo("глубина 1,5 / 2,5 м"));
+            goals.RegisterDepthLayers(5);
+            Assert.That(goals.IsCompleted(8), Is.True, "Taking rock from the 5th stratum (the vein core) reaches the bottom.");
+            Assert.That(goals.ActiveIndex, Is.EqualTo(9));
             GoalView porogGoal = goals.GetCurrentGoal();
-            Assert.That(porogGoal.Number, Is.EqualTo(9));
+            Assert.That(porogGoal.Number, Is.EqualTo(10));
+            Assert.That(porogGoal.Title, Is.EqualTo("Тонна? Пока 20 кг"));
             Assert.That(porogGoal.ProgressText, Is.EqualTo("1 000 / 20 000 г"));
 
             goals.RegisterTotalGold(balance.GoalAct2GoldDg - 1);
-            Assert.That(goals.IsCompleted(8), Is.False);
+            Assert.That(goals.IsCompleted(9), Is.False);
             goals.RegisterTotalGold(balance.GoalAct2GoldDg);
             Assert.That(goals.AllDone, Is.True);
-            Assert.That(goals.CompletedCount, Is.EqualTo(9));
-            Assert.That(completed, Is.EqualTo(new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8 }));
+            Assert.That(goals.CompletedCount, Is.EqualTo(10));
+            Assert.That(completed, Is.EqualTo(new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 }));
             Assert.That(goals.GetCurrentGoal().AllDone, Is.True);
             Assert.That(goals.GetCurrentGoal().ProgressText, Is.EqualTo("Порог пройден"));
 
-            // Softening before Act 2 opens is remembered and credited retroactively once goal 8 becomes active.
+            // Softening and deep digging before Act 2 opens are remembered and credited retroactively.
             var retro = new GoalSystem(balance);
             retro.RegisterSoften();
-            Assert.That(retro.ActiveIndex, Is.EqualTo(0), "Goal 8 waits for the seven Verkhovye goals.");
+            retro.RegisterDepthLayers(5);
+            Assert.That(retro.ActiveIndex, Is.EqualTo(0), "Act 2 goals wait for the seven Verkhovye goals.");
             for (int i = 0; i < balance.GoalNuggets; i++)
             {
                 retro.RegisterNugget();
@@ -311,7 +327,8 @@ namespace GoldTon.Tests.EditMode
             retro.RegisterTotalGold(balance.GoalGoldDg);
             Assert.That(retro.IsCompleted(6), Is.True);
             Assert.That(retro.IsCompleted(7), Is.True, "A soften registered earlier completes goal 8 right after goal 7.");
-            Assert.That(retro.ActiveIndex, Is.EqualTo(8));
+            Assert.That(retro.IsCompleted(8), Is.True, "Depth reached earlier completes goal 9 right away as well.");
+            Assert.That(retro.ActiveIndex, Is.EqualTo(9));
         }
     }
 }

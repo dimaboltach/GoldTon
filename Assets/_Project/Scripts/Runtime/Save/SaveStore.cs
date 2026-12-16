@@ -19,7 +19,7 @@ namespace GoldTon.Save
     /// </summary>
     public sealed class SaveStore
     {
-        public const int CurrentVersion = 2;
+        public const int CurrentVersion = 3;
         public const int MinimumMigratableVersion = 1;
         public const string SaveFileName = "save_v1.json";
         public const string BackupFileName = "save_v1.bak.json";
@@ -130,7 +130,9 @@ namespace GoldTon.Save
 
                 if (data.version < CurrentVersion)
                 {
-                    // v1 -> v2: full version adds softened cell flags (absent = all hard) and 20-level progression.
+                    // v1 -> v2: softened cell flags and 20-level progression.
+                    // v2 -> v3: layered mounds / Gold Mountain (full slot snapshots, depth goal fields); older
+                    // deposits without a full snapshot keep default empty arrays and stay hard / freshly generated.
                     data.version = CurrentVersion;
                 }
 

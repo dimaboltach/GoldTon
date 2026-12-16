@@ -71,6 +71,9 @@ namespace GoldTon.Economy
         [SerializeField] private int _xpRichNest = 50;
         [SerializeField] private int _xpFishBase = 40;
         [SerializeField] private int _xpCloseVerkhovye = 100;
+        // Assumption: reaching the bottom of the Gold Mountain awards a one-time XP bonus (the skill point
+        // for the depth milestone is granted when the mountain is fully explored via the Porog closing bonus below).
+        [SerializeField] private int _xpMountainBottom = 150;
         // Assumption: closing Act 2 "Porog" (20 kg) awards a second bonus skill point of the four full-version extras.
         [SerializeField] private int _xpClosePorog = 200;
 
@@ -104,23 +107,16 @@ namespace GoldTon.Economy
         [SerializeField] private int _maxHeaps = 3;
         [SerializeField] private float _heapMergeRadiusMeters = 2.5f;
 
-        // Assumption (full version, Act 2 "Porog"): the 20 kg act goal needs far richer rock than the Verkhovye sand
-        // (60-115 g per portion instead of 2.0-2.6 g). Three 10 x 5 deposits hold ~52 kg in total (clay ~18 kg,
-        // dense gravel ~19 kg, pebbles ~15.5 kg) so the player has to work most of the zone to reach 20 kg;
-        // these are tuning knobs in BalanceConfig, not final GDD numbers.
-        [Header("Act 2 deposits (Porog, full version): clay, dense gravel, pebbles")]
-        [SerializeField] private int _clayPortionsMin = 3;
-        [SerializeField] private int _clayPortionsMax = 4;
-        [SerializeField] private int _clayPortionGoldMinDg = 900;
-        [SerializeField] private int _clayPortionGoldMaxDg = 1150;
-        [SerializeField] private int _densePortionsMin = 4;
-        [SerializeField] private int _densePortionsMax = 5;
-        [SerializeField] private int _densePortionGoldMinDg = 720;
-        [SerializeField] private int _densePortionGoldMaxDg = 940;
-        [SerializeField] private int _pebblesPortionsMin = 4;
-        [SerializeField] private int _pebblesPortionsMax = 5;
-        [SerializeField] private int _pebblesPortionGoldMinDg = 600;
-        [SerializeField] private int _pebblesPortionGoldMaxDg = 780;
+        // Full version, Act 2 "Porog": the Gold Mountain is a layered mound (depths 0..4 from the top surface):
+        // 0 = gold-bearing sand, 1 = gravel, 2 = clay, 3 = dense gravel, 4 = gold vein (the core).
+        // Assumption (tuning knobs, not final GDD numbers): deeper strata are richer; the whole mountain holds
+        // ~42 kg so reaching the 20 kg goal takes roughly half of it after the Verkhovye kilogram.
+        [Header("Gold Mountain (Act 2, full version): strata from the top surface")]
+        [SerializeField] private int[] _mountainPortionsMin = { 3, 3, 4, 4, 5 };
+        [SerializeField] private int[] _mountainPortionsMax = { 4, 4, 5, 5, 6 };
+        [SerializeField] private int[] _mountainGoldMinDg = { 380, 560, 750, 1600, 4700 };
+        [SerializeField] private int[] _mountainGoldMaxDg = { 480, 700, 940, 2050, 5850 };
+        [SerializeField] private float _mountainLayerHeightMeters = 0.5f;
 
         [Header("Act 2 tools: hydromonitor & ejector (GDD 5.4, 6.2, full version)")]
         [SerializeField] private float _hydromonitorRangeMeters = 5.5f;
@@ -142,18 +138,13 @@ namespace GoldTon.Economy
 
         public long GoalGoldDg => _goalGoldDg;
         public long GoalAct2GoldDg => _goalAct2GoldDg;
-        public int ClayPortionsMin => _clayPortionsMin;
-        public int ClayPortionsMax => _clayPortionsMax;
-        public int ClayPortionGoldMinDg => _clayPortionGoldMinDg;
-        public int ClayPortionGoldMaxDg => _clayPortionGoldMaxDg;
-        public int DensePortionsMin => _densePortionsMin;
-        public int DensePortionsMax => _densePortionsMax;
-        public int DensePortionGoldMinDg => _densePortionGoldMinDg;
-        public int DensePortionGoldMaxDg => _densePortionGoldMaxDg;
-        public int PebblesPortionsMin => _pebblesPortionsMin;
-        public int PebblesPortionsMax => _pebblesPortionsMax;
-        public int PebblesPortionGoldMinDg => _pebblesPortionGoldMinDg;
-        public int PebblesPortionGoldMaxDg => _pebblesPortionGoldMaxDg;
+        public int[] MountainPortionsMin => _mountainPortionsMin;
+        public int[] MountainPortionsMax => _mountainPortionsMax;
+        public int[] MountainGoldMinDg => _mountainGoldMinDg;
+        public int[] MountainGoldMaxDg => _mountainGoldMaxDg;
+        public float MountainLayerHeightMeters => _mountainLayerHeightMeters;
+        /// <summary>Number of strata in the Gold Mountain (= the depth goal in layers, 5 layers = 2.5 m).</summary>
+        public int MountainDepthLayers => _mountainGoldMinDg != null ? _mountainGoldMinDg.Length : 0;
         public float WalkSpeed => _walkSpeed;
         public float WaterWalkSpeed => _waterWalkSpeed;
         public float JumpHeightMeters => _jumpHeightMeters;
@@ -190,6 +181,7 @@ namespace GoldTon.Economy
         public int XpRichNest => _xpRichNest;
         public int XpFishBase => _xpFishBase;
         public int XpCloseVerkhovye => _xpCloseVerkhovye;
+        public int XpMountainBottom => _xpMountainBottom;
         public int XpClosePorog => _xpClosePorog;
         public float FishCatchWindowSeconds => _fishCatchWindowSeconds;
         public float FishInitialDelaySeconds => _fishInitialDelaySeconds;

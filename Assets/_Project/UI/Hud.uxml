@@ -2,7 +2,7 @@
     <ui:VisualElement name="hud-root" class="hud-root" picking-mode="Ignore">
         <!-- Top-left: current goal -->
         <ui:VisualElement name="goal-block" class="goal-block" picking-mode="Ignore">
-            <ui:Label name="goal-eyebrow" text="ЦЕЛЬ 1/9 · ПЕРВЫЕ КРУПИНКИ" class="goal-eyebrow" picking-mode="Ignore" />
+            <ui:Label name="goal-eyebrow" text="ЦЕЛЬ 1/10 · ПЕРВЫЕ КРУПИНКИ" class="goal-eyebrow" picking-mode="Ignore" />
             <ui:VisualElement name="goal-track" class="goal-track" picking-mode="Ignore">
                 <ui:VisualElement name="goal-fill" class="goal-fill" picking-mode="Ignore" />
             </ui:VisualElement>

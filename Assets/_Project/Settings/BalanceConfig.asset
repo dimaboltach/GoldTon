@@ -50,6 +50,7 @@ MonoBehaviour:
   _xpRichNest: 50
   _xpFishBase: 40
   _xpCloseVerkhovye: 100
+  _xpMountainBottom: 150
   _xpClosePorog: 200
   _fishCatchWindowSeconds: 10
   _fishInitialDelaySeconds: 12
@@ -73,18 +74,11 @@ MonoBehaviour:
   _panMiniNuggetGoldMaxDg: 30
   _maxHeaps: 3
   _heapMergeRadiusMeters: 2.5
-  _clayPortionsMin: 3
-  _clayPortionsMax: 4
-  _clayPortionGoldMinDg: 900
-  _clayPortionGoldMaxDg: 1150
-  _densePortionsMin: 4
-  _densePortionsMax: 5
-  _densePortionGoldMinDg: 720
-  _densePortionGoldMaxDg: 940
-  _pebblesPortionsMin: 4
-  _pebblesPortionsMax: 5
-  _pebblesPortionGoldMinDg: 600
-  _pebblesPortionGoldMaxDg: 780
+  _mountainPortionsMin: 0300000003000000040000000400000005000000i
+  _mountainPortionsMax: 0400000004000000050000000500000006000000i
+  _mountainGoldMinDg: 7c01000030020000ee020000400600005c120000i
+  _mountainGoldMaxDg: e0010000bc020000ac03000002080000da160000i
+  _mountainLayerHeightMeters: 0.5
   _hydromonitorRangeMeters: 5.5
   _hydromonitorSoftenSeconds: 1.6
   _hydromonitorBurstRadiusMeters: 2.2

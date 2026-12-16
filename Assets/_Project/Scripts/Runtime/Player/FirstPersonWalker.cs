@@ -75,7 +75,8 @@ namespace GoldTon.Player
             _characterController = GetComponent<CharacterController>();
             _characterController.height = _balance.EyeHeight;
             _characterController.center = new Vector3(0f, _balance.EyeHeight * 0.5f, 0f);
-            _characterController.stepOffset = 0.4f;
+            // 0.55 m lets the player walk up the 0.5 m terraces of the layered mounds / Gold Mountain without jumping.
+            _characterController.stepOffset = 0.55f;
             _characterController.skinWidth = 0.04f;
 
             if (_cameraTransform != null)

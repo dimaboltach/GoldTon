@@ -67,18 +67,18 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.TotalGoldDg, Is.EqualTo(0L));
             Assert.That(_session.Coins, Is.EqualTo(0L));
             Assert.That(_session.SelectedTool, Is.EqualTo(GoldTon.ToolId.Hands));
-            Assert.That(_session.Deposits.Length, Is.EqualTo(7), "Three Verkhovye deposits, the rich pocket and three Act 2 deposits.");
-            Assert.That(_session.DepositGrids.Length, Is.EqualTo(7));
-            Assert.That(_session.DepositGrids[0].CellCount, Is.EqualTo(50));
-            Assert.That(_session.DepositGrids[1].CellCount, Is.EqualTo(50));
-            Assert.That(_session.DepositGrids[2].CellCount, Is.EqualTo(50));
+            Assert.That(_session.Deposits.Length, Is.EqualTo(5), "Three Verkhovye mounds, the rich pocket and the Gold Mountain.");
+            Assert.That(_session.DepositGrids.Length, Is.EqualTo(5));
+            Assert.That(_session.DepositGrids[0].CellCount, Is.EqualTo(75), "5 x 5 x 3 slots for a layered Act 1 mound.");
+            Assert.That(_session.DepositGrids[1].CellCount, Is.EqualTo(75));
+            Assert.That(_session.DepositGrids[2].CellCount, Is.EqualTo(75));
             Assert.That(_session.DepositGrids[3].CellCount, Is.EqualTo(3));
-            Assert.That(_session.DepositGrids[4].CellCount, Is.EqualTo(50));
-            Assert.That(_session.DepositGrids[5].CellCount, Is.EqualTo(50));
-            Assert.That(_session.DepositGrids[6].CellCount, Is.EqualTo(50));
-            Assert.That(_session.DepositGrids[4].Material, Is.EqualTo(GoldTon.Deposits.DepositMaterial.Clay));
-            Assert.That(_session.DepositGrids[5].Material, Is.EqualTo(GoldTon.Deposits.DepositMaterial.DenseGravel));
-            Assert.That(_session.DepositGrids[6].Material, Is.EqualTo(GoldTon.Deposits.DepositMaterial.Pebbles));
+            Assert.That(_session.DepositGrids[4].CellCount, Is.EqualTo(405), "9 x 9 x 5 slots for the Gold Mountain.");
+            Assert.That(_session.DepositGrids[4].MaxLayers, Is.EqualTo(5));
+            Assert.That(_session.DepositGrids[4].LayerHeightMeters, Is.EqualTo(0.5f));
+            Assert.That(_session.Deposits[4].IsMountain, Is.True);
+            Assert.That(_session.DepositGrids[4].GetCell(_session.DepositGrids[4].SlotIndex(0, 4, 4)).Material, Is.EqualTo(DepositMaterial.GoldVein));
+            Assert.That(_session.DepositGrids[4].GetCell(_session.DepositGrids[4].SlotIndex(4, 4, 4)).Material, Is.EqualTo(DepositMaterial.Sand));
             Assert.That(_session.Nuggets.Length, Is.EqualTo(20));
             Assert.That(_session.Anchors.Length, Is.EqualTo(5));
             Assert.That(_session.IsSluiceInstalled, Is.False);
@@ -165,20 +165,23 @@ namespace GoldTon.Tests.PlayMode
 
             Assert.That(hitsDeposit, Is.False, "A downward ray over a dug-out cell must not hit the deposit.");
 
-            // The next cell is still hit by a ray and maps to its own index.
+            // The neighbouring column still has cells: a downward ray hits its top cell and the collider lookup
+            // resolves to that exact slot (layered heaps stack several cells in one column).
             Vector3 neighbour = deposit.GetCellWorldPosition(1);
             RaycastHit[] neighbourHits = Physics.RaycastAll(new Ray(neighbour + (Vector3.up * 2f), Vector3.down), 6f);
             bool hitNeighbourIndex = false;
             for (int i = 0; i < neighbourHits.Length; i++)
             {
                 if (neighbourHits[i].collider.GetComponentInParent<DepositView>() == deposit
-                    && deposit.TryGetCellIndex(neighbourHits[i].point, out int cellIndex) && cellIndex == 1)
+                    && deposit.TryGetCellIndexFromCollider(neighbourHits[i].collider, out int cellIndex)
+                    && _session.DepositGrids[0].ColumnOfSlot(cellIndex) == 1 && _session.DepositGrids[0].RowOfSlot(cellIndex) == 0
+                    && !_session.GetCell(0, cellIndex).IsEmpty)
                 {
                     hitNeighbourIndex = true;
                 }
             }
 
-            Assert.That(hitNeighbourIndex, Is.True, "A ray over a remaining cell must hit the deposit and resolve to that cell.");
+            Assert.That(hitNeighbourIndex, Is.True, "A ray over a remaining column must hit the deposit and resolve to the hit cell slot.");
         }
 
         [UnityTest]
@@ -214,7 +217,7 @@ namespace GoldTon.Tests.PlayMode
         }
 
         [UnityTest]
-        public IEnumerator Act2Tools_UnlockAtOneKilogram_AndRespectMaterialRules()
+        public IEnumerator Act2Tools_UnlockAtOneKilogram_AndRespectGoldMountainStrata()
         {
             // Close the Verkhovye goal chain (goals 3-7) through the public gameplay signals.
             PlayModeTestUtils.UnlockShovelAndSluice(_session);
@@ -234,6 +237,7 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_root.Q("slot-item-4").ClassListContains("locked"), Is.False, "Goal 7 unlocks the ejector slot.");
             Assert.That(_root.Q("slot-item-5").ClassListContains("locked"), Is.False, "Goal 7 unlocks the hydromonitor slot.");
             Assert.That(_root.Q("slot-item-6").ClassListContains("locked"), Is.True, "Act 3/4 slots stay locked.");
+            Assert.That(_root.Q<Label>("goal-eyebrow").text, Is.EqualTo("ЦЕЛЬ 8/10 · ТВЁРДЫЙ ПЛАСТ"));
 
             _session.SelectTool(ToolId.Ejector);
             Assert.That(_session.SelectedTool, Is.EqualTo(ToolId.Ejector));
@@ -245,27 +249,55 @@ namespace GoldTon.Tests.PlayMode
             _session.CycleTool(-1);
             Assert.That(_session.SelectedTool, Is.EqualTo(ToolId.Hydromonitor));
 
-            // Clay: the pan refuses, the shovel refuses until softened; outright nothing takes hard clay.
-            Assert.That(_session.TakePanPortionFromCell(4, 0), Is.EqualTo(0L));
-            Assert.That(_session.TakeShovelLoadFromCell(4, 0, out int taken), Is.EqualTo(0L));
+            // Gold Mountain (deposit 4), centre column slots: summit sand, clay, dense gravel, vein core.
+            DepositGrid mountain = _session.DepositGrids[4];
+            int topSlot = mountain.SlotIndex(4, 4, 4);
+            int claySlot = mountain.SlotIndex(2, 4, 4);
+            int denseSlot = mountain.SlotIndex(1, 4, 4);
+            int coreSlot = mountain.SlotIndex(0, 4, 4);
+
+            // Clay: the pan refuses, the shovel and ejector refuse until softened; outright nothing takes hard clay.
+            Assert.That(mountain.GetCell(claySlot).Material, Is.EqualTo(DepositMaterial.Clay));
+            Assert.That(_session.TakePanPortionFromCell(4, claySlot), Is.EqualTo(0L));
+            Assert.That(_session.TakeShovelLoadFromCell(4, claySlot, out int taken), Is.EqualTo(0L));
             Assert.That(taken, Is.EqualTo(0));
-            Assert.That(_session.TakeEjectorPortionFromCell(4, 0, out _), Is.EqualTo(0L));
+            Assert.That(_session.TakeEjectorPortionFromCell(4, claySlot, out _), Is.EqualTo(0L));
 
-            // Loose pebbles: the pan works and the ejector takes exactly one portion.
-            Assert.That(_session.TakePanPortionFromCell(6, 0), Is.GreaterThan(0L), "Loose pebbles can still be panned.");
-            int pebblesBefore = _session.GetCell(6, 1).PortionsRemaining;
-            Assert.That(_session.TakeEjectorPortionFromCell(6, 1, out bool fromRich), Is.GreaterThan(0L));
+            // Loose sand on the summit: the pan works and the ejector takes exactly one portion from the rim cell.
+            Assert.That(_session.TakePanPortionFromCell(4, topSlot), Is.GreaterThan(0L), "Loose sand can be panned.");
+            int rimBefore = _session.GetCell(4, 0).PortionsRemaining;
+            Assert.That(_session.TakeEjectorPortionFromCell(4, 0, out bool fromRich), Is.GreaterThan(0L));
             Assert.That(fromRich, Is.False);
-            Assert.That(_session.GetCell(6, 1).PortionsRemaining, Is.EqualTo(pebblesBefore - 1));
+            Assert.That(_session.GetCell(4, 0).PortionsRemaining, Is.EqualTo(rimBefore - 1));
 
-            // The hydromonitor burst softens several clay cells at once; the shovel then bites (up to 2 portions).
-            int softened = _session.SoftenCellsInRadius(4, _session.Deposits[4].GetCellWorldPosition(0), _session.Balance.HydromonitorBurstRadiusMeters);
-            Assert.That(softened, Is.GreaterThanOrEqualTo(2));
+            // Dense gravel: rejects the ejector until softened (air blast in game); the hydromonitor burst softens
+            // the hard clay around the aimed cell at once.
+            Assert.That(mountain.GetCell(denseSlot).Material, Is.EqualTo(DepositMaterial.DenseGravel));
+            Assert.That(_session.TakeEjectorPortionFromCell(4, denseSlot, out _), Is.EqualTo(0L));
+            int softened = _session.SoftenCellsInRadius(4, _session.Deposits[4].GetCellWorldPosition(claySlot), _session.Balance.HydromonitorBurstRadiusMeters);
+            Assert.That(softened, Is.GreaterThanOrEqualTo(3));
             Assert.That(_session.Goals.IsCompleted(7), Is.True, "Goal 8 completes on the first softened cell.");
-            long load = _session.TakeShovelLoadFromCell(4, 0, out taken);
+            Assert.That(_session.Goals.ActiveIndex, Is.EqualTo(8));
+            yield return null;
+            Assert.That(_root.Q<Label>("goal-eyebrow").text, Is.EqualTo("ЦЕЛЬ 9/10 · ДНО ГОРЫ"));
+            Assert.That(_root.Q<Label>("context-hint").text, Does.StartWith("Дно горы"));
+
+            long load = _session.TakeShovelLoadFromCell(4, claySlot, out taken);
             Assert.That(load, Is.GreaterThan(0L));
             Assert.That(taken, Is.InRange(1, 2));
-            Assert.That(_session.TakePanPortionFromCell(4, 0), Is.EqualTo(0L), "The pan still refuses softened clay.");
+            Assert.That(_session.TakePanPortionFromCell(4, claySlot), Is.EqualTo(0L), "The pan still refuses softened clay.");
+
+            // The vein core is hard too: the burst softened it (1 m below the aimed clay cell); the ejector takes
+            // a portion and counts the 5th stratum.
+            Assert.That(mountain.GetCell(coreSlot).Material, Is.EqualTo(DepositMaterial.GoldVein));
+            Assert.That(mountain.GetCell(coreSlot).IsHard, Is.False, "The burst softens hard rock down to the core.");
+            Assert.That(_session.TakeEjectorPortionFromCell(4, coreSlot, out _), Is.InRange(4700L, 5850L));
+            yield return null;
+            Assert.That(mountain.DeepestDepthTaken, Is.EqualTo(5), "Taking from the core reaches 2.5 m of depth.");
+            Assert.That(_session.Goals.IsCompleted(8), Is.True, "Goal 9 («Дно горы») completes on the vein core.");
+            Assert.That(_session.Goals.ActiveIndex, Is.EqualTo(9));
+            Assert.That(_root.Q<Label>("goal-eyebrow").text, Is.EqualTo("ЦЕЛЬ 10/10 · ТОННА? ПОКА 20 КГ"));
+            Assert.That(CollectLabelTexts(_root.Q("toasts")), Does.Contain("Глубина 2,5 м · Золотая жила"));
             Assert.That(_root.Q<Label>("context-hint").text, Does.StartWith("Эжектор (4) у воды"));
 
             // Durations come from BalanceConfig (no tool-speed bonus invested in this run).
@@ -313,7 +345,16 @@ namespace GoldTon.Tests.PlayMode
                 long loadDg = _session.TakeShovelLoadFromCell(0, cellIndex, out int portionsTaken);
                 Assert.That(loadDg, Is.GreaterThan(0L));
                 Assert.That(portionsTaken, Is.InRange(1, 2));
-                Assert.That(_session.GetCell(0, cellIndex).PortionsRemaining, Is.EqualTo(before.PortionsRemaining - portionsTaken));
+                DepositCell after = _session.GetCell(0, cellIndex);
+                if (before.PortionsRemaining > portionsTaken)
+                {
+                    Assert.That(after.PortionsRemaining, Is.EqualTo(before.PortionsRemaining - portionsTaken));
+                }
+                else if (!after.IsEmpty)
+                {
+                    // The emptied cell slumps the column: rock from the stratum above slides into this slot.
+                    Assert.That(after.DepthFromTop, Is.EqualTo(before.DepthFromTop - 1), "An emptied cell is filled by the rock above it.");
+                }
                 if (i == 0)
                 {
                     firstLoadDg = loadDg;

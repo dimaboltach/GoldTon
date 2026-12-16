@@ -30,7 +30,7 @@ namespace GoldTon.Player
         private const string MessageShovelLocked = "Лопата откроется после цели «Промыть по-настоящему»";
         private const string MessageFishFar = "Подойдите ближе к золотой рыбке";
         private const string MessagePanNoClay = "Лоток не берёт глину";
-        private const string MessagePanHardDense = "Плотный гравий — сначала размягчите (гидромонитор, слот 5)";
+        private const string MessagePanHardDense = "Твёрдая порода — сначала размягчите (гидромонитор, слот 5)";
         private const string MessageShovelHardRock = "Порода слишком плотная — размягчите гидромонитором (слот 5)";
         private const string MessageEjectorNoWater = "Эжектор работает у воды";
         private const string MessageClayNeedsMonitor = "Глину размягчает только гидромонитор (слот 5)";
@@ -673,7 +673,7 @@ namespace GoldTon.Player
             string panBlockMessage = null;
             if (hasCell && !panAllowed)
             {
-                panBlockMessage = targetGrid.Material == DepositMaterial.Clay ? MessagePanNoClay : MessagePanHardDense;
+                panBlockMessage = _session.GetCell(aim.DepositIndex, aim.CellIndex).Material == DepositMaterial.Clay ? MessagePanNoClay : MessagePanHardDense;
             }
 
             bool hasHeapTarget = aim.HasHeap && aim.HeapIndex >= 0 && aim.HeapIndex < _session.Heaps.Count;
@@ -965,7 +965,7 @@ namespace GoldTon.Player
             if (!grid.CanSoften(aim.CellIndex))
             {
                 ResetSoakProgress();
-                if (grid.IsSoftenableMaterial)
+                if (_session.GetCell(aim.DepositIndex, aim.CellIndex).IsSoftenable)
                 {
                     _draft.SetSimpleRow(new HudHintRow(HudHintSegment.PlainText(MessageAlreadySoftened)));
                 }
@@ -1044,7 +1044,7 @@ namespace GoldTon.Player
             if (!grid.CanEjectorTake(aim.CellIndex))
             {
                 ResetSuckProgress();
-                if (grid.Material == DepositMaterial.DenseGravel)
+                if (_session.GetCell(aim.DepositIndex, aim.CellIndex).Material == DepositMaterial.DenseGravel)
                 {
                     _draft.SetSimpleRow(new HudHintRow(HudHintSegment.KeyText("ПКМ", "удерживайте — продувка плотного слоя")));
                     if (!_secondaryAction.IsPressed())
@@ -1241,7 +1241,9 @@ namespace GoldTon.Player
             if (deposit != null)
             {
                 int depositIndex = Array.IndexOf(_session.Deposits, deposit);
-                if (depositIndex >= 0 && deposit.TryGetCellIndex(hit.point, out int cellIndex))
+                int cellIndex;
+                if (depositIndex >= 0
+                    && (deposit.TryGetCellIndexFromCollider(hit.collider, out cellIndex) || deposit.TryGetCellIndex(hit.point, out cellIndex)))
                 {
                     aim.DepositIndex = depositIndex;
                     aim.CellIndex = cellIndex;

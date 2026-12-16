@@ -36,6 +36,8 @@ namespace GoldTon.Save
         public int goalSkillPointsSpent;
         public long goalTotalGoldDg;
         public bool goalSoftenRegistered;
+        // v3: Gold Mountain depth goal progress (strata taken, 0..MountainDepthLayers).
+        public int goalDeepestDepthLayers;
         public bool fishCaught;
 
         // World
@@ -50,6 +52,7 @@ namespace GoldTon.Save
         public bool shovelUsed;
         public bool sluiceUsed;
         public bool closingBonusGranted;
+        public bool bottomBonusGranted;
         public bool porogBonusGranted;
         public bool richNestOpened;
 
@@ -71,8 +74,16 @@ namespace GoldTon.Save
     {
         public int[] portionsRemaining = Array.Empty<int>();
 
-        // v2: which clay / dense gravel cells were already softened.
+        // v2: which hard rock cells were already softened.
         public bool[] softened = Array.Empty<bool>();
+
+        // v3: full slot state of layered / slumping deposits (cells move between slots, material travels with the rock).
+        public int[] portionGoldDg = Array.Empty<int>();
+        public int[] initialPortions = Array.Empty<int>();
+        public int[] materials = Array.Empty<int>();
+        public int[] depths = Array.Empty<int>();
+        public int[] columnHeights = Array.Empty<int>();
+        public int deepestDepthTaken;
     }
 
     [Serializable]

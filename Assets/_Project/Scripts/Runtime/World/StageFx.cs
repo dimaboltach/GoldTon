@@ -1,4 +1,5 @@
 using System;
+using GoldTon.Deposits;
 using UnityEngine;
 
 namespace GoldTon.World
@@ -72,8 +73,36 @@ namespace GoldTon.World
                 return;
             }
 
-            Vector3 world = deposit.GetCellWorldPosition(cellIndex) + Vector3.up * 0.3f;
-            _digBurst.transform.position = world;
+            Vector3 world = deposit.GetCellWorldPosition(cellIndex);
+            // Dust takes the colour of the rock in the dug slot (sand, gravel, clay, dense gravel, vein...).
+            if (_session != null && cellIndex >= 0 && cellIndex < _session.DepositGrids[depositIndex].CellCount)
+            {
+                DepositMaterial material = _session.GetCell(depositIndex, cellIndex).Material;
+                var main = _digBurst.main;
+                switch (material)
+                {
+                    case DepositMaterial.Clay:
+                        main.startColor = new Color(0.72f, 0.5f, 0.38f, 0.95f);
+                        break;
+                    case DepositMaterial.DenseGravel:
+                        main.startColor = new Color(0.48f, 0.53f, 0.56f, 0.95f);
+                        break;
+                    case DepositMaterial.GoldVein:
+                        main.startColor = new Color(1f, 0.82f, 0.4f, 0.95f);
+                        break;
+                    case DepositMaterial.Gravel:
+                        main.startColor = new Color(0.68f, 0.62f, 0.52f, 0.95f);
+                        break;
+                    case DepositMaterial.Pebbles:
+                        main.startColor = new Color(0.62f, 0.66f, 0.68f, 0.95f);
+                        break;
+                    default:
+                        main.startColor = new Color(0.86f, 0.76f, 0.55f, 0.95f);
+                        break;
+                }
+            }
+
+            _digBurst.transform.position = world + Vector3.up * 0.15f;
             _digBurst.Play();
         }
 

@@ -67,8 +67,11 @@ namespace GoldTon
         private bool _shovelUsed;
         private bool _sluiceUsed;
         private bool _closingBonusGranted;
+        private bool _bottomBonusGranted;
         private bool _porogBonusGranted;
         private bool _richNestOpened;
+        private int _mountainIndex = -1;
+        private int _announcedDepthLayers;
         private float _playTimeSeconds;
         private float _autosaveTimer;
         private float _lastSaveToastTime = -100f;
@@ -438,6 +441,7 @@ namespace GoldTon
                 _deposits[depositIndex].RefreshCell(cellIndex);
                 CellChanged?.Invoke(depositIndex, cellIndex);
                 NotifyRichOpenedIfNeeded(depositIndex);
+                NotifyMountainProgress(depositIndex);
             }
 
             return goldDg;
@@ -503,8 +507,9 @@ namespace GoldTon
 
                 Vector3 cellWorld = deposit.GetCellWorldPosition(i);
                 float dx = cellWorld.x - worldCenter.x;
+                float dy = cellWorld.y - worldCenter.y;
                 float dz = cellWorld.z - worldCenter.z;
-                if ((dx * dx) + (dz * dz) <= radiusSquared && SoftenCell(depositIndex, i))
+                if ((dx * dx) + (dy * dy) + (dz * dz) <= radiusSquared && SoftenCell(depositIndex, i))
                 {
                     softened++;
                 }
@@ -537,6 +542,7 @@ namespace GoldTon
                 _deposits[depositIndex].RefreshCell(cellIndex);
                 CellChanged?.Invoke(depositIndex, cellIndex);
                 NotifyRichOpenedIfNeeded(depositIndex);
+                NotifyMountainProgress(depositIndex);
                 fromRich = _deposits[depositIndex].IsRich;
             }
 
@@ -559,9 +565,62 @@ namespace GoldTon
                 CellChanged?.Invoke(depositIndex, cellIndex);
                 NotifyRichOpenedIfNeeded(depositIndex);
                 NotifyShovelLoadTaken();
+                NotifyMountainProgress(depositIndex);
             }
 
             return goldDg;
+        }
+
+        /// <summary>
+        /// Gold Mountain depth tracker: announces every new depth record with a toast (horizon name) and feeds
+        /// the "Дно горы" goal. Depths are counted from the original surface of the column the rock came from.
+        /// </summary>
+        private void NotifyMountainProgress(int depositIndex)
+        {
+            if (_mountainIndex < 0 || depositIndex != _mountainIndex || _goals == null)
+            {
+                return;
+            }
+
+            int layers = _depositGrids[_mountainIndex].DeepestDepthTaken;
+            if (layers <= 0)
+            {
+                return;
+            }
+
+            _goals.RegisterDepthLayers(layers);
+            if (layers > _announcedDepthLayers)
+            {
+                _announcedDepthLayers = layers;
+                float meters = layers * _balance.MountainLayerHeightMeters;
+                ToastRequested?.Invoke($"Глубина {FormatDepthMeters(meters)} м · {DepthHorizonName(layers - 1)}", ToastKind.Default);
+            }
+        }
+
+        private static string FormatDepthMeters(float meters)
+        {
+            int tenths = Mathf.RoundToInt(meters * 10f);
+            return $"{tenths / 10},{tenths % 10}";
+        }
+
+        /// <summary>Human name of the Gold Mountain stratum: 0 = surface, 4 = gold vein core.</summary>
+        public static string DepthHorizonName(int depthFromTop)
+        {
+            switch (depthFromTop)
+            {
+                case 0:
+                    return "Золотоносный песок";
+                case 1:
+                    return "Гравий";
+                case 2:
+                    return "Глина";
+                case 3:
+                    return "Плотный гравий";
+                case 4:
+                    return "Золотая жила";
+                default:
+                    return "Порода";
+            }
         }
 
         private void NotifyRichOpenedIfNeeded(int depositIndex)
@@ -1155,11 +1214,13 @@ namespace GoldTon
                 goalSkillPointsSpent = _goals.SkillPointsSpent,
                 goalTotalGoldDg = _goals.TotalGoldDg,
                 goalSoftenRegistered = _goals.SoftenRegistered,
+                goalDeepestDepthLayers = _goals.DeepestDepthLayers,
                 fishCaught = _goals.FishCaught,
                 panUsed = _panUsed,
                 shovelUsed = _shovelUsed,
                 sluiceUsed = _sluiceUsed,
                 closingBonusGranted = _closingBonusGranted,
+                bottomBonusGranted = _bottomBonusGranted,
                 porogBonusGranted = _porogBonusGranted,
                 richNestOpened = _richNestOpened,
                 fishStage = (int)_fishEvent.Stage,
@@ -1179,10 +1240,17 @@ namespace GoldTon
             data.deposits = new DepositSave[_depositGrids.Length];
             for (int i = 0; i < _depositGrids.Length; i++)
             {
+                DepositGridSnapshot snapshot = _depositGrids[i].GetSnapshot();
                 data.deposits[i] = new DepositSave
                 {
-                    portionsRemaining = _depositGrids[i].GetPortionsSnapshot(),
-                    softened = _depositGrids[i].GetSoftenSnapshot()
+                    portionsRemaining = snapshot.PortionsRemaining,
+                    softened = snapshot.Softened,
+                    portionGoldDg = snapshot.PortionGoldDg,
+                    initialPortions = snapshot.InitialPortions,
+                    materials = snapshot.Materials,
+                    depths = snapshot.Depths,
+                    columnHeights = snapshot.ColumnHeights,
+                    deepestDepthTaken = snapshot.DeepestDepthTaken
                 };
             }
 
@@ -1325,34 +1393,77 @@ namespace GoldTon
                 data.goalPurchases,
                 data.goalSkillPointsSpent,
                 data.goalTotalGoldDg,
-                data.goalSoftenRegistered || (data.goalCompleted != null && data.goalCompleted.Length > 7 && data.goalCompleted[7]));
+                data.goalSoftenRegistered || (data.goalCompleted != null && data.goalCompleted.Length > 7 && data.goalCompleted[7]),
+                data.goalDeepestDepthLayers);
             _goals.RestoreFishCaught(data.fishCaught);
             _playTimeSeconds = Mathf.Max(0f, data.playTimeSeconds);
             _panUsed = data.panUsed;
             _shovelUsed = data.shovelUsed;
             _sluiceUsed = data.sluiceUsed;
             _closingBonusGranted = data.closingBonusGranted;
-            _porogBonusGranted = data.porogBonusGranted || (data.goalCompleted != null && data.goalCompleted.Length > 8 && data.goalCompleted[8]);
+            _bottomBonusGranted = data.bottomBonusGranted || (data.goalCompleted != null && data.goalCompleted.Length > 8 && data.goalCompleted[8]);
+            _porogBonusGranted = data.porogBonusGranted || (data.goalCompleted != null && data.goalCompleted.Length > 9 && data.goalCompleted[9]);
             _richNestOpened = data.richNestOpened;
+            int restoredMountainDepth = 0;
 
             if (data.deposits != null)
             {
                 for (int i = 0; i < _depositGrids.Length && i < data.deposits.Length; i++)
                 {
                     DepositSave saved = data.deposits[i];
-                    if (saved == null || saved.portionsRemaining == null || saved.portionsRemaining.Length != _depositGrids[i].CellCount)
+                    DepositGrid grid = _depositGrids[i];
+                    if (saved == null)
                     {
                         continue;
                     }
 
-                    _depositGrids[i].RestorePortions(saved.portionsRemaining);
-                    _depositGrids[i].RestoreSoften(saved.softened);
-                    for (int cell = 0; cell < _depositGrids[i].CellCount; cell++)
+                    bool restored = false;
+                    if (saved.portionGoldDg != null && saved.portionGoldDg.Length == grid.CellCount
+                        && saved.initialPortions != null && saved.initialPortions.Length == grid.CellCount
+                        && saved.materials != null && saved.materials.Length == grid.CellCount
+                        && saved.depths != null && saved.depths.Length == grid.CellCount
+                        && saved.portionsRemaining != null && saved.portionsRemaining.Length == grid.CellCount)
                     {
-                        _deposits[i].RefreshCell(cell);
+                        var snapshot = new DepositGridSnapshot
+                        {
+                            PortionsRemaining = saved.portionsRemaining,
+                            PortionGoldDg = saved.portionGoldDg,
+                            InitialPortions = saved.initialPortions,
+                            Materials = saved.materials,
+                            Depths = saved.depths,
+                            Softened = saved.softened,
+                            ColumnHeights = saved.columnHeights,
+                            DeepestDepthTaken = saved.deepestDepthTaken
+                        };
+                        restored = grid.RestoreSnapshot(snapshot);
+                    }
+                    else if (saved.portionsRemaining != null && saved.portionsRemaining.Length == grid.CellCount)
+                    {
+                        // v1/v2 fallback: flat deposits (rich pocket) had no per-cell snapshot.
+                        grid.RestorePortions(saved.portionsRemaining);
+                        grid.RestoreSoften(saved.softened);
+                        restored = true;
+                    }
+
+                    if (restored)
+                    {
+                        _deposits[i].RefreshAll();
+                        if (i == _mountainIndex)
+                        {
+                            restoredMountainDepth = grid.DeepestDepthTaken;
+                        }
                     }
                 }
             }
+
+            if (restoredMountainDepth > _goals.DeepestDepthLayers)
+            {
+                _goals.RestoreDepthLayers(restoredMountainDepth);
+            }
+
+            _announcedDepthLayers = _mountainIndex >= 0 && _mountainIndex < _depositGrids.Length
+                ? Math.Max(restoredMountainDepth, _depositGrids[_mountainIndex].DeepestDepthTaken)
+                : 0;
 
             if (data.nuggetsCollected != null)
             {
@@ -1491,12 +1602,17 @@ namespace GoldTon
             _goals.ProgressChanged += OnGoalsProgressChanged;
 
             _depositGrids = new DepositGrid[_deposits.Length];
+            _mountainIndex = -1;
             for (int i = 0; i < _deposits.Length; i++)
             {
                 DepositView deposit = _deposits[i];
                 DepositGrid grid = deposit.CreateGrid(_balance);
                 _depositGrids[i] = grid;
                 deposit.Initialize(grid);
+                if (deposit.IsMountain)
+                {
+                    _mountainIndex = i;
+                }
             }
 
             for (int i = 0; i < _nuggets.Length; i++)
@@ -1652,6 +1768,16 @@ namespace GoldTon
                     ToastRequested?.Invoke("Завал разобран · открыт «Порог»: Эжектор (4) и Гидромонитор (5)", ToastKind.Default);
                     break;
                 case 8:
+                    // Reaching the bottom of the Gold Mountain: one-time XP bonus.
+                    if (!_bottomBonusGranted)
+                    {
+                        _bottomBonusGranted = true;
+                        GrantXp(_balance.XpMountainBottom);
+                        ToastRequested?.Invoke($"Дно горы! Золотая жила вскрыта · +{_balance.XpMountainBottom} XP", ToastKind.Xp);
+                    }
+
+                    break;
+                case 9:
                     if (!_porogBonusGranted)
                     {
                         _porogBonusGranted = true;

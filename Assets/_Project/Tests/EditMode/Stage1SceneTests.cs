@@ -43,16 +43,18 @@ namespace GoldTon.Tests.EditMode
             Assert.That(Camera.main.transform.IsChildOf(session.Walker.transform), Is.True);
             Assert.That(Camera.main.fieldOfView, Is.InRange(70f, 80f));
 
-            Assert.That(session.Deposits.Length, Is.EqualTo(7), "Three Verkhovye deposits, the rich pocket and three Act 2 deposits (clay, dense gravel, pebbles).");
+            Assert.That(session.Deposits.Length, Is.EqualTo(5), "Three Verkhovye mounds, the rich pocket and the Gold Mountain.");
             Assert.That(session.Deposits[0].Seed, Is.Not.EqualTo(session.Deposits[1].Seed));
             for (int d = 0; d < 3; d++)
             {
                 DepositView deposit = session.Deposits[d];
                 Assert.That(deposit.IsRich, Is.False);
-                Assert.That(deposit.Columns, Is.EqualTo(10));
+                Assert.That(deposit.IsMountain, Is.False);
+                Assert.That(deposit.Columns, Is.EqualTo(5), "Act 1 heaps are 5 x 5 stepped mounds now.");
                 Assert.That(deposit.Rows, Is.EqualTo(5));
-                Assert.That(deposit.transform.childCount, Is.EqualTo(50));
-                Assert.That(deposit.DigMaterial, Is.EqualTo(DepositMaterial.Sand).Or.EqualTo(DepositMaterial.Gravel));
+                Assert.That(deposit.MaxLayers, Is.EqualTo(3));
+                Assert.That(deposit.transform.childCount, Is.EqualTo(50), "Each mound still has 50 cells.");
+                Assert.That(deposit.DigMaterial, Is.EqualTo(DepositMaterial.Sand), "The top stratum of a mound is loose sand.");
             }
 
             DepositView rich = session.Deposits[3];
@@ -60,20 +62,17 @@ namespace GoldTon.Tests.EditMode
             Assert.That(rich.transform.childCount, Is.EqualTo(3));
             Assert.That(rich.transform.position.z, Is.GreaterThan(14f), "The rich pocket sits on the north bank at the old roots.");
 
-            // Act 2 "Porog" deposits east of the boulder jam: clay, dense gravel (both start hard) and loose pebbles.
-            Assert.That(session.Deposits[4].name, Is.EqualTo("Deposit_Clay"));
-            Assert.That(session.Deposits[4].DigMaterial, Is.EqualTo(DepositMaterial.Clay));
-            Assert.That(session.Deposits[5].name, Is.EqualTo("Deposit_DenseGravel"));
-            Assert.That(session.Deposits[5].DigMaterial, Is.EqualTo(DepositMaterial.DenseGravel));
-            Assert.That(session.Deposits[6].name, Is.EqualTo("Deposit_Pebbles"));
-            Assert.That(session.Deposits[6].DigMaterial, Is.EqualTo(DepositMaterial.Pebbles));
-            for (int d = 4; d < 7; d++)
-            {
-                DepositView deposit = session.Deposits[d];
-                Assert.That(deposit.IsRich, Is.False);
-                Assert.That(deposit.transform.position.x, Is.GreaterThan(19f), "Act 2 deposits lie beyond the jam.");
-                Assert.That(deposit.transform.childCount, Is.EqualTo(50));
-            }
+            // Act 2 "Porog": one layered Gold Mountain east of the boulder jam (9 x 9 irregular hill, 5 strata, 165 cells).
+            DepositView mountain = session.Deposits[4];
+            Assert.That(mountain.name, Is.EqualTo("Deposit_GoldMountain"));
+            Assert.That(mountain.IsMountain, Is.True);
+            Assert.That(mountain.IsRich, Is.False);
+            Assert.That(mountain.transform.position.x, Is.EqualTo(34f).Within(0.01f), "The Gold Mountain lies beyond the jam.");
+            Assert.That(mountain.Columns, Is.EqualTo(9));
+            Assert.That(mountain.Rows, Is.EqualTo(9));
+            Assert.That(mountain.MaxLayers, Is.EqualTo(5));
+            Assert.That(mountain.LayerHeight, Is.EqualTo(0.5f));
+            Assert.That(mountain.transform.childCount, Is.EqualTo(165), "Gold Mountain: 81 + 50 + 24 + 9 + 1 stacked cells.");
 
             foreach (DepositView deposit in session.Deposits)
             {
@@ -179,7 +178,7 @@ namespace GoldTon.Tests.EditMode
             Assert.That(root.Q<Label>("total-eyebrow").text, Is.EqualTo("НАМЫТО"));
             Assert.That(root.Q<Label>("total-goal").text, Is.EqualTo("/ 1 000 г"));
             Assert.That(root.Q<Label>("coins-caption").text, Is.EqualTo("монет"));
-            Assert.That(root.Q<Label>("goal-eyebrow").text, Does.StartWith("ЦЕЛЬ 1/9"), "7 Verkhovye goals + 2 Porog goals.");
+            Assert.That(root.Q<Label>("goal-eyebrow").text, Does.StartWith("ЦЕЛЬ 1/10"), "7 Verkhovye goals + 3 Porog goals.");
             Assert.That(root.Q<Label>("level-text").text, Does.StartWith("Ур. 1"));
 
             StyleSheet styleSheet = AssetDatabase.LoadAssetAtPath<StyleSheet>("Assets/_Project/UI/Hud.uss");
@@ -241,15 +240,16 @@ namespace GoldTon.Tests.EditMode
             Assert.That(balance.GoalSluiceLoads, Is.EqualTo(3));
             Assert.That(balance.CrownBranchPoints, Is.EqualTo(4));
 
-            // Full version Act 2 "Porog": 20 kg goal, richer rock, hydromonitor / ejector tuning.
+            // Full version Act 2 "Porog": 20 kg goal, Gold Mountain strata, hydromonitor / ejector tuning.
             Assert.That(balance.GoalAct2GoldDg, Is.EqualTo(200000L));
+            Assert.That(balance.XpMountainBottom, Is.EqualTo(150));
             Assert.That(balance.XpClosePorog, Is.EqualTo(200));
-            Assert.That(balance.ClayPortionGoldMinDg, Is.EqualTo(900));
-            Assert.That(balance.ClayPortionGoldMaxDg, Is.EqualTo(1150));
-            Assert.That(balance.DensePortionGoldMinDg, Is.EqualTo(720));
-            Assert.That(balance.DensePortionGoldMaxDg, Is.EqualTo(940));
-            Assert.That(balance.PebblesPortionGoldMinDg, Is.EqualTo(600));
-            Assert.That(balance.PebblesPortionGoldMaxDg, Is.EqualTo(780));
+            Assert.That(balance.MountainDepthLayers, Is.EqualTo(5));
+            Assert.That(balance.MountainLayerHeightMeters, Is.EqualTo(0.5f));
+            Assert.That(balance.MountainPortionsMin, Is.EqualTo(new[] { 3, 3, 4, 4, 5 }));
+            Assert.That(balance.MountainPortionsMax, Is.EqualTo(new[] { 4, 4, 5, 5, 6 }));
+            Assert.That(balance.MountainGoldMinDg, Is.EqualTo(new[] { 380, 560, 750, 1600, 4700 }));
+            Assert.That(balance.MountainGoldMaxDg, Is.EqualTo(new[] { 480, 700, 940, 2050, 5850 }));
             Assert.That(balance.HydromonitorRangeMeters, Is.EqualTo(5.5f));
             Assert.That(balance.HydromonitorSoftenSeconds, Is.EqualTo(1.6f));
             Assert.That(balance.HydromonitorBurstRadiusMeters, Is.EqualTo(2.2f));
@@ -311,9 +311,9 @@ namespace GoldTon.Tests.EditMode
 
             long totalDg = regularDg + richDg + surfaceNuggetsDg + richNuggetsDg;
             long porogTotalDg = porogDg + porogNuggetsDg;
-            Debug.Log($"[Stage32Stock] regularDg={regularDg} richDg={richDg} surfaceNuggetsDg={surfaceNuggetsDg} richNuggetsDg={richNuggetsDg} totalDg={totalDg} totalGrams={(totalDg / 10f).ToString("0.0")} porogDg={porogDg} porogNuggetsDg={porogNuggetsDg} porogTotalGrams={(porogTotalDg / 10f).ToString("0.0")}");
+            Debug.Log($"[Stage32Stock] regularDg={regularDg} richDg={richDg} surfaceNuggetsDg={surfaceNuggetsDg} richNuggetsDg={richNuggetsDg} totalDg={totalDg} totalGrams={(totalDg / 10f).ToString("0.0")} mountainDg={porogDg} porogNuggetsDg={porogNuggetsDg} porogTotalGrams={(porogTotalDg / 10f).ToString("0.0")}");
 
-            Assert.That(regularDg, Is.InRange(11000L, 13000L), "Three regular deposits hold about 1.1-1.3 kg.");
+            Assert.That(regularDg, Is.InRange(11000L, 13000L), "Three mounds hold about 1.1-1.3 kg.");
             Assert.That(richDg, Is.InRange(400L, 720L), "Rich pocket holds 40-72 g of fine gold.");
             Assert.That(surfaceNuggetsDg, Is.EqualTo(SurfaceNuggetsTotalDg));
             Assert.That(richNuggetsDg, Is.EqualTo(RichNuggetsTotalDg));
@@ -321,10 +321,10 @@ namespace GoldTon.Tests.EditMode
             Assert.That(totalDg, Is.InRange(12200L, 13600L), "Verkhovye stock should be about 1.3 kg (GDD 13.1).");
             Assert.That(totalDg, Is.GreaterThan((long)(balance.GoalGoldDg * 1.15)), "The world must hold ~30 % more gold than the 1 kg goal.");
 
-            // Full version Act 2 stock: the Porog must comfortably cover the remaining ~19 kg up to the 20 kg goal.
+            // Full version Act 2 stock: the Gold Mountain must comfortably cover the remaining ~19 kg up to 20 kg.
             long remainingToAct2GoalDg = balance.GoalAct2GoldDg - totalDg;
-            Assert.That(porogTotalDg, Is.GreaterThan((long)(remainingToAct2GoalDg * 1.8)), "The Porog holds roughly twice the gold still needed for 20 kg (tuning assumption).");
-            Assert.That(porogTotalDg, Is.LessThan((long)(remainingToAct2GoalDg * 3.2)), "The Porog is not flooded with gold either (tuning assumption).");
+            Assert.That(porogTotalDg, Is.GreaterThan((long)(remainingToAct2GoalDg * 1.8)), "The Gold Mountain holds roughly twice the gold still needed for 20 kg (tuning assumption).");
+            Assert.That(porogTotalDg, Is.LessThan((long)(remainingToAct2GoalDg * 3.2)), "The Gold Mountain is not flooded with gold either (tuning assumption).");
         }
 
         [Test]
@@ -407,18 +407,32 @@ namespace GoldTon.Tests.EditMode
             Assert.That(blocker.bounds.size.z, Is.GreaterThan(22f), "The jam spans the whole valley (south bank, river, north bank).");
             Assert.That(gate.transform.childCount, Is.GreaterThanOrEqualTo(11), "Invisible blocker + boulders.");
 
-            // Soften rules from the generated grids: clay and dense gravel start hard, pebbles are loose.
-            DepositGrid clay = session.Deposits[4].CreateGrid(balance);
-            DepositGrid dense = session.Deposits[5].CreateGrid(balance);
-            DepositGrid pebbles = session.Deposits[6].CreateGrid(balance);
-            Assert.That(clay.IsHardAt(0), Is.True);
-            Assert.That(dense.IsHardAt(0), Is.True);
-            Assert.That(pebbles.IsSoftenableMaterial, Is.False);
-            Assert.That(clay.CanPanTake(0), Is.False, "The pan never takes clay.");
-            Assert.That(clay.CanShovelTake(0), Is.False);
-            Assert.That(dense.CanShovelTake(0), Is.False);
-            Assert.That(pebbles.CanPanTake(0), Is.True);
-            Assert.That(pebbles.CanShovelTake(0), Is.True);
+            // Gold Mountain strata from the generated grid: the centre column (row 4, col 4) is 5 cells tall.
+            DepositGrid mountain = session.Deposits[4].CreateGrid(balance);
+            Assert.That(mountain.MaxLayers, Is.EqualTo(5));
+            Assert.That(mountain.CellCount, Is.EqualTo(405));
+            int centerTop = mountain.SlotIndex(4, 4, 4);
+            int centerClay = mountain.SlotIndex(2, 4, 4);
+            int centerDense = mountain.SlotIndex(1, 4, 4);
+            int centerCore = mountain.SlotIndex(0, 4, 4);
+            Assert.That(mountain.GetCell(centerTop).Material, Is.EqualTo(DepositMaterial.Sand), "Summit is loose gold-bearing sand.");
+            Assert.That(mountain.GetCell(centerTop).IsHard, Is.False);
+            Assert.That(mountain.CanPanTake(centerTop), Is.True);
+            Assert.That(mountain.CanShovelTake(centerTop), Is.True);
+            Assert.That(mountain.GetCell(mountain.SlotIndex(3, 4, 4)).Material, Is.EqualTo(DepositMaterial.Gravel));
+            Assert.That(mountain.GetCell(centerClay).Material, Is.EqualTo(DepositMaterial.Clay));
+            Assert.That(mountain.GetCell(centerClay).IsHard, Is.True);
+            Assert.That(mountain.CanPanTake(centerClay), Is.False, "The pan never takes clay.");
+            Assert.That(mountain.CanShovelTake(centerClay), Is.False);
+            Assert.That(mountain.GetCell(centerDense).Material, Is.EqualTo(DepositMaterial.DenseGravel));
+            Assert.That(mountain.CanEjectorTake(centerDense), Is.False, "Hard dense gravel rejects the ejector.");
+            Assert.That(mountain.GetCell(centerCore).Material, Is.EqualTo(DepositMaterial.GoldVein), "The bottom of the centre column is the gold vein core.");
+            Assert.That(mountain.GetCell(centerCore).IsHard, Is.True);
+            Assert.That(mountain.GetCell(centerCore).DepthFromTop, Is.EqualTo(4), "The core lies 5 strata below the original surface (2.5 m).");
+            // Outer rim columns are one cell tall (loose sand at ground level).
+            Assert.That(mountain.GetColumnHeight(0), Is.EqualTo(1));
+            Assert.That(mountain.GetCell(mountain.SlotIndex(0, 0, 0)).Material, Is.EqualTo(DepositMaterial.Sand));
+            Assert.That(mountain.GetCell(mountain.SlotIndex(1, 0, 0)).IsEmpty, Is.True, "Slots above a column's height are empty.");
 
             // The river and the water zone now run through the Porog, and the east ramp leads to its north bank.
             Assert.That(session.WaterZone.Area.IsNear(new Vector3(40f, 0f, 7f), 0.01f), Is.True, "The river extends through the Porog.");

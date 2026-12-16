@@ -60,11 +60,40 @@ namespace GoldTon.Editor
         private const int DepositSeedGravel = 202;
         private const int DepositSeedEast = 303;
         private const int DepositSeedRich = 404;
-        // Act 2 "Porog" (full version): clay, dense gravel and pebbles deposits east of the boulder jam.
-        private const int DepositSeedClay = 505;
-        private const int DepositSeedDense = 606;
-        private const int DepositSeedPebbles = 707;
+        // Act 2 "Porog" (full version): the Gold Mountain, a layered mound east of the boulder jam.
+        private const int DepositSeedMountain = 505;
         private const float Act2GateX = 18.75f;
+        private const float MoundLayerHeight = 0.5f;
+        private const float MountainCenterX = 34.0f;
+        private const float MountainCenterZ = -1.6f;
+        private const float MountainLayerHeight = 0.5f;
+
+        // Act 1 heaps: 5 x 5 stepped mounds, 50 cells each (row-major, row = +Z, column = +X).
+        // Heights 1..3 with no steps higher than one layer, so the player can walk onto them.
+        private static readonly int[] MoundHeights5x5 =
+        {
+            1, 2, 2, 2, 1,
+            2, 2, 3, 2, 2,
+            2, 3, 2, 3, 2,
+            2, 2, 3, 2, 2,
+            1, 2, 2, 2, 1
+        };
+
+        // Gold Mountain: 9 x 9 irregular hill, heights 1..5 (layers 0.5 m -> 2.5 m), 165 cells.
+        // Strata are counted from the top of each column: sand / gravel / clay / dense gravel / gold vein core.
+        // The single height-5 column (row 4, column 4) holds the gold vein core at its bottom (the "bottom" goal).
+        private static readonly int[] MountainHeights9x9 =
+        {
+            1, 1, 1, 2, 2, 1, 1, 1, 1,
+            1, 1, 1, 2, 3, 2, 2, 1, 1,
+            1, 2, 2, 3, 3, 3, 3, 2, 1,
+            1, 2, 3, 4, 4, 4, 3, 2, 1,
+            1, 2, 3, 4, 5, 4, 3, 3, 2,
+            2, 2, 3, 4, 4, 4, 3, 2, 2,
+            1, 2, 2, 3, 3, 3, 2, 2, 1,
+            1, 1, 2, 2, 2, 2, 2, 1, 1,
+            1, 1, 1, 1, 2, 1, 1, 1, 1
+        };
 
         private sealed class SluiceMaterialPair
         {
@@ -134,28 +163,39 @@ namespace GoldTon.Editor
 
             WaterZone waterZone = BuildWaterZone();
 
-            // Three regular deposits (10 x 5 cells each = 50, GDD 13.1 "35-50 cells") + the hidden rich pocket
-            // on the north bank at the old roots (3 x 1 rich cells, GDD 6.2, 13.1).
-            DepositView depositWest = BuildDeposit(environment, "Deposit_West", new Vector3(-6.0f, 0f, 0.63f), DepositSeedSand, balance.DepositColumns, balance.DepositRows, materials["DepositSand"]);
-            DepositView depositMid = BuildDeposit(environment, "Deposit_Mid", new Vector3(2.9f, 0f, 0.63f), DepositSeedGravel, balance.DepositColumns, balance.DepositRows, materials["DepositSand"]);
-            DepositView depositEast = BuildDeposit(environment, "Deposit_East", new Vector3(11.8f, 0f, 0.63f), DepositSeedEast, balance.DepositColumns, balance.DepositRows, materials["DepositGravel"]);
+            // Three Act 1 heaps (5 x 5 stepped mounds, 50 cells each, GDD 13.1 "35-50 cells") + the hidden rich
+            // pocket on the north bank at the old roots (3 x 1 rich cells, GDD 6.2, 13.1).
+            DepositDepthSpec[] moundSpecs = BuildMoundDepthSpecs(balance);
+            Material[] moundPalette =
+            {
+                materials["DepositSand"], materials["DepositGravel"], materials["Clay"],
+                materials["DenseGravel"], materials["Pebbles"], materials["GoldVein"]
+            };
+            DepositView depositWest = BuildLayeredDeposit(
+                environment, "Deposit_West", new Vector3(-6.0f, 0f, 0.63f), DepositSeedSand, 5, 5, CellSize, MoundLayerHeight,
+                RotateHeights(MoundHeights5x5, 5, 5, 0), moundSpecs, moundPalette, false);
+            DepositView depositMid = BuildLayeredDeposit(
+                environment, "Deposit_Mid", new Vector3(2.9f, 0f, 0.63f), DepositSeedGravel, 5, 5, CellSize, MoundLayerHeight,
+                RotateHeights(MoundHeights5x5, 5, 5, 1), moundSpecs, moundPalette, false);
+            DepositView depositEast = BuildLayeredDeposit(
+                environment, "Deposit_East", new Vector3(11.8f, 0f, 0.63f), DepositSeedEast, 5, 5, CellSize, MoundLayerHeight,
+                RotateHeights(MoundHeights5x5, 5, 5, 2), moundSpecs, moundPalette, false);
             DepositView depositRich = BuildDeposit(environment, "Deposit_Rich", new Vector3(5.0f, NorthBankTopY, 15.25f), DepositSeedRich, 3, 1, materials["DepositRich"]);
             depositRich.ConfigureRich(true, balance.RichCellPortionsMin, balance.RichCellPortionsMax, balance.RichPortionGoldMinDg, balance.RichPortionGoldMaxDg);
 
-            // Full version, Act 2 "Porog": three rock types along the south bank east of the boulder jam.
-            // Clay and dense gravel are compact (softened by the hydromonitor / air blast), pebbles are loose.
-            DepositView depositClay = BuildDeposit(environment, "Deposit_Clay", new Vector3(24.2f, 0f, 0.63f), DepositSeedClay, balance.DepositColumns, balance.DepositRows, materials["Clay"]);
-            depositClay.ConfigureMaterial(DepositMaterial.Clay);
-            depositClay.ConfigureRanges(balance.ClayPortionsMin, balance.ClayPortionsMax, balance.ClayPortionGoldMinDg, balance.ClayPortionGoldMaxDg);
-            DepositView depositDense = BuildDeposit(environment, "Deposit_DenseGravel", new Vector3(33.4f, 0f, 0.63f), DepositSeedDense, balance.DepositColumns, balance.DepositRows, materials["DenseGravel"]);
-            depositDense.ConfigureMaterial(DepositMaterial.DenseGravel);
-            depositDense.ConfigureRanges(balance.DensePortionsMin, balance.DensePortionsMax, balance.DensePortionGoldMinDg, balance.DensePortionGoldMaxDg);
-            DepositView depositPebbles = BuildDeposit(environment, "Deposit_Pebbles", new Vector3(42.4f, 0f, 0.63f), DepositSeedPebbles, balance.DepositColumns, balance.DepositRows, materials["Pebbles"]);
-            depositPebbles.ConfigureMaterial(DepositMaterial.Pebbles);
-            depositPebbles.ConfigureRanges(balance.PebblesPortionsMin, balance.PebblesPortionsMax, balance.PebblesPortionGoldMinDg, balance.PebblesPortionGoldMaxDg);
+            // Full version, Act 2 "Porog": the Gold Mountain, a layered hill east of the boulder jam.
+            // Dig it down through the strata to the gold vein core at the bottom (2.5 m below the original surface).
+            DepositDepthSpec[] mountainSpecs = BuildMountainDepthSpecs(balance);
+            Material[] mountainPalette =
+            {
+                materials["MountainSand"], materials["MountainGravel"], materials["Clay"],
+                materials["DenseGravel"], materials["Pebbles"], materials["GoldVein"]
+            };
+            DepositView depositMountain = BuildLayeredDeposit(
+                environment, "Deposit_GoldMountain", new Vector3(MountainCenterX, 0f, MountainCenterZ), DepositSeedMountain, 9, 9, CellSize, MountainLayerHeight,
+                (int[])MountainHeights9x9.Clone(), mountainSpecs, mountainPalette, true);
 
-            DepositView[] deposits = { depositWest, depositMid, depositEast, depositRich, depositClay, depositDense, depositPebbles };
-            depositEast.ConfigureMaterial(DepositMaterial.Gravel);
+            DepositView[] deposits = { depositWest, depositMid, depositEast, depositRich, depositMountain };
             for (int i = 0; i < deposits.Length; i++)
             {
                 deposits[i].ConfigureHighlight(materials["Highlight"]);
@@ -345,18 +385,16 @@ namespace GoldTon.Editor
                 AssetDatabase.CreateAsset(balance, BalanceAssetPath);
             }
 
-            // Full-version level curve (L2..L20): keep the authored asset in sync with BalanceConfig defaults.
-            int[] thresholds = { 50, 150, 350, 700, 1100, 1700, 2600, 3900, 5800, 8500, 12400, 18000, 26000, 37500, 54000, 77000, 109000, 154000, 217000 };
+            // Full-version level curve (L2..L20) and Gold Mountain strata: keep the authored asset in sync with defaults.
             var serialized = new SerializedObject(balance);
-            SerializedProperty thresholdsProperty = serialized.FindProperty("_xpThresholds");
-            if (thresholdsProperty != null && thresholdsProperty.arraySize != thresholds.Length)
+            bool dirty = false;
+            dirty |= SyncIntArray(serialized, "_xpThresholds", new[] { 50, 150, 350, 700, 1100, 1700, 2600, 3900, 5800, 8500, 12400, 18000, 26000, 37500, 54000, 77000, 109000, 154000, 217000 });
+            dirty |= SyncIntArray(serialized, "_mountainPortionsMin", new[] { 3, 3, 4, 4, 5 });
+            dirty |= SyncIntArray(serialized, "_mountainPortionsMax", new[] { 4, 4, 5, 5, 6 });
+            dirty |= SyncIntArray(serialized, "_mountainGoldMinDg", new[] { 380, 560, 750, 1600, 4700 });
+            dirty |= SyncIntArray(serialized, "_mountainGoldMaxDg", new[] { 480, 700, 940, 2050, 5850 });
+            if (dirty)
             {
-                thresholdsProperty.arraySize = thresholds.Length;
-                for (int i = 0; i < thresholds.Length; i++)
-                {
-                    thresholdsProperty.GetArrayElementAtIndex(i).intValue = thresholds[i];
-                }
-
                 serialized.ApplyModifiedPropertiesWithoutUndo();
             }
 
@@ -413,6 +451,42 @@ namespace GoldTon.Editor
             }
 
             return fallback;
+        }
+
+        /// <summary>Keeps an int array in BalanceConfig.asset equal to the given values; returns true when it changed.</summary>
+        private static bool SyncIntArray(SerializedObject serialized, string propertyName, int[] values)
+        {
+            SerializedProperty property = serialized.FindProperty(propertyName);
+            if (property == null || !property.isArray)
+            {
+                return false;
+            }
+
+            bool changed = property.arraySize != values.Length;
+            if (!changed)
+            {
+                for (int i = 0; i < values.Length; i++)
+                {
+                    if (property.GetArrayElementAtIndex(i).intValue != values[i])
+                    {
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!changed)
+            {
+                return false;
+            }
+
+            property.arraySize = values.Length;
+            for (int i = 0; i < values.Length; i++)
+            {
+                property.GetArrayElementAtIndex(i).intValue = values[i];
+            }
+
+            return true;
         }
 
         private static Dictionary<string, Material> EnsureMaterials()
@@ -482,10 +556,14 @@ namespace GoldTon.Editor
             // Rich pocket cells (darker gold-bearing gravel) and the "Золотой глаз" crown highlight.
             materials["DepositRich"] = CreateLitFlat("DepositRich", "#A8905A", 0f, 0.12f);
             materials["Highlight"] = CreateLitFlat("Highlight", "#FFE169", 0.1f, 0.35f, 1f, new Color(1f, 0.72f, 0.18f));
-            // Act 2 rock types (full version).
+            // Full version rock strata: Act 1 mound layers + Gold Mountain strata (sand/gravel/clay/dense/pebbles/vein).
+            // Gold-bearing sand of the Gold Mountain: warmer and a bit glossier than the Verkhovye heaps.
+            materials["MountainSand"] = CreateLitFlat("MountainSand", "#E3BF6E", 0.06f, 0.16f);
+            materials["MountainGravel"] = CreateLitFlat("MountainGravel", "#B39A72", 0f, 0.1f);
             materials["Clay"] = CreateLitFlat("Clay", "#A9795A", 0f, 0.18f);
             materials["DenseGravel"] = CreateLitFlat("DenseGravel", "#687277", 0f, 0.14f);
             materials["Pebbles"] = CreateLitFlat("Pebbles", "#9AA3A6", 0f, 0.16f);
+            materials["GoldVein"] = CreateLitFlat("GoldVein", "#9C7A34", 0.25f, 0.35f, 1f, new Color(0.24f, 0.16f, 0.04f));
             materials["PadHighlight"] = CreateUnlitMaterial("PadHighlight", "#58A6E8", 0.55f);
             materials["GhostFree"] = CreateUnlitMaterial("GhostFree", "#49A7FF", 0.62f);
             materials["GhostBlocked"] = CreateUnlitMaterial("GhostBlocked", "#E2574C", 0.62f);
@@ -1249,8 +1327,8 @@ namespace GoldTon.Editor
             (float x, float z, string model, float h, float yaw)[] porogSouthTrees =
             {
                 (21.2f, -4.4f, "tree_tall", 6.8f, 40f), (25.0f, -5.3f, "tree_oak", 5.8f, 170f),
-                (29.5f, -5.25f, "tree_default_fall", 5.6f, 80f), (34.0f, -5.3f, "tree_detailed", 6.0f, 260f),
-                (38.6f, -5.2f, "tree_tall", 6.4f, 15f), (43.2f, -5.25f, "tree_oak_fall", 5.6f, 140f),
+                (29.2f, -5.35f, "tree_default_fall", 5.6f, 80f),
+                (38.9f, -5.3f, "tree_tall", 6.4f, 15f), (43.2f, -5.25f, "tree_oak_fall", 5.6f, 140f),
                 (46.0f, -4.2f, "tree_simple_fall", 4.8f, 300f)
             };
             for (int i = 0; i < porogSouthTrees.Length; i++)
@@ -1279,9 +1357,9 @@ namespace GoldTon.Editor
             (float x, float y, float z, string model, float h, float yaw)[] porogRocks =
             {
                 (46.6f, 0f, 1.5f, "rock_largeC", 1.05f, 60f), (19.8f, 0f, -5.4f, "rock_smallE", 0.5f, 25f),
-                (31.0f, 0f, -4.8f, "rock_smallC", 0.55f, 130f), (23.0f, RiverBedTopY, 5.3f, "rock_smallA", 0.5f, 70f),
+                (28.3f, 0f, -5.35f, "rock_smallC", 0.55f, 130f), (23.0f, RiverBedTopY, 5.3f, "rock_smallA", 0.5f, 70f),
                 (35.2f, RiverBedTopY, 5.6f, "rock_smallE", 0.55f, 190f), (45.0f, RiverBedTopY, 5.2f, "rock_smallC", 0.6f, 300f),
-                (24.0f, 0f, -5.35f, "log_large", 0.42f, 85f), (37.0f, 0f, -5.45f, "stump_old", 0.6f, 20f)
+                (24.0f, 0f, -5.5f, "log_large", 0.42f, 85f), (40.4f, 0f, -5.45f, "stump_old", 0.6f, 20f)
             };
             for (int i = 0; i < porogRocks.Length; i++)
             {
@@ -1304,13 +1382,12 @@ namespace GoldTon.Editor
             var porogRng = new System.Random(3026);
             var porogBlocked = new List<Rect>
             {
-                new Rect(20.45f, -1.25f, 7.5f, 3.75f),  // clay deposit
-                new Rect(29.65f, -1.25f, 7.5f, 3.75f),  // dense gravel deposit
-                new Rect(38.65f, -1.25f, 7.5f, 3.75f),  // pebbles deposit
+                // Gold Mountain footprint (9 x 9 cells of 0.75 m centred at 34, -1.6), kept clear of scatter.
+                new Rect(30.5f, -5.1f, 7.0f, 7.0f),
                 new Rect(23.5f, -4.05f, 1.4f, 0.95f),   // pad 4
                 new Rect(41.7f, -4.05f, 1.4f, 0.95f)    // pad 5
             };
-            var porogSpawn = new Vector3(34.0f, 0f, -6.1f);
+            var porogSpawn = new Vector3(22.0f, 0f, -5.6f);
             ScatterModels(decor, porogRng, porogBlocked, porogSpawn, "Bush_Porog", bushModels, 10, 19.6f, 46.8f, -5.7f, 2.1f, 0.5f, 0.95f, palette, fallback, 1.0f);
             ScatterModels(decor, porogRng, porogBlocked, porogSpawn, "Grass_Porog", new[] { "grass", "grass_large", "grass_leafs" }, 34, 19.6f, 46.8f, -5.7f, 2.3f, 0.22f, 0.38f, palette, fallback, 0.35f);
             ScatterModels(decor, porogRng, porogBlocked, porogSpawn, "Flower_Porog", new[] { "flower_yellowA", "flower_purpleA", "flower_redA" }, 12, 19.6f, 46.8f, -5.7f, 2.2f, 0.24f, 0.34f, palette, fallback, 0.4f);
@@ -1425,6 +1502,142 @@ namespace GoldTon.Editor
             }
 
             return gate;
+        }
+
+        /// <summary>Act 1 mound strata from the top: loose sand, gravel and a pebbles base (all pan / shovel friendly).</summary>
+        private static DepositDepthSpec[] BuildMoundDepthSpecs(BalanceConfig balance)
+        {
+            return new[]
+            {
+                new DepositDepthSpec(DepositMaterial.Sand, balance.CellPortionsMin, balance.CellPortionsMax, balance.CellPortionGoldMinDg, balance.CellPortionGoldMaxDg),
+                new DepositDepthSpec(DepositMaterial.Gravel, balance.CellPortionsMin, balance.CellPortionsMax, balance.CellPortionGoldMinDg, balance.CellPortionGoldMaxDg),
+                new DepositDepthSpec(DepositMaterial.Pebbles, balance.CellPortionsMin, balance.CellPortionsMax, balance.CellPortionGoldMinDg, balance.CellPortionGoldMaxDg)
+            };
+        }
+
+        /// <summary>Gold Mountain strata from the top: sand, gravel, clay, dense gravel, gold vein (core).</summary>
+        private static DepositDepthSpec[] BuildMountainDepthSpecs(BalanceConfig balance)
+        {
+            DepositMaterial[] materialsByDepth =
+            {
+                DepositMaterial.Sand, DepositMaterial.Gravel, DepositMaterial.Clay, DepositMaterial.DenseGravel, DepositMaterial.GoldVein
+            };
+            int layers = Mathf.Min(materialsByDepth.Length, balance.MountainDepthLayers);
+            var specs = new DepositDepthSpec[layers];
+            for (int d = 0; d < layers; d++)
+            {
+                specs[d] = new DepositDepthSpec(
+                    materialsByDepth[d],
+                    balance.MountainPortionsMin[d],
+                    balance.MountainPortionsMax[d],
+                    balance.MountainGoldMinDg[d],
+                    balance.MountainGoldMaxDg[d]);
+            }
+
+            return specs;
+        }
+
+        /// <summary>Rotates a row-major heights matrix clockwise quarterTurns times (so the heaps look different).</summary>
+        private static int[] RotateHeights(int[] heights, int columns, int rows, int quarterTurns)
+        {
+            int turns = ((quarterTurns % 4) + 4) % 4;
+            if (turns == 0)
+            {
+                return (int[])heights.Clone();
+            }
+
+            int[] current = (int[])heights.Clone();
+            int currentColumns = columns;
+            int currentRows = rows;
+            for (int t = 0; t < turns; t++)
+            {
+                var rotated = new int[currentColumns * currentRows];
+                // 90 degrees clockwise: new[col][rows - 1 - row] = old[row][col]
+                for (int row = 0; row < currentRows; row++)
+                {
+                    for (int col = 0; col < currentColumns; col++)
+                    {
+                        int newCol = currentRows - 1 - row;
+                        int newRow = col;
+                        rotated[(newRow * currentRows) + newCol] = current[(row * currentColumns) + col];
+                    }
+                }
+
+                current = rotated;
+                int swap = currentColumns;
+                currentColumns = currentRows;
+                currentRows = swap;
+            }
+
+            return current;
+        }
+
+        /// <summary>
+        /// Builds a layered deposit (stepped mound / Gold Mountain): one cube per slot below the column height.
+        /// Colliders live on the cubes, so dug-out cells disappear together with their collision.
+        /// </summary>
+        private static DepositView BuildLayeredDeposit(
+            Transform parent,
+            string name,
+            Vector3 worldPosition,
+            int seed,
+            int columns,
+            int rows,
+            float cellSize,
+            float layerHeight,
+            int[] heights,
+            DepositDepthSpec[] depthSpecs,
+            Material[] materialByType,
+            bool isMountain)
+        {
+            var depositObject = new GameObject(name);
+            depositObject.transform.SetParent(parent, false);
+            depositObject.transform.position = worldPosition;
+
+            int maxLayers = 0;
+            for (int i = 0; i < heights.Length; i++)
+            {
+                maxLayers = Mathf.Max(maxLayers, heights[i]);
+            }
+
+            var cellVisuals = new Transform[columns * rows * maxLayers];
+            float originX = -columns * cellSize * 0.5f;
+            float originZ = -rows * cellSize * 0.5f;
+            // Contiguous cubes: the terraces read as solid strata and the character controller can step up
+            // 0.5 m ledges without catching on cracks between cells.
+            float width = cellSize;
+            float height = layerHeight;
+            for (int row = 0; row < rows; row++)
+            {
+                for (int col = 0; col < columns; col++)
+                {
+                    int columnIndex = (row * columns) + col;
+                    int wrapped = 0;
+                    if (columnIndex < heights.Length)
+                    {
+                        wrapped = heights[columnIndex];
+                    }
+
+                    int columnHeight = Mathf.Clamp(wrapped, 0, maxLayers);
+                    for (int layer = 0; layer < columnHeight; layer++)
+                    {
+                        int slot = ((layer * rows) + row) * columns + col;
+                        int depth = columnHeight - 1 - layer;
+                        DepositDepthSpec spec = depthSpecs[Mathf.Min(depth, depthSpecs.Length - 1)];
+                        Material material = materialByType != null && (int)spec.material < materialByType.Length ? materialByType[(int)spec.material] : null;
+                        Vector3 localPosition = new Vector3(
+                            originX + ((col + 0.5f) * cellSize),
+                            (layer * layerHeight) + (layerHeight * 0.5f),
+                            originZ + ((row + 0.5f) * cellSize));
+                        GameObject cell = CreateBox(depositObject.transform, "Cell_" + layer + "_" + row + "_" + col, localPosition, new Vector3(width, height, width), material, true);
+                        cellVisuals[slot] = cell.transform;
+                    }
+                }
+            }
+
+            DepositView view = depositObject.AddComponent<DepositView>();
+            view.ConfigureLayered(seed, columns, rows, new Vector2(cellSize, cellSize), layerHeight, maxLayers, cellVisuals, heights, depthSpecs, materialByType, isMountain);
+            return view;
         }
 
         private static DepositView BuildDeposit(Transform parent, string name, Vector3 worldPosition, int seed, int columns, int rows, Material cellMaterial)

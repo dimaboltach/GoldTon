@@ -1,4 +1,5 @@
 using System.Collections;
+using GoldTon.Deposits;
 using GoldTon.Player;
 using GoldTon.Progression;
 using GoldTon.World;
@@ -87,7 +88,7 @@ namespace GoldTon.Tests.PlayMode
         {
             yield return null;
 
-            Assert.That(_root.Q<Label>("goal-eyebrow").text, Is.EqualTo("ЦЕЛЬ 1/9 · ПЕРВЫЕ КРУПИНКИ"));
+            Assert.That(_root.Q<Label>("goal-eyebrow").text, Is.EqualTo("ЦЕЛЬ 1/10 · ПЕРВЫЕ КРУПИНКИ"));
             Assert.That(_root.Q<Label>("goal-text").text, Is.EqualTo("0 / 5 самородков"));
             Assert.That(_root.Q("slots").childCount, Is.EqualTo(7), "The HUD must show 7 tool slots.");
             Assert.That(_root.Q("slot-item-1").ClassListContains("selected"), Is.True);
@@ -516,7 +517,7 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_root.Q("slot-item-4").ClassListContains("locked"), Is.False, "Goal 7 unlocks the ejector slot.");
             Assert.That(_root.Q("slot-item-5").ClassListContains("locked"), Is.False, "Goal 7 unlocks the hydromonitor slot.");
             Assert.That(_root.Q<Label>("total-goal").text, Is.EqualTo("/ 20 000 г"), "The HUD gold target switches to the 20 kg Porog goal.");
-            Assert.That(_root.Q<Label>("goal-eyebrow").text, Is.EqualTo("ЦЕЛЬ 8/9 · ГЛИНА И ПЛОТНЫЙ ГРАВИЙ"));
+            Assert.That(_root.Q<Label>("goal-eyebrow").text, Is.EqualTo("ЦЕЛЬ 8/10 · ТВЁРДЫЙ ПЛАСТ"));
             Assert.That(ToastTexts(), Does.Contain("Завал разобран · открыт «Порог»: Эжектор (4) и Гидромонитор (5)"));
             Transform gate = GameObject.Find("Environment").transform.Find("Act2Gate");
             Assert.That(gate, Is.Not.Null, "Act2Gate is missing.");
@@ -525,27 +526,63 @@ namespace GoldTon.Tests.PlayMode
             yield return new WaitForSecondsRealtime(1.0f);
             Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None), "No final screen at 1 kg in the full version.");
 
-            // Goal 8: soften a clay cell of the Act 2 deposit (normally done with the hydromonitor).
-            Assert.That(_session.SoftenCell(4, 0), Is.True);
+            // Goal 8: soften a hard stratum of the Gold Mountain (centre column, clay slot: layer 2, row 4, col 4).
+            DepositGrid mountain = _session.DepositGrids[4];
+            int claySlot = mountain.SlotIndex(2, 4, 4);
+            Assert.That(mountain.GetCell(claySlot).Material, Is.EqualTo(DepositMaterial.Clay));
+            Assert.That(mountain.GetCell(claySlot).IsHard, Is.True);
+            Assert.That(_session.SoftenCell(4, claySlot), Is.True);
             yield return null;
             Assert.That(_session.Goals.IsCompleted(7), Is.True);
             Assert.That(_session.Goals.ActiveIndex, Is.EqualTo(8));
-            Assert.That(_root.Q<Label>("goal-eyebrow").text, Is.EqualTo("ЦЕЛЬ 9/9 · ПОРОГ ПРОЙДЕН"));
+            Assert.That(_root.Q<Label>("goal-eyebrow").text, Is.EqualTo("ЦЕЛЬ 9/10 · ДНО ГОРЫ"));
+            Assert.That(_root.Q<Label>("goal-text").text, Is.EqualTo("глубина 0,0 / 2,5 м"));
 
-            // Goal 9: reach 20 kg in total → +200 XP, +1 bonus point and the final screen after the 0.6 s pause.
+            // Goal 9: dig the centre column all the way down to the gold vein core (5 strata = 2.5 m).
+            int centreColumn = (4 * mountain.Columns) + 4;
+            int guard = 0;
+            while (!_session.Goals.IsCompleted(8) && guard++ < 40)
+            {
+                int topLayer = mountain.GetTopLayer(centreColumn);
+                if (topLayer < 0)
+                {
+                    break;
+                }
+
+                int topSlot = mountain.SlotIndex(topLayer, 4, 4);
+                if (mountain.IsHardAt(topSlot))
+                {
+                    Assert.That(_session.SoftenCell(4, topSlot), Is.True);
+                }
+
+                if (_session.TakeShovelLoadFromCell(4, topSlot, out _) <= 0L)
+                {
+                    break;
+                }
+            }
+
+            yield return null;
+            Assert.That(_session.Goals.IsCompleted(8), Is.True, "Taking rock from the 5th stratum (the vein core) completes «Дно горы».");
+            Assert.That(_session.Goals.ActiveIndex, Is.EqualTo(9));
+            Assert.That(mountain.DeepestDepthTaken, Is.EqualTo(5));
+            Assert.That(_root.Q<Label>("goal-eyebrow").text, Is.EqualTo("ЦЕЛЬ 10/10 · ТОННА? ПОКА 20 КГ"));
+            Assert.That(ToastTexts(), Does.Contain("Глубина 2,5 м · Золотая жила"));
+            Assert.That(ToastTexts(), Does.Contain("Дно горы! Золотая жила вскрыта · +150 XP"));
+
+            // Goal 10: reach 20 kg in total → +200 XP, +1 bonus point and the final screen after the 0.6 s pause.
             long porogRemaining = _session.Balance.GoalAct2GoldDg - _session.TotalGoldDg;
             Assert.That(porogRemaining, Is.GreaterThan(0L));
             int xpBefore = _session.Progression.Xp;
             _session.CreditGold(porogRemaining);
             yield return null;
             Assert.That(_session.Goals.AllDone, Is.True);
-            Assert.That(_session.Goals.CompletedCount, Is.EqualTo(9));
+            Assert.That(_session.Goals.CompletedCount, Is.EqualTo(10));
             int expectedPoints = (_session.Progression.Level - 1) + 2;
             Assert.That(_session.Progression.EarnedPoints, Is.EqualTo(expectedPoints), "Levels 2..N give N-1 points plus 2 closing bonus points (Verkhovye + Porog).");
-            Assert.That(_session.Progression.Xp, Is.EqualTo(xpBefore + (int)(porogRemaining / 10L) + 200), "19 kg of gold XP (1 XP per gram) + 200 XP Porog closing bonus.");
+            Assert.That(_session.Progression.Xp, Is.EqualTo(xpBefore + (int)(porogRemaining / 10L) + 200), "20 kg of gold XP (1 XP per gram) + 200 XP Porog closing bonus.");
 
             yield return new WaitForSecondsRealtime(1.0f);
-            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Final), "The final screen opens by itself after the 9th goal (20 kg).");
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Final), "The final screen opens by itself after the 10th goal (20 kg).");
             Assert.That(Time.timeScale, Is.EqualTo(0f));
             Assert.That(_root.Q<Label>(className: "final-title").text, Is.EqualTo("Порог пройден!"));
             Assert.That(LabelTexts(_root.Q("overlay-root")), Does.Contain("нет"), "The fish stat shows 'нет' when the fish was not caught.");
@@ -556,14 +593,14 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(Time.timeScale, Is.EqualTo(1f));
             Assert.That(_session.IsMenuOpen, Is.False);
             Assert.That(_walker.IsCursorLocked, Is.True);
-            Assert.That(_root.Q<Label>("goal-eyebrow").text, Is.EqualTo("ЦЕЛЬ 9/9 · ПОРОГ ПРОЙДЕН"));
+            Assert.That(_root.Q<Label>("goal-eyebrow").text, Is.EqualTo("ЦЕЛЬ 10/10 · ТОННА? ПОКА 20 КГ"));
             Assert.That(_root.Q<Label>("goal-text").text, Is.EqualTo("Порог пройден"));
             Assert.That(_root.Q<Label>("context-hint").text, Does.StartWith("Порог пройден"));
             Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo("20 000,0"));
         }
 
         [UnityTest]
-        public IEnumerator Act2Progress_SoftenedCellsGateAndPorogGoal_PersistAcrossReload()
+        public IEnumerator Act2Progress_MountainStrataSlumpDepthAndGate_PersistAcrossReload()
         {
             // Fast-forward the Verkhovye goal chain through the public gameplay signals, including 1 kg closed.
             PlayModeTestUtils.UnlockShovelAndSluice(_session);
@@ -581,55 +618,104 @@ namespace GoldTon.Tests.PlayMode
             yield return null;
             Assert.That(_session.Goals.IsCompleted(6), Is.True);
             Assert.That(_session.IsToolUnlocked(ToolId.Ejector), Is.True);
+            DepositGrid mountain = _session.DepositGrids[4];
+            Assert.That(mountain.MaxLayers, Is.EqualTo(5));
+
+            // Centre column (row 4, col 4) is 5 cells tall: summit sand, gravel, clay, dense gravel, vein core.
+            int topSlot = mountain.SlotIndex(4, 4, 4);
+            int claySlot = mountain.SlotIndex(2, 4, 4);
+            int denseSlot = mountain.SlotIndex(1, 4, 4);
+            int coreSlot = mountain.SlotIndex(0, 4, 4);
+
+            // Loose summit sand: pan and ejector are fine; it is the first depth record (0.5 m).
+            long sandGold = _session.TakePanPortionFromCell(4, topSlot);
+            Assert.That(sandGold, Is.InRange(380L, 480L), "Mountain sand carries 38-48 g per portion (tuning assumption).");
+            Assert.That(mountain.DeepestDepthTaken, Is.EqualTo(1));
+            yield return null;
+            Assert.That(ToastTexts(), Does.Contain("Глубина 0,5 м · Золотоносный песок"));
 
             // Clay is hard: neither the pan nor the shovel bites before the hydromonitor softens it.
-            Assert.That(_session.TakePanPortionFromCell(4, 0), Is.EqualTo(0L), "The pan never takes clay.");
-            Assert.That(_session.TakeShovelLoadFromCell(4, 0, out int blockedTaken), Is.EqualTo(0L));
+            Assert.That(_session.TakePanPortionFromCell(4, claySlot), Is.EqualTo(0L), "The pan never takes clay.");
+            Assert.That(_session.TakeShovelLoadFromCell(4, claySlot, out int blockedTaken), Is.EqualTo(0L));
             Assert.That(blockedTaken, Is.EqualTo(0));
-            Assert.That(_session.SoftenCell(4, 0), Is.True);
-            Assert.That(_session.Goals.IsCompleted(7), Is.True, "First softened cell completes goal 8.");
-            long clayGold = _session.TakeShovelLoadFromCell(4, 0, out int clayTaken);
-            Assert.That(clayTaken, Is.InRange(1, 2));
-            Assert.That(clayGold, Is.InRange(1700L, 2350L), "Act 2 clay carries 90-115 g per portion, two portions per shovel load (tuning assumption).");
+            Assert.That(_session.SoftenCell(4, claySlot), Is.True);
+            Assert.That(_session.Goals.IsCompleted(7), Is.True, "First softened cell completes goal 8 («Твёрдый пласт»).");
+            long clayGold = _session.TakeShovelLoadFromCell(4, claySlot, out int clayTaken);
+            Assert.That(clayTaken, Is.EqualTo(2), "Fresh clay has 4-5 portions, a shovel load takes two.");
+            Assert.That(clayGold, Is.InRange(1500L, 1880L), "Clay carries 75-94 g per portion (tuning assumption).");
+            Assert.That(mountain.DeepestDepthTaken, Is.EqualTo(3), "Digging the 3rd stratum down reaches 1.5 m.");
 
             // Dense gravel is hard too; the ejector rejects it until softened and then takes exactly one portion.
-            Assert.That(_session.TakeEjectorPortionFromCell(5, 0, out _), Is.EqualTo(0L));
-            Assert.That(_session.SoftenCell(5, 0), Is.True);
-            long densePortion = _session.TakeEjectorPortionFromCell(5, 0, out bool fromRich);
-            Assert.That(densePortion, Is.InRange(720L, 940L));
+            Assert.That(_session.TakeEjectorPortionFromCell(4, denseSlot, out _), Is.EqualTo(0L));
+            Assert.That(_session.SoftenCell(4, denseSlot), Is.True);
+            long densePortion = _session.TakeEjectorPortionFromCell(4, denseSlot, out bool fromRich);
+            Assert.That(densePortion, Is.InRange(1600L, 2050L), "Dense gravel carries 160-205 g per portion (tuning assumption).");
             Assert.That(fromRich, Is.False);
+            Assert.That(mountain.DeepestDepthTaken, Is.EqualTo(4), "Digging the 4th stratum reaches 2.0 m.");
 
-            // The burst softens every hard cell around the aimed one and ignores loose pebbles.
-            Vector3 center = _session.Deposits[4].GetCellWorldPosition(12);
-            int softened = _session.SoftenCellsInRadius(4, center, _session.HydromonitorBurstRadiusMeters);
-            Assert.That(softened, Is.GreaterThanOrEqualTo(3), "The RMB burst softens the clay cells around the centre.");
-            Assert.That(_session.SoftenCellsInRadius(6, _session.Deposits[6].GetCellWorldPosition(0), _session.HydromonitorBurstRadiusMeters), Is.EqualTo(0), "Loose pebbles have nothing to soften.");
+            // The RMB burst softens every hard cell around the aimed one; loose sand has nothing to soften.
+            Vector3 centre = _session.Deposits[4].GetCellWorldPosition(claySlot);
+            int burstSoftened = _session.SoftenCellsInRadius(4, centre, _session.HydromonitorBurstRadiusMeters);
+            Assert.That(burstSoftened, Is.GreaterThanOrEqualTo(3), "The burst softens the clay of the neighbouring columns.");
+            Assert.That(_session.SoftenCellsInRadius(4, _session.Deposits[4].GetCellWorldPosition(0), 1.0f), Is.EqualTo(0), "Loose sand has nothing to soften.");
+            // Column (row 1, col 4) is 3 cells tall, its clay sits in layer 0 (slot 13) 2.5 m from the burst centre: stays hard.
+            Assert.That(mountain.GetCell(13).Material, Is.EqualTo(DepositMaterial.Clay));
+            Assert.That(mountain.GetCell(13).IsHard, Is.True);
+            // Neighbouring column (row 3, col 4) is 4 cells tall: its clay (layer 1, slot 112) was softened by the burst.
+            Assert.That(mountain.GetCell(112).Material, Is.EqualTo(DepositMaterial.Clay));
+            Assert.That(mountain.GetCell(112).IsHard, Is.False);
+
+            // Reaching the vein core: the burst already softened it (1 m below the aimed clay cell); taking a
+            // portion reaches 5 strata (2.5 m) and the "Дно горы" goal completes.
+            Assert.That(mountain.GetCell(coreSlot).IsHard, Is.False, "The burst also softens the vein core below the aimed cell.");
+            long coreGold = _session.TakeEjectorPortionFromCell(4, coreSlot, out _);
+            Assert.That(coreGold, Is.InRange(4700L, 5850L), "The gold vein core carries 470–585 g per portion (tuning assumption).");
+            yield return null;
+            Assert.That(mountain.DeepestDepthTaken, Is.EqualTo(5));
+            Assert.That(_session.Goals.IsCompleted(8), Is.True, "Taking from the 5th stratum completes goal 9 («Дно горы»).");
+            Assert.That(_session.Goals.ActiveIndex, Is.EqualTo(9));
+            Assert.That(ToastTexts(), Does.Contain("Глубина 2,5 м · Золотая жила"));
+
+            // Emptied cells make the rock above slump down: clear the centre core cell and check the column drops.
+            int corePortionsLeft = mountain.GetCell(coreSlot).PortionsRemaining;
+            for (int i = 0; i < corePortionsLeft; i++)
+            {
+                Assert.That(_session.TakeEjectorPortionFromCell(4, coreSlot, out _), Is.GreaterThan(0L));
+            }
+
+            Assert.That(mountain.GetColumnHeight((4 * mountain.Columns) + 4), Is.EqualTo(4), "The emptied core cell slumps the column by one layer.");
+            Assert.That(mountain.GetCell(coreSlot).Material, Is.EqualTo(DepositMaterial.DenseGravel), "Dense gravel above slid into the bottom slot.");
 
             long totalGold = _session.TotalGoldDg;
+            int depthLayers = mountain.DeepestDepthTaken;
             Assert.That(_session.SaveNow(false), Is.True);
 
-            // Reload the scene: the open gate, softened flags and Act 2 goal progress must survive.
+            // Reload the scene: open gate, softened flags, slumping and Act 2 goal progress must survive.
             SceneManager.LoadScene("Act01_Verkhovye", LoadSceneMode.Single);
             yield return null;
             yield return null;
             _session = Object.FindAnyObjectByType<GameSession>();
             _root = Object.FindAnyObjectByType<UIDocument>().rootVisualElement;
+            mountain = _session.DepositGrids[4];
             Assert.That(_session.TotalGoldDg, Is.EqualTo(totalGold));
             Assert.That(_session.Goals.IsCompleted(6), Is.True);
             Assert.That(_session.Goals.IsCompleted(7), Is.True);
-            Assert.That(_session.Goals.ActiveIndex, Is.EqualTo(8));
-            Assert.That(_session.Goals.SoftenRegistered, Is.True);
+            Assert.That(_session.Goals.IsCompleted(8), Is.True);
+            Assert.That(_session.Goals.ActiveIndex, Is.EqualTo(9));
+            Assert.That(_session.Goals.DeepestDepthLayers, Is.EqualTo(5));
             Assert.That(_session.IsToolUnlocked(ToolId.Ejector), Is.True);
             Assert.That(_session.IsToolUnlocked(ToolId.Hydromonitor), Is.True);
             Assert.That(GameObject.Find("Environment").transform.Find("Act2Gate").gameObject.activeSelf, Is.False, "The cleared jam stays open after reload.");
-            Assert.That(_session.GetCell(4, 0).IsHard, Is.False, "Softened clay stays soft after reload.");
-            Assert.That(_session.GetCell(4, 12).IsHard, Is.False, "Cells softened by the burst stay soft after reload.");
-            Assert.That(_session.GetCell(5, 0).IsHard, Is.False);
-            Assert.That(_session.GetCell(5, 1).IsHard, Is.True, "Untouched dense gravel stays hard.");
+            Assert.That(mountain.DeepestDepthTaken, Is.EqualTo(depthLayers));
+            Assert.That(mountain.GetColumnHeight((4 * mountain.Columns) + 4), Is.EqualTo(4), "The slumped centre column is restored.");
+            Assert.That(mountain.GetCell(coreSlot).Material, Is.EqualTo(DepositMaterial.DenseGravel));
+            Assert.That(mountain.GetCell(claySlot).IsHard, Is.False, "Softened clay stays soft after reload.");
+            Assert.That(mountain.GetCell(112).IsHard, Is.False, "Cells softened by the burst stay soft after reload.");
+            Assert.That(mountain.GetCell(13).IsHard, Is.True, "Untouched clay far from the burst stays hard.");
             Assert.That(_root.Q("slot-item-4").ClassListContains("locked"), Is.False);
             Assert.That(_root.Q("slot-item-5").ClassListContains("locked"), Is.False);
             Assert.That(_root.Q<Label>("total-goal").text, Is.EqualTo("/ 20 000 г"));
-            Assert.That(_root.Q<Label>("goal-eyebrow").text, Is.EqualTo("ЦЕЛЬ 9/9 · ПОРОГ ПРОЙДЕН"));
+            Assert.That(_root.Q<Label>("goal-eyebrow").text, Is.EqualTo("ЦЕЛЬ 10/10 · ТОННА? ПОКА 20 КГ"));
         }
 
         [UnityTest]

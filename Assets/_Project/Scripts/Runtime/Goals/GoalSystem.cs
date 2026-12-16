@@ -37,8 +37,9 @@ namespace GoldTon.Goals
     /// </summary>
     public sealed class GoalSystem
     {
-        // 7 goals of the Verkhovye (demo, GDD 11.3) + 2 Act 2 "Porog" goals of the full version.
-        public const int GoalCount = 9;
+        // 7 goals of the Verkhovye (demo, GDD 11.3) + 3 Act 2 "Porog" goals of the full version:
+        // soften the first hard stratum, dig down to the bottom of the Gold Mountain, reach 20 kg.
+        public const int GoalCount = 10;
 
         private const int GoalFirstNuggets = 0;
         private const int GoalPanGold = 1;
@@ -48,7 +49,8 @@ namespace GoldTon.Goals
         private const int GoalFirstSkill = 5;
         private const int GoalOneKilogram = 6;
         private const int GoalSoften = 7;
-        private const int GoalPorogGold = 8;
+        private const int GoalMountainBottom = 8;
+        private const int GoalPorogGold = 9;
 
         private static readonly string[] Titles =
         {
@@ -59,8 +61,9 @@ namespace GoldTon.Goals
             "Богатое гнездо",
             "Первое очко",
             "Тонна? Пока килограмм",
-            "Глина и плотный гравий",
-            "Порог пройден"
+            "Твёрдый пласт",
+            "Дно горы",
+            "Тонна? Пока 20 кг"
         };
 
         private readonly BalanceConfig _balance;
@@ -75,6 +78,7 @@ namespace GoldTon.Goals
         private int _skillPointsSpent;
         private long _totalGoldDg;
         private bool _softenRegistered;
+        private int _deepestDepthLayers;
 
         public GoalSystem(BalanceConfig balance)
         {
@@ -146,7 +150,8 @@ namespace GoldTon.Goals
             int purchases,
             int skillPointsSpent,
             long totalGoldDg,
-            bool softenRegistered = false)
+            bool softenRegistered = false,
+            int deepestDepthLayers = 0)
         {
             _activeIndex = Math.Max(0, Math.Min(activeIndex, GoalCount));
             for (int i = 0; i < GoalCount; i++)
@@ -163,6 +168,7 @@ namespace GoldTon.Goals
             _skillPointsSpent = Math.Max(0, skillPointsSpent);
             _totalGoldDg = Math.Max(0L, totalGoldDg);
             _softenRegistered = softenRegistered;
+            _deepestDepthLayers = Math.Max(0, deepestDepthLayers);
         }
 
         public static string GetTitle(int index)
@@ -230,7 +236,7 @@ namespace GoldTon.Goals
 
         public bool SoftenRegistered => _softenRegistered;
 
-        /// <summary>Act 2 goal: the player softened at least one hard clay / dense gravel cell.</summary>
+        /// <summary>Act 2 goal: the player softened at least one hard rock cell.</summary>
         public void RegisterSoften()
         {
             if (_softenRegistered)
@@ -239,6 +245,27 @@ namespace GoldTon.Goals
             }
 
             _softenRegistered = true;
+            Update();
+        }
+
+        public int DeepestDepthLayers => _deepestDepthLayers;
+
+        /// <summary>Silent restore of the depth progress from a grid snapshot (no events, no goal evaluation).</summary>
+        public void RestoreDepthLayers(int deepestLayers)
+        {
+            _deepestDepthLayers = Math.Max(0, deepestLayers);
+        }
+
+        /// <summary>Act 2 goal: deepest stratum taken from the Gold Mountain (in layers, 0 = nothing yet).</summary>
+        public void RegisterDepthLayers(int deepestLayers)
+        {
+            int clamped = Math.Max(0, deepestLayers);
+            if (clamped <= _deepestDepthLayers)
+            {
+                return;
+            }
+
+            _deepestDepthLayers = clamped;
             Update();
         }
 
@@ -304,6 +331,8 @@ namespace GoldTon.Goals
                     return _totalGoldDg >= _balance.GoalGoldDg;
                 case GoalSoften:
                     return _softenRegistered;
+                case GoalMountainBottom:
+                    return _deepestDepthLayers >= _balance.MountainDepthLayers;
                 case GoalPorogGold:
                     return _totalGoldDg >= _balance.GoalAct2GoldDg;
                 default:
@@ -312,7 +341,7 @@ namespace GoldTon.Goals
         }
 
         /// <summary>
-        /// Current goal snapshot for the HUD. When all seven goals are done it returns the finished state.
+        /// Current goal snapshot for the HUD. When all goals are done it returns the finished state.
         /// </summary>
         public GoalView GetCurrentGoal()
         {
@@ -338,10 +367,29 @@ namespace GoldTon.Goals
                 case GoalOneKilogram:
                     return new GoalView(7, GoalCount, Titles[6], Clamp01((float)_totalGoldDg / _balance.GoalGoldDg), $"{FormatWholeGrams(_totalGoldDg)} / {FormatWholeGrams(_balance.GoalGoldDg)} г", false);
                 case GoalSoften:
-                    return new GoalView(8, GoalCount, Titles[7], 0f, "Размягчите глину или плотный гравий (гидромонитор, слот 5)", false);
+                    return new GoalView(8, GoalCount, Titles[7], 0f, "Размягчите твёрдый пласт (гидромонитор, слот 5)", false);
+                case GoalMountainBottom:
+                {
+                    int maxLayers = Math.Max(1, _balance.MountainDepthLayers);
+                    float layerHeight = _balance.MountainLayerHeightMeters;
+                    float progress = Clamp01((float)_deepestDepthLayers / maxLayers);
+                    return new GoalView(
+                        9,
+                        GoalCount,
+                        Titles[8],
+                        progress,
+                        $"глубина {FormatMeters(_deepestDepthLayers * layerHeight)} / {FormatMeters(maxLayers * layerHeight)} м",
+                        false);
+                }
                 default:
-                    return new GoalView(9, GoalCount, Titles[8], Clamp01((float)_totalGoldDg / _balance.GoalAct2GoldDg), $"{FormatWholeGrams(_totalGoldDg)} / {FormatWholeGrams(_balance.GoalAct2GoldDg)} г", false);
+                    return new GoalView(10, GoalCount, Titles[9], Clamp01((float)_totalGoldDg / _balance.GoalAct2GoldDg), $"{FormatWholeGrams(_totalGoldDg)} / {FormatWholeGrams(_balance.GoalAct2GoldDg)} г", false);
             }
+        }
+
+        private static string FormatMeters(float meters)
+        {
+            int tenths = (int)Math.Round(meters * 10f);
+            return $"{tenths / 10},{tenths % 10}";
         }
 
         private static float Clamp01(float value)

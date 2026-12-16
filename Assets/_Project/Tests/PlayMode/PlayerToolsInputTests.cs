@@ -23,10 +23,15 @@ namespace GoldTon.Tests.PlayMode
     {
         private static readonly Vector2 MouseCenter = new Vector2(800f, 450f);
 
-        // Standing spots and aim targets for the stage 3.2 world layout (deposits at x = -6.0, 2.9, 11.8, z = 0.63;
-        // pads at z = -2.2; mid deposit cell 0 top at (-0.475, 0.32, -0.87); east deposit cell 0 top at (8.425, 0.32, -0.87)).
-        private static readonly Vector3 GapWestFeet = new Vector3(-1.55f, 0.02f, 1.0f);
-        private static readonly Vector3 MidCell0Top = new Vector3(-0.475f, 0.32f, -0.87f);
+        // Standing spots and aim targets for the layered Act 1 mounds (5 x 5 footprint, layers 0.5 m; deposits at
+        // x = -6.0, 2.9, 11.8, z = 0.63; pads at z = -2.2). Slot 0 (layer 0, row 0, col 0) of the mid and east mounds is
+        // a one-cell loose sand block: its top sits at y = 0.49, centres at (1.4, -0.87) and (10.3, -0.87).
+        private static readonly Vector3 GapWestFeet = new Vector3(0.0f, 0.02f, 0.3f);
+        private static readonly Vector3 MidCell0Top = new Vector3(1.4f, 0.49f, -0.87f);
+        // Top cell of the west mound column (row 0, col 1): two cells tall, top at y = 0.99, slot 26.
+        private const int WestTallColumnTopSlot = 26;
+        private static readonly Vector3 WestFarFeet = new Vector3(-6.75f, 0.02f, -2.4f);
+        private static readonly Vector3 WestTallColumnTop = new Vector3(-6.75f, 0.99f, -0.87f);
         private static readonly Vector3 Pad1LookFrom = new Vector3(-1.2f, 0.02f, -4.1f);
         private static readonly Vector3 Pad1Target = new Vector3(-1.2f, 0.15f, -2.2f);
         private static readonly Vector3 SluiceOnPad1Target = new Vector3(-1.2f, 0.45f, -2.2f);
@@ -303,10 +308,8 @@ namespace GoldTon.Tests.PlayMode
         {
             _session.SelectTool(ToolId.Pan);
 
-            // Far from the water (> 3 m from the river edge, z = -1.75): only the warning is shown, no portion is taken.
-            Vector3 farFeet = new Vector3(-8.625f, 0.02f, -1.75f);
-            Vector3 farCellTop = new Vector3(-8.625f, 0.32f, -0.87f);
-            PlacePlayerLookingAt(farFeet, farCellTop);
+            // Far from the water (> 3 m from the river edge, z = 2.5): only the warning is shown, no portion is taken.
+            PlacePlayerLookingAt(WestFarFeet, WestTallColumnTop);
             yield return null;
             yield return null;
 
@@ -314,7 +317,7 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(farState.HintKind, Is.EqualTo(HudHintKind.Warning));
             Assert.That(farState.HintRows[0].Segments[0].Text, Is.EqualTo("Нужна вода"));
 
-            int portionsBeforeFar = _session.GetCell(0, 1).PortionsRemaining;
+            int portionsBeforeFar = _session.GetCell(0, WestTallColumnTopSlot).PortionsRemaining;
             QueueMouseButton(InputMouseButton.Left);
             yield return null;
             yield return null;
@@ -323,7 +326,7 @@ namespace GoldTon.Tests.PlayMode
             yield return null;
 
             Assert.That(_session.PlayerTools.HasPanPortion, Is.False, "Pan must not take a portion farther than 3 m from water.");
-            Assert.That(_session.GetCell(0, 1).PortionsRemaining, Is.EqualTo(portionsBeforeFar));
+            Assert.That(_session.GetCell(0, WestTallColumnTopSlot).PortionsRemaining, Is.EqualTo(portionsBeforeFar));
             long goldAtStart = _session.TotalGoldDg;
 
             // Near the water: take a portion, then discard it with RMB (the portion returns to the cell).
@@ -357,9 +360,9 @@ namespace GoldTon.Tests.PlayMode
             yield return null;
 
             _session.SelectTool(ToolId.Shovel);
-            // Stand in the gap between the mid and east deposits and aim at cell 0 of the east deposit.
-            Vector3 eastGapFeet = new Vector3(7.35f, 0.02f, -0.87f);
-            Vector3 eastCell0Top = new Vector3(8.425f, 0.32f, -0.87f);
+            // Stand in the gap between the mid and east mounds and aim at the loose sand cell 0 of the east mound.
+            Vector3 eastGapFeet = new Vector3(8.85f, 0.02f, -0.87f);
+            Vector3 eastCell0Top = new Vector3(10.3f, 0.49f, -0.87f);
             PlacePlayerLookingAt(eastGapFeet, eastCell0Top);
             yield return null;
             yield return null;

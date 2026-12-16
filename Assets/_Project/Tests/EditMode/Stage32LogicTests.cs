@@ -213,7 +213,100 @@ namespace GoldTon.Tests.EditMode
         }
 
         [Test]
-        public void SaveStore_MigratesVersion1Save_ToVersion2()
+        public void LayeredDeposit_StrataFromTop_SlumpDepthAndSnapshot()
+        {
+            // 3 columns in one row: heights 3, 2, 1. Slot = layer * 3 + column.
+            var specs = new[]
+            {
+                new DepositLayerSpec(DepositMaterial.Sand, 2, 2, 10, 10),      // depth 0 (surface)
+                new DepositLayerSpec(DepositMaterial.Gravel, 3, 3, 20, 20),    // depth 1
+                new DepositLayerSpec(DepositMaterial.Clay, 4, 4, 30, 30)       // depth 2
+            };
+            DepositGrid grid = DepositGrid.CreateLayered(3, 1, 11, new[] { 3, 2, 1 }, specs, 0.5f);
+            Assert.That(grid.MaxLayers, Is.EqualTo(3));
+            Assert.That(grid.CellCount, Is.EqualTo(9), "3 x 1 x 3 slots.");
+            Assert.That(grid.RemainingGoldDg, Is.EqualTo((4L * 30L) + (3L * 20L) + (2L * 10L) + (3L * 20L) + (2L * 10L) + (2L * 10L)));
+
+            // Column 0 (height 3): bottom is clay (depth 2), middle gravel (depth 1), top sand (depth 0).
+            Assert.That(grid.GetColumnHeight(0), Is.EqualTo(3));
+            Assert.That(grid.GetCell(0).Material, Is.EqualTo(DepositMaterial.Clay));
+            Assert.That(grid.GetCell(0).DepthFromTop, Is.EqualTo(2));
+            Assert.That(grid.GetCell(0).IsHard, Is.True);
+            Assert.That(grid.GetCell(3).Material, Is.EqualTo(DepositMaterial.Gravel));
+            Assert.That(grid.GetCell(3).DepthFromTop, Is.EqualTo(1));
+            Assert.That(grid.GetCell(6).Material, Is.EqualTo(DepositMaterial.Sand));
+            Assert.That(grid.GetCell(6).IsHard, Is.False);
+            // Column 2 (height 1): single sand cell in layer 0; slots above its height are empty.
+            Assert.That(grid.GetColumnHeight(2), Is.EqualTo(1));
+            Assert.That(grid.GetCell(2).Material, Is.EqualTo(DepositMaterial.Sand));
+            Assert.That(grid.GetCell(5).IsEmpty, Is.True);
+            Assert.That(grid.GetCell(8).IsEmpty, Is.True);
+
+            // Material rules: clay never goes into the pan, hard rock needs softening first.
+            Assert.That(grid.CanPanTake(0), Is.False);
+            Assert.That(grid.CanShovelTake(0), Is.False);
+            Assert.That(grid.CanEjectorTake(0), Is.False);
+            Assert.That(grid.CanSoften(0), Is.True);
+            Assert.That(grid.Soften(0), Is.True);
+            Assert.That(grid.CanShovelTake(0), Is.True);
+            Assert.That(grid.CanPanTake(0), Is.False, "The pan never takes clay, even softened.");
+            Assert.That(grid.CanPanTake(6), Is.True, "Loose sand on top can be panned.");
+
+            // One portion from the clay cell at the bottom sets the depth record to 3 strata (the cell is not empty yet).
+            long panGold = grid.TakeOnePortion(0);
+            Assert.That(panGold, Is.EqualTo(30L));
+            Assert.That(grid.DeepestDepthTaken, Is.EqualTo(3));
+            Assert.That(grid.GetCell(0).PortionsRemaining, Is.EqualTo(3));
+            Assert.That(grid.GetColumnHeight(0), Is.EqualTo(3));
+
+            // Shovel loads take up to 2 portions, the tail may be 1; emptying a cell makes the rock above slump down.
+            long load = grid.TakeShovelLoad(0, 2, out int taken);
+            Assert.That(taken, Is.EqualTo(2));
+            Assert.That(load, Is.EqualTo(60L));
+            Assert.That(grid.GetColumnHeight(0), Is.EqualTo(3), "One portion is still left, so the column has not slumped yet.");
+            long tail = grid.TakeShovelLoad(0, 2, out taken);
+            Assert.That(taken, Is.EqualTo(1), "The tail is one portion.");
+            Assert.That(tail, Is.EqualTo(30L));
+            Assert.That(grid.GetColumnHeight(0), Is.EqualTo(2), "The emptied cell slumps: the column lost one layer.");
+            Assert.That(grid.GetCell(0).Material, Is.EqualTo(DepositMaterial.Gravel), "Gravel from above slid into the bottom slot.");
+            Assert.That(grid.GetCell(0).PortionsRemaining, Is.EqualTo(3));
+            Assert.That(grid.GetCell(0).DepthFromTop, Is.EqualTo(1));
+            Assert.That(grid.GetCell(3).Material, Is.EqualTo(DepositMaterial.Sand));
+            Assert.That(grid.GetCell(3).DepthFromTop, Is.EqualTo(0));
+            Assert.That(grid.GetCell(6).IsEmpty, Is.True, "The top slot of the column is empty now.");
+            Assert.That(grid.DeepestDepthTaken, Is.EqualTo(3), "Depth record never decreases.");
+
+            // Full snapshot round trip: slumping, soften flags, depth record and remaining gold survive.
+            DepositGridSnapshot snapshot = grid.GetSnapshot();
+            DepositGrid restored = DepositGrid.CreateLayered(3, 1, 11, new[] { 3, 2, 1 }, specs, 0.5f);
+            Assert.That(restored.RemainingGoldDg, Is.Not.EqualTo(grid.RemainingGoldDg));
+            Assert.That(restored.RestoreSnapshot(snapshot), Is.True);
+            Assert.That(restored.RemainingGoldDg, Is.EqualTo(grid.RemainingGoldDg));
+            Assert.That(restored.DeepestDepthTaken, Is.EqualTo(3));
+            Assert.That(restored.GetColumnHeight(0), Is.EqualTo(2));
+            Assert.That(restored.GetCell(0).Material, Is.EqualTo(DepositMaterial.Gravel));
+            Assert.That(restored.GetCell(3).Material, Is.EqualTo(DepositMaterial.Sand));
+            Assert.That(restored.GetCell(6).IsEmpty, Is.True);
+
+            // A wrong-sized snapshot is rejected without touching the grid.
+            long before = restored.RemainingGoldDg;
+            Assert.That(restored.RestoreSnapshot(new DepositGridSnapshot()), Is.False);
+            Assert.That(restored.RemainingGoldDg, Is.EqualTo(before));
+
+            // Soften flags travel with the rock: soften the clay cell in column 1? Column 1 is 2 cells tall (gravel + sand).
+            // Digging the gravel under the softened flag check: soften is checked on a fresh grid instead.
+            DepositGrid second = DepositGrid.CreateLayered(3, 1, 11, new[] { 3, 2, 1 }, specs, 0.5f);
+            Assert.That(second.Soften(0), Is.True);
+            DepositGridSnapshot secondSnapshot = second.GetSnapshot();
+            DepositGrid secondRestored = DepositGrid.CreateLayered(3, 1, 11, new[] { 3, 2, 1 }, specs, 0.5f);
+            secondRestored.RestoreSnapshot(secondSnapshot);
+            Assert.That(secondRestored.GetCell(0).IsHard, Is.False, "Soften flags are persisted.");
+            Assert.That(secondRestored.GetCell(1).Material, Is.EqualTo(DepositMaterial.Gravel), "Loose strata are unaffected by soften flags.");
+            Assert.That(secondRestored.GetCell(1).IsHard, Is.False);
+        }
+
+        [Test]
+        public void SaveStore_MigratesVersion1AndVersion2Saves_ToCurrentVersion()
         {
             string directory = Path.Combine(Application.dataPath, "..", "Temp", "GoldTonSaveMigrationTests");
             if (Directory.Exists(directory))
@@ -240,13 +333,34 @@ namespace GoldTon.Tests.EditMode
                 File.WriteAllText(store.SavePath, JsonUtility.ToJson(oldData, true));
 
                 SaveLoadResult result = store.Load();
-                Assert.That(result.Loaded, Is.True, "A v1 save must still load after the v2 schema update.");
+                Assert.That(result.Loaded, Is.True, "A v1 save must still load after the schema updates.");
                 Assert.That(result.UsedBackup, Is.False);
+                Assert.That(SaveStore.CurrentVersion, Is.EqualTo(3));
                 Assert.That(result.Data.version, Is.EqualTo(SaveStore.CurrentVersion));
                 Assert.That(result.Data.totalGoldDg, Is.EqualTo(5000L));
                 Assert.That(result.Data.level, Is.EqualTo(4));
                 Assert.That(result.Data.deposits[0].portionsRemaining, Is.EqualTo(new[] { 3, 2 }));
                 Assert.That(result.Data.deposits[0].softened, Is.Null.Or.Empty, "v1 saves have no softened flags; cells default to hard.");
+                Assert.That(result.Data.deposits[0].portionGoldDg, Is.Null.Or.Empty, "v1/v2 saves have no full slot snapshot; flat fallback is used.");
+                Assert.That(result.Data.goalDeepestDepthLayers, Is.EqualTo(0));
+
+                // A v2 save (flat Act 2 deposits, no depth fields) also migrates to v3.
+                oldData.version = 2;
+                oldData.goalSoftenRegistered = true;
+                oldData.deposits[0].softened = new[] { true, false };
+                File.WriteAllText(store.SavePath, JsonUtility.ToJson(oldData, true));
+                SaveLoadResult v2 = store.Load();
+                Assert.That(v2.Loaded, Is.True);
+                Assert.That(v2.Data.version, Is.EqualTo(SaveStore.CurrentVersion));
+                Assert.That(v2.Data.goalSoftenRegistered, Is.True);
+                Assert.That(v2.Data.deposits[0].softened, Is.EqualTo(new[] { true, false }));
+
+                // A save from the future is rejected (falls back to a new game with a notice).
+                oldData.version = SaveStore.CurrentVersion + 1;
+                File.WriteAllText(store.SavePath, JsonUtility.ToJson(oldData, true));
+                SaveLoadResult future = store.Load();
+                Assert.That(future.Loaded, Is.False);
+                Assert.That(future.Failed, Is.True, "Unknown newer versions must be rejected.");
             }
             finally
             {

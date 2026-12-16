@@ -27,6 +27,7 @@ namespace GoldTon.Tests.PlayMode
         [UnitySetUp]
         public IEnumerator SetUp()
         {
+            Time.timeScale = 1f;
             PlayModeTestUtils.CleanPersistentState();
             _previousBackgroundBehavior = InputSystem.settings.backgroundBehavior;
             _previousUpdateMode = InputSystem.settings.updateMode;
@@ -113,6 +114,54 @@ namespace GoldTon.Tests.PlayMode
             float measuredSpeed = moved / Mathf.Max(0.01f, elapsed);
             Assert.That(moved, Is.GreaterThan(1.4f), "Holding W for 0.45 s at 4.16 m/s should move about 1.8 m.");
             Assert.That(measuredSpeed, Is.InRange(3.7f, 5.0f), $"Measured walking speed {measuredSpeed:0.00} m/s (old 3.2 m/s would be ~3.3 m/s).");
+        }
+
+        [UnityTest]
+        public IEnumerator Walker_HopsUpTerracedMound_WithJump()
+        {
+            // West mound (5 x 5 stepped heap, 0.5 m layers): column (row 0, col 2) is 2 cells tall, the column
+            // behind it (row 1, col 2) is 3 cells tall. Like in voxel digging games, 0.5 m ledges are hopped with Space.
+            _walker.RestorePose(new Vector3(-6.0f, 0.005f, -1.95f), 0f, 0f);
+            Physics.SyncTransforms();
+            yield return null;
+            int groundedFrames = 0;
+            for (int i = 0; i < 3000 && groundedFrames < 3; i++)
+            {
+                yield return null;
+                groundedFrames = _characterController.isGrounded ? groundedFrames + 1 : 0;
+            }
+
+            Assert.That(_characterController.isGrounded, Is.True, "The walker must start on solid ground behind the mound.");
+            Time.timeScale = 4f;
+            InputSystem.QueueStateEvent(_keyboard, new KeyboardState(Key.W));
+            InputSystem.Update();
+            float maxY = _walker.transform.position.y;
+            float walkUntil = Time.realtimeSinceStartup + 0.25f;
+            while (Time.realtimeSinceStartup < walkUntil)
+            {
+                maxY = Mathf.Max(maxY, _walker.transform.position.y);
+                yield return null;
+            }
+
+            // Hop up the ledge while still holding W.
+            InputSystem.QueueStateEvent(_keyboard, new KeyboardState(Key.W, Key.Space));
+            InputSystem.Update();
+            yield return null;
+            InputSystem.QueueStateEvent(_keyboard, new KeyboardState(Key.W));
+            InputSystem.Update();
+            float hopUntil = Time.realtimeSinceStartup + 1.1f;
+            while (Time.realtimeSinceStartup < hopUntil)
+            {
+                maxY = Mathf.Max(maxY, _walker.transform.position.y);
+                yield return null;
+            }
+
+            InputSystem.QueueStateEvent(_keyboard, new KeyboardState());
+            InputSystem.Update();
+            Time.timeScale = 1f;
+            yield return null;
+            Assert.That(maxY, Is.GreaterThan(1.2f), $"Holding W and jumping at the ledge must get the walker up the 0.5 m terraces. pos={_walker.transform.position} maxY={maxY}");
+            Assert.That(_walker.transform.position.z, Is.GreaterThan(-0.5f), "The walker moved onto the mound.");
         }
 
         [UnityTest]
