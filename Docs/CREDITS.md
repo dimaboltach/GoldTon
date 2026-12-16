@@ -59,6 +59,17 @@ Kenney Nature Kit (вариант «всё из одного пака», `GoldTo
 | --- | --- | --- | --- | --- | --- |
 | 10 иконок: gold-nuggets, gold-stack, coins-pile, gold-mine, miner, beach-bucket, empty-wood-bucket (Delapouite); trench-spade (Skoll); spade, locked-chest (Lorc) | Delapouite, Lorc, Skoll (game-icons.net) | https://game-icons.net/ | **CC BY 3.0** (`Docs/licenses/GameIcons/`) | Перекраска в 4 тона палитры (cream, gold, muted, dark), растеризация PNG 128×128 | HTML-прототип финального HUD/меню (иконки карточек улучшений, ветвей навыков, оборудования); в Unity — после Approval 1 |
 
+## Сгенерировано в проекте
+
+- Иконки слотов инструментов «Сердца горы» `icon-pick.png`, `icon-jack.png`,
+  `icon-dynamite.png`, `icon-drill.png`, `icon-cutter.png` (128×128 PNG) и
+  ранее `icon-shovel.png`, `icon-hand.png`, `icon-lock.png`, `icon-coin.png`,
+  `icon-nugget.png` нарисованы скриптами PIL в самом проекте (не сторонние
+  ассеты, атрибуция не требуется). Иконки `icon-pan/ejector/monitor.png`
+  прежней игры удалены.
+- Материалы `Materials/Stage1/Rock*.mat`, `GroundGrass.mat`, `PathDirt.mat`,
+  `FarHill.mat` — создаются `Act01SceneBuilder` на URP/Lit.
+
 ## Атрибуция (CC BY 3.0 / OFL)
 
 - **Иконки:** Delapouite, Lorc, Skoll — game-icons.net (CC BY 3.0), изменены

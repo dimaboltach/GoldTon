@@ -1,0 +1,382 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace GoldTon.World
+{
+    /// <summary>
+    /// Scene view of the voxel mountain: builds one mesh/collider per non-empty 8x8x8 voxel section
+    /// (organic Surface Nets rock, flat shaded, submeshes per material), rebuilds dirty sections after a dig,
+    /// and spawns short-lived physics debris chunks (irregular low-poly rocks) that tumble down the slope.
+    /// </summary>
+    public sealed class MountainView : MonoBehaviour
+    {
+        private sealed class Section
+        {
+            public GameObject Object;
+            public MeshFilter Filter;
+            public MeshRenderer Renderer;
+            public MeshCollider Collider;
+            public Mesh Mesh;
+            public bool Built;
+        }
+
+        private sealed class Debris
+        {
+            public GameObject Object;
+            public Rigidbody Body;
+            public float Age;
+            public float Life;
+            public Vector3 BaseScale;
+        }
+
+        [SerializeField] private int _seed = MountainGrid.DefaultSeed;
+        // 9 materials for rock ids 1..9: Soil, Sandstone, Clay, Shale, Granite, Basalt, GoldVein, Crystal, HeartGold.
+        [SerializeField] private Material[] _rockMaterials = new Material[RockCatalog.Count - 1];
+
+        private readonly Section[] _sections = new Section[MountainGrid.SectionsX * MountainGrid.SectionsY * MountainGrid.SectionsZ];
+        private readonly List<Debris> _debris = new List<Debris>();
+        private Mesh[] _debrisMeshes;
+        private Transform _sectionsRoot;
+        private Transform _debrisRoot;
+        private int _debrisCursor;
+        private const int MaxDebris = 42;
+
+        public MountainGrid Grid { get; private set; }
+
+        public bool IsInitialized { get; private set; }
+
+        public int NonEmptySectionCount { get; private set; }
+
+        public Material[] RockMaterials => _rockMaterials;
+
+        public void Configure(Material[] rockMaterials, int seed = MountainGrid.DefaultSeed)
+        {
+            _seed = seed;
+            if (rockMaterials != null && rockMaterials.Length > 0)
+            {
+                _rockMaterials = rockMaterials;
+            }
+        }
+
+        /// <summary>Generates the voxel grid (if needed) and builds all section meshes. Called from GameSession.Awake.</summary>
+        public void Initialize(MountainGrid existingGrid = null)
+        {
+            if (IsInitialized)
+            {
+                return;
+            }
+
+            Grid = existingGrid ?? new MountainGrid(_seed);
+            BuildRoots();
+            BuildAllSections();
+            IsInitialized = true;
+        }
+
+        /// <summary>Replaces the grid (after loading a save snapshot) and rebuilds every section.</summary>
+        public void RebuildWithGrid(MountainGrid grid)
+        {
+            Grid = grid ?? new MountainGrid(_seed);
+            if (_sectionsRoot == null)
+            {
+                BuildRoots();
+            }
+
+            BuildAllSections();
+            IsInitialized = true;
+        }
+
+        private void BuildRoots()
+        {
+            if (_sectionsRoot == null)
+            {
+                var root = new GameObject("Sections");
+                root.transform.SetParent(transform, false);
+                _sectionsRoot = root.transform;
+            }
+
+            if (_debrisRoot == null)
+            {
+                var root = new GameObject("Debris");
+                root.transform.SetParent(transform, false);
+                _debrisRoot = root.transform;
+            }
+
+            if (_debrisMeshes == null)
+            {
+                _debrisMeshes = new Mesh[3];
+                for (int i = 0; i < _debrisMeshes.Length; i++)
+                {
+                    _debrisMeshes[i] = SurfaceNetsMesher.CreateDebrisRockMesh(i, 0.24f);
+                }
+            }
+        }
+
+        private static int SectionIndex(int sx, int sy, int sz)
+        {
+            return sx + (MountainGrid.SectionsX * (sz + (MountainGrid.SectionsZ * sy)));
+        }
+
+        private void BuildAllSections()
+        {
+            NonEmptySectionCount = 0;
+            for (int sy = 0; sy < MountainGrid.SectionsY; sy++)
+            {
+                for (int sz = 0; sz < MountainGrid.SectionsZ; sz++)
+                {
+                    for (int sx = 0; sx < MountainGrid.SectionsX; sx++)
+                    {
+                        RebuildSection(sx, sy, sz);
+                    }
+                }
+            }
+        }
+
+        private void RebuildSection(int sx, int sy, int sz)
+        {
+            int index = SectionIndex(sx, sy, sz);
+            Section section = _sections[index];
+            SectionMeshData data = SurfaceNetsMesher.Build(Grid, sx, sy, sz);
+            if (data.IsEmpty)
+            {
+                if (section != null && section.Object != null)
+                {
+                    section.Object.SetActive(false);
+                }
+
+                return;
+            }
+
+            if (section == null)
+            {
+                var go = new GameObject("Section_" + sx + "_" + sy + "_" + sz);
+                go.transform.SetParent(_sectionsRoot, false);
+                go.transform.localPosition = new Vector3(
+                    MountainGrid.Origin.x + (sx * MountainGrid.SectionSize * MountainGrid.VoxelSize),
+                    sy * MountainGrid.SectionSize * MountainGrid.VoxelSize,
+                    MountainGrid.Origin.z + (sz * MountainGrid.SectionSize * MountainGrid.VoxelSize));
+                go.layer = 0;
+                section = new Section
+                {
+                    Object = go,
+                    Filter = go.AddComponent<MeshFilter>(),
+                    Renderer = go.AddComponent<MeshRenderer>(),
+                    Collider = go.AddComponent<MeshCollider>(),
+                    Mesh = new Mesh { name = "MountainSection_" + sx + "_" + sy + "_" + sz }
+                };
+                section.Mesh.MarkDynamic();
+                section.Filter.sharedMesh = section.Mesh;
+                section.Renderer.sharedMaterials = _rockMaterials;
+                section.Renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+                section.Renderer.receiveShadows = true;
+                _sections[index] = section;
+                NonEmptySectionCount++;
+            }
+
+            if (!section.Object.activeSelf)
+            {
+                section.Object.SetActive(true);
+            }
+
+            Mesh mesh = section.Mesh;
+            mesh.Clear();
+            mesh.SetVertices(data.Vertices);
+            int submeshCount = RockCatalog.Count - 1;
+            mesh.subMeshCount = submeshCount;
+            for (int i = 0; i < submeshCount; i++)
+            {
+                mesh.SetTriangles(data.Submeshes[i], i, false);
+            }
+
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            section.Renderer.sharedMaterials = _rockMaterials;
+            section.Collider.sharedMesh = null;
+            section.Collider.sharedMesh = mesh;
+        }
+
+        private void RebuildRegion(Vector3Int minVoxel, Vector3Int maxVoxel)
+        {
+            if (minVoxel.x > maxVoxel.x)
+            {
+                return;
+            }
+
+            int sx0 = Mathf.Clamp(Mathf.FloorToInt((minVoxel.x - 1) / (float)MountainGrid.SectionSize), 0, MountainGrid.SectionsX - 1);
+            int sx1 = Mathf.Clamp(maxVoxel.x / MountainGrid.SectionSize, 0, MountainGrid.SectionsX - 1);
+            int sy0 = Mathf.Clamp(Mathf.FloorToInt((minVoxel.y - 1) / (float)MountainGrid.SectionSize), 0, MountainGrid.SectionsY - 1);
+            int sy1 = Mathf.Clamp(maxVoxel.y / MountainGrid.SectionSize, 0, MountainGrid.SectionsY - 1);
+            int sz0 = Mathf.Clamp(Mathf.FloorToInt((minVoxel.z - 1) / (float)MountainGrid.SectionSize), 0, MountainGrid.SectionsZ - 1);
+            int sz1 = Mathf.Clamp(maxVoxel.z / MountainGrid.SectionSize, 0, MountainGrid.SectionsZ - 1);
+            for (int sy = sy0; sy <= sy1; sy++)
+            {
+                for (int sz = sz0; sz <= sz1; sz++)
+                {
+                    for (int sx = sx0; sx <= sx1; sx++)
+                    {
+                        RebuildSection(sx, sy, sz);
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Digs a sphere out of the mountain (hardness scaled by power), rebuilds touched sections and
+        /// returns the outcome (gold, counters, collapse, cave openings, dirty bounds).
+        /// </summary>
+        public DigResult Dig(Vector3 center, float radius, float power)
+        {
+            if (Grid == null)
+            {
+                return new DigResult();
+            }
+
+            // Remember which rock sits at the strike point for debris colours / sounds.
+            int hintMaterial = 0;
+            MountainGrid.WorldToVoxel(center, out int hx, out int hy, out int hz);
+            for (int ring = 0; ring <= 2 && hintMaterial == 0; ring++)
+            {
+                for (int dy = -ring; dy <= ring && hintMaterial == 0; dy++)
+                {
+                    for (int dz = -ring; dz <= ring && hintMaterial == 0; dz++)
+                    {
+                        for (int dx = -ring; dx <= ring && hintMaterial == 0; dx++)
+                        {
+                            int m = (int)Grid.GetMaterial(hx + dx, hy + dy, hz + dz);
+                            if (m != 0)
+                            {
+                                hintMaterial = m;
+                            }
+                        }
+                    }
+                }
+            }
+
+            DigResult result = Grid.DigSphere(center, radius, power);
+            if (!result.AnyChange)
+            {
+                return result;
+            }
+
+            RebuildRegion(result.DirtyMin, result.DirtyMax);
+            int debrisMaterial = result.CrystalVoxels > 0 ? (int)RockMaterial.Crystal
+                : result.HeartVoxels > 0 ? (int)RockMaterial.HeartGold
+                : result.VeinVoxels > 0 ? (int)RockMaterial.GoldVein
+                : hintMaterial != 0 ? hintMaterial : (int)RockMaterial.Soil;
+
+            int pieces = Mathf.Clamp(result.RemovedVoxels / 2, 1, 6);
+            SpawnDebris(center, pieces, 0.25f, 1.8f, radius * 0.6f, debrisMaterial, 0.65f, 1.15f);
+            if (result.CollapsedVoxels > 0)
+            {
+                int collapsePieces = Mathf.Clamp(2 + (result.CollapsedVoxels / 3), 2, 10);
+                SpawnDebris(result.CollapseCenter, collapsePieces, 0.9f, 2.4f, 1.4f, hintMaterial != 0 ? hintMaterial : (int)RockMaterial.Shale, 0.9f, 1.7f);
+            }
+
+            return result;
+        }
+
+        private void SpawnDebris(Vector3 origin, int count, float spread, float speed, float upBias, int material, float scaleMin, float scaleMax)
+        {
+            if (_debrisRoot == null || _debrisMeshes == null || _debrisMeshes.Length == 0)
+            {
+                return;
+            }
+
+            Color tint = DebrisColor(material);
+            for (int i = 0; i < count; i++)
+            {
+                Debris debris;
+                if (_debris.Count < MaxDebris)
+                {
+                    var go = new GameObject("DebrisRock");
+                    go.transform.SetParent(_debrisRoot, false);
+                    MeshFilter filter = go.AddComponent<MeshFilter>();
+                    filter.sharedMesh = _debrisMeshes[_debrisCursor % _debrisMeshes.Length];
+                    MeshRenderer renderer = go.AddComponent<MeshRenderer>();
+                    renderer.sharedMaterial = MaterialFor(material);
+                    renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+                    SphereCollider collider = go.AddComponent<SphereCollider>();
+                    collider.radius = 0.24f;
+                    Rigidbody body = go.AddComponent<Rigidbody>();
+                    body.mass = 0.6f;
+                    body.linearDamping = 0.15f;
+                    body.angularDamping = 0.4f;
+                    debris = new Debris { Object = go, Body = body };
+                    _debris.Add(debris);
+                    _debrisCursor++;
+                }
+                else
+                {
+                    debris = _debris[0];
+                    _debris.RemoveAt(0);
+                    _debris.Add(debris);
+                    if (debris.Object == null)
+                    {
+                        _debris.Remove(debris);
+                        continue;
+                    }
+                }
+
+                debris.Age = 0f;
+                debris.Life = 4.5f + Random.value * 1.5f;
+                float scale = Random.Range(scaleMin, scaleMax);
+                debris.BaseScale = new Vector3(scale, scale * Random.Range(0.75f, 1.1f), scale);
+                debris.Object.transform.localScale = debris.BaseScale;
+                debris.Object.transform.rotation = Random.rotationUniform;
+                Vector3 offset = Random.insideUnitSphere * spread;
+                debris.Object.transform.position = origin + offset;
+                debris.Object.SetActive(true);
+                Rigidbody bodyComponent = debris.Body;
+                if (bodyComponent != null)
+                {
+                    bodyComponent.linearVelocity = new Vector3(offset.x, 0f, offset.z).normalized * Random.Range(0.4f, speed) + (Vector3.up * Random.Range(0.6f, upBias + 1.4f));
+                    bodyComponent.angularVelocity = Random.insideUnitSphere * 6f;
+                    bodyComponent.WakeUp();
+                }
+
+                MeshRenderer meshRenderer = debris.Object.GetComponent<MeshRenderer>();
+                if (meshRenderer != null)
+                {
+                    // Slight per-rock tint via material color block is avoided; debris shares the rock material.
+                    meshRenderer.sharedMaterial = MaterialFor(material);
+                }
+            }
+        }
+
+        private Material MaterialFor(int material)
+        {
+            int index = Mathf.Clamp(material - 1, 0, _rockMaterials.Length - 1);
+            return _rockMaterials.Length > 0 ? _rockMaterials[index] : null;
+        }
+
+        private static Color DebrisColor(int material)
+        {
+            return Color.white;
+        }
+
+        private void Update()
+        {
+            float dt = Time.deltaTime;
+            for (int i = _debris.Count - 1; i >= 0; i--)
+            {
+                Debris debris = _debris[i];
+                if (debris.Object == null)
+                {
+                    _debris.RemoveAt(i);
+                    continue;
+                }
+
+                debris.Age += dt;
+                if (debris.Age >= debris.Life)
+                {
+                    Destroy(debris.Object);
+                    _debris.RemoveAt(i);
+                }
+                else if (debris.Age > debris.Life - 0.6f)
+                {
+                    float fade = Mathf.Clamp01((debris.Life - debris.Age) / 0.6f);
+                    debris.Object.transform.localScale = debris.BaseScale * fade;
+                }
+            }
+        }
+    }
+}

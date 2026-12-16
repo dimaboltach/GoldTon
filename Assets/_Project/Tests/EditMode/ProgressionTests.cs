@@ -1,15 +1,14 @@
 using System.Collections.Generic;
+using System.IO;
 using GoldTon.Economy;
 using GoldTon.Goals;
 using GoldTon.Progression;
+using GoldTon.Save;
 using NUnit.Framework;
 using UnityEngine;
 
 namespace GoldTon.Tests.EditMode
 {
-    /// <summary>
-    /// Stage 3.1: spendable coins, XP/levels, 5 upgrade cards x 5 levels, 15 skill nodes + 3 crowns, bonuses and goals.
-    /// </summary>
     public sealed class ProgressionTests
     {
         private static BalanceConfig CreateBalance()
@@ -18,73 +17,7 @@ namespace GoldTon.Tests.EditMode
         }
 
         [Test]
-        public void GoldLedger_SpendingCoins_DoesNotReduceMinedGold()
-        {
-            var ledger = new GoldLedger();
-            ledger.AddGold(300);
-            Assert.That(ledger.Coins, Is.EqualTo(300));
-            Assert.That(ledger.CanAfford(200), Is.True);
-            Assert.That(ledger.TrySpendCoins(200), Is.True);
-            Assert.That(ledger.Coins, Is.EqualTo(100));
-            Assert.That(ledger.TotalGoldDg, Is.EqualTo(300), "Spending coins must not reduce the mined gold counter.");
-            Assert.That(ledger.TrySpendCoins(101), Is.False);
-            Assert.That(ledger.Coins, Is.EqualTo(100));
-            Assert.Throws<System.ArgumentOutOfRangeException>(() => ledger.TrySpendCoins(-1));
-        }
-
-        [Test]
-        public void UpgradePrices_FollowGrowthCurve_AndBaseValues()
-        {
-            BalanceConfig balance = CreateBalance();
-            var ledger = new GoldLedger();
-            var progression = new PlayerProgression(balance, ledger);
-
-            int[][] expected =
-            {
-                new[] { 80, 136, 231, 393, 668 },
-                new[] { 120, 204, 347, 590, 1002 },
-                new[] { 140, 238, 405, 688, 1169 },
-                new[] { 180, 306, 520, 884, 1503 },
-                new[] { 160, 272, 462, 786, 1336 }
-            };
-
-            for (int card = 0; card < PlayerProgression.UpgradeCount; card++)
-            {
-                for (int level = 0; level < 5; level++)
-                {
-                    Assert.That(progression.GetUpgradePrice(card), Is.EqualTo(expected[card][level]), $"card {card} level {level}");
-                    ledger.AddGold(expected[card][level]);
-                    Assert.That(progression.TryBuyUpgrade(card), Is.True);
-                }
-
-                Assert.That(progression.GetUpgradeLevel(card), Is.EqualTo(5));
-                Assert.That(progression.GetUpgradePrice(card), Is.EqualTo(-1), "A maxed card has no next price.");
-                Assert.That(progression.TryBuyUpgrade(card), Is.False, "A maxed card cannot be bought again.");
-            }
-        }
-
-        [Test]
-        public void TryBuyUpgrade_RequiresEnoughCoins_AndSpendsThem()
-        {
-            BalanceConfig balance = CreateBalance();
-            var ledger = new GoldLedger();
-            var progression = new PlayerProgression(balance, ledger);
-            int purchasedEvents = 0;
-            progression.UpgradePurchased += _ => purchasedEvents++;
-
-            Assert.That(progression.TryBuyUpgrade(0), Is.False, "No coins: purchase must fail.");
-
-            ledger.AddGold(100);
-            Assert.That(progression.TryBuyUpgrade(0), Is.True, "Hands level 1 costs 80.");
-            Assert.That(progression.GetUpgradeLevel(0), Is.EqualTo(1));
-            Assert.That(ledger.Coins, Is.EqualTo(20));
-            Assert.That(ledger.TotalGoldDg, Is.EqualTo(100));
-            Assert.That(progression.TryBuyUpgrade(0), Is.False, "Second level costs 136, only 20 coins left.");
-            Assert.That(purchasedEvents, Is.EqualTo(1));
-        }
-
-        [Test]
-        public void XpLevels_UseThresholds_AndGrantSkillPoints()
+        public void Levels_OneToTwenty_GrantNineteenPoints_AndCapAtMax()
         {
             BalanceConfig balance = CreateBalance();
             var ledger = new GoldLedger();
@@ -93,129 +26,129 @@ namespace GoldTon.Tests.EditMode
             progression.LevelGained += levels.Add;
 
             Assert.That(progression.Level, Is.EqualTo(1));
-            Assert.That(progression.XpNextThreshold, Is.EqualTo(50));
-
-            progression.AddGoldXp(499);
-            Assert.That(progression.Xp, Is.EqualTo(49), "Gold XP floors to full grams.");
-            Assert.That(progression.Level, Is.EqualTo(1));
-
-            progression.AddGoldXp(500);
-            Assert.That(progression.Xp, Is.EqualTo(50));
-            Assert.That(progression.Level, Is.EqualTo(2));
-            Assert.That(progression.EarnedPoints, Is.EqualTo(1));
-            Assert.That(levels, Is.EqualTo(new[] { 2 }));
-
-            progression.AddXp(99);
-            Assert.That(progression.Level, Is.EqualTo(2), "149 XP is still level 2.");
-            Assert.That(progression.Xp, Is.EqualTo(149));
-            Assert.That(levels, Is.EqualTo(new[] { 2 }));
-
+            Assert.That(progression.MaxLevel, Is.EqualTo(20));
+            progression.AddXp(1099);
+            Assert.That(progression.Level, Is.EqualTo(5));
+            Assert.That(progression.EarnedPoints, Is.EqualTo(4));
             progression.AddXp(1);
-            Assert.That(progression.Level, Is.EqualTo(3), "150 XP reaches level 3.");
-            Assert.That(progression.EarnedPoints, Is.EqualTo(2));
-            Assert.That(levels, Is.EqualTo(new[] { 2, 3 }));
-            Assert.That(progression.XpNextThreshold, Is.EqualTo(350));
+            Assert.That(progression.Level, Is.EqualTo(6));
+            Assert.That(progression.EarnedPoints, Is.EqualTo(5));
+            Assert.That(levels, Is.EqualTo(new[] { 2, 3, 4, 5, 6 }));
 
-            // Full version: 20 levels (thresholds up to 217 000 XP).
-            progression.AddXp(5000);
-            Assert.That(progression.Level, Is.EqualTo(9), "5 150 XP reaches level 9.");
-            Assert.That(progression.EarnedPoints, Is.EqualTo(8), "Levels 2..9 give 8 points.");
-            Assert.That(progression.Xp, Is.EqualTo(5150));
-            Assert.That(progression.IsMaxLevel, Is.False);
-            Assert.That(progression.XpNextThreshold, Is.EqualTo(5800));
-
-            progression.AddXp(300000);
+            progression.AddXp(500000);
             Assert.That(progression.Level, Is.EqualTo(20));
             Assert.That(progression.IsMaxLevel, Is.True);
             Assert.That(progression.EarnedPoints, Is.EqualTo(19), "Levels 2..20 give 19 points.");
             Assert.That(progression.Xp, Is.EqualTo(217000), "XP is capped at the last threshold.");
             progression.AddXp(100);
-            Assert.That(progression.Level, Is.EqualTo(20));
-            Assert.That(progression.EarnedPoints, Is.EqualTo(19), "No further levels after the cap.");
+            Assert.That(progression.EarnedPoints, Is.EqualTo(19));
         }
 
         [Test]
-        public void Skills_InvestResetAndCrownRules()
+        public void GoldXp_IsOnePerFullGram_WithFractionalCarry()
+        {
+            BalanceConfig balance = CreateBalance();
+            var ledger = new GoldLedger();
+            ledger.AddGold(105L);
+            var progression = new PlayerProgression(balance, ledger);
+            progression.AddGoldXp(105L);
+            Assert.That(progression.Xp, Is.EqualTo(10));
+            ledger.AddGold(45L);
+            progression.AddGoldXp(ledger.TotalGoldDg);
+            Assert.That(progression.Xp, Is.EqualTo(15));
+        }
+
+        [Test]
+        public void Upgrades_ElevenCards_FiftyFiveLevels_WithBonuses()
         {
             BalanceConfig balance = CreateBalance();
             var ledger = new GoldLedger();
             var progression = new PlayerProgression(balance, ledger);
-            ledger.AddGold(1500);
-            progression.AddGoldXp(1500);
-            Assert.That(progression.FreePoints, Is.EqualTo(2), "Level 3 gives two points.");
+            Assert.That(PlayerProgression.UpgradeCount, Is.EqualTo(11));
+            Assert.That(PlayerProgression.TotalUpgradePurchases, Is.EqualTo(55));
+            Assert.That(PlayerProgression.GetUpgradeDef(0).Name, Is.EqualTo("Кирка"));
+            Assert.That(PlayerProgression.GetUpgradeDef(0).Tab, Is.EqualTo(UpgradeTab.Tools));
+            Assert.That(PlayerProgression.GetUpgradeDef(7).TabName, Is.EqualTo("Снаряжение"));
+            Assert.That(PlayerProgression.GetUpgradeDef(9).TabName, Is.EqualTo("Удача"));
+            Assert.That(PlayerProgression.GetUpgradeDef(3).Name, Is.EqualTo("Динамит"));
+            Assert.That(PlayerProgression.GetUpgradeDef(5).Name, Is.EqualTo("Плазменный резак"));
 
-            Assert.That(progression.TryInvestSkill(0), Is.True, "Хват rank 1");
-            Assert.That(progression.TryInvestSkill(0), Is.True, "Хват rank 2");
-            Assert.That(progression.TryInvestSkill(0), Is.False, "Passive max rank is 2.");
-            Assert.That(progression.FreePoints, Is.EqualTo(0));
-            Assert.That(progression.TryInvestSkill(1), Is.False, "No free points left.");
+            ledger.AddGold(100000L);
+            Assert.That(progression.GetUpgradePrice(0), Is.EqualTo(80));
+            Assert.That(progression.TryBuyUpgrade(0), Is.True);
+            Assert.That(progression.GetUpgradeLevel(0), Is.EqualTo(1));
+            Assert.That(progression.PickPowerBp, Is.EqualTo(1000));
+            Assert.That(progression.PickRadiusBp, Is.EqualTo(600));
+            Assert.That(progression.GetToolPowerBp(ToolId.Pick), Is.EqualTo(1000));
+            Assert.That(progression.GetUpgradePrice(0), Is.EqualTo(136));
 
-            Assert.That(progression.CanInvestSkill(4, out string reason), Is.False);
-            Assert.That(reason, Is.EqualTo("Нужно 4 очка в ветке").Or.EqualTo("Нет свободных очков"));
+            // Buy the pick to max: 5 levels, then the card is maxed out.
+            for (int i = 0; i < 4; i++)
+            {
+                Assert.That(progression.TryBuyUpgrade(0), Is.True);
+            }
 
-            // Reset returns every point.
-            Assert.That(progression.TryResetSkills(), Is.True);
-            Assert.That(progression.FreePoints, Is.EqualTo(2));
-            Assert.That(progression.GetSkillRank(0), Is.EqualTo(0));
+            Assert.That(progression.GetUpgradeLevel(0), Is.EqualTo(5));
+            Assert.That(progression.GetUpgradePrice(0), Is.EqualTo(-1));
+            Assert.That(progression.TryBuyUpgrade(0), Is.False);
+            Assert.That(progression.GetToolPowerBp(ToolId.Pick), Is.EqualTo(5000));
 
-            // A crown needs 4 points in its branch.
-            progression.AddXp(1800);
-            Assert.That(progression.Level, Is.EqualTo(7), "1 950 XP reaches level 7.");
-            Assert.That(progression.FreePoints, Is.EqualTo(6), "Level 7 gives 6 points in total.");
-            Assert.That(progression.IsCrownAvailable(4), Is.False);
-            Assert.That(progression.TryInvestSkill(4), Is.False, "Crown is locked until the branch has 4 points.");
+            Assert.That(progression.TryBuyUpgrade(3), Is.True, "Dynamite card.");
+            Assert.That(progression.DynamiteRadiusBp, Is.EqualTo(1000));
+            Assert.That(progression.DynamiteCooldownReductionBp, Is.EqualTo(800));
+            Assert.That(progression.TryBuyUpgrade(7), Is.True, "Lamp card.");
+            Assert.That(progression.VeinGoldBp, Is.EqualTo(600));
+            Assert.That(progression.SenseRadiusBp, Is.EqualTo(1000));
+            Assert.That(progression.TryBuyUpgrade(9), Is.True, "Luck card.");
+            Assert.That(progression.RockGoldBp, Is.EqualTo(600));
+            Assert.That(progression.TotalUpgradeLevels, Is.EqualTo(8));
+            Assert.That(progression.TryBuyUpgrade(11), Is.False, "Unknown card index.");
 
+            // Heavy tool penalty is softened by the boots upgrade.
+            Assert.That(progression.HeavyToolMultiplier(ToolId.Cutter, 0.78f), Is.EqualTo(0.78f).Within(0.001f));
+            Assert.That(progression.TryBuyUpgrade(8), Is.True);
+            Assert.That(progression.HeavyToolMultiplier(ToolId.Cutter, 0.78f), Is.EqualTo(1f - (0.22f * 0.85f)).Within(0.001f));
+            Assert.That(progression.WalkSpeedBp, Is.EqualTo(600));
+        }
+
+        [Test]
+        public void Skills_InvestResetAndCrowns_Work()
+        {
+            BalanceConfig balance = CreateBalance();
+            var ledger = new GoldLedger();
+            var progression = new PlayerProgression(balance, ledger);
+            progression.AddXp(1950); // level 7: 6 points
+            Assert.That(progression.Level, Is.EqualTo(7));
+            Assert.That(progression.FreePoints, Is.EqualTo(6));
+            Assert.That(progression.IsCrownAvailable(4), Is.False, "A crown needs 4 points in its branch.");
+            Assert.That(progression.TryInvestSkill(4), Is.False);
+
+            Assert.That(progression.TryInvestSkill(1), Is.True, "Крепкий замах rank 1.");
+            Assert.That(progression.ToolSpeedSkillBp, Is.EqualTo(800));
+            Assert.That(progression.ToolPowerSkillBp, Is.EqualTo(600));
+            Assert.That(progression.GetToolSpeedBp(ToolId.Pick), Is.EqualTo(800));
             Assert.That(progression.TryInvestSkill(0), Is.True);
-            Assert.That(progression.TryInvestSkill(1), Is.True);
             Assert.That(progression.TryInvestSkill(2), Is.True);
             Assert.That(progression.TryInvestSkill(3), Is.True);
             Assert.That(progression.BranchPoints(0), Is.EqualTo(4));
             Assert.That(progression.IsCrownAvailable(4), Is.True);
-            Assert.That(progression.FreePoints, Is.EqualTo(2));
-            Assert.That(progression.TryInvestSkill(4), Is.True, "Crown costs the fifth point.");
-            Assert.That(progression.GetSkillRank(4), Is.EqualTo(1));
+            Assert.That(progression.TryInvestSkill(4), Is.True);
+            Assert.That(progression.IsCrownLearned(4), Is.True);
             Assert.That(progression.FreePoints, Is.EqualTo(1));
-            Assert.That(progression.TryInvestSkill(4), Is.False, "Crown is a one-time node.");
+            Assert.That(progression.TryInvestSkill(4), Is.False, "Crown is one-time.");
+
+            // Passive effects: pickup, gold, XP bonus, sense, nugget chance.
+            Assert.That(progression.PickupRadiusBp, Is.EqualTo(1500));
+            Assert.That(progression.RockGoldBp, Is.EqualTo(400));
+            Assert.That(progression.TryInvestSkill(5), Is.True);
+            Assert.That(progression.SenseRadiusBp, Is.EqualTo(3000));
             Assert.That(progression.TryResetSkills(), Is.True);
             Assert.That(progression.FreePoints, Is.EqualTo(6));
-        }
+            Assert.That(progression.GetSkillRank(0), Is.EqualTo(0));
+            Assert.That(progression.TryInvestSkill(9), Is.False, "Crown unavailable after reset.");
 
-        [Test]
-        public void Bonuses_ApplyUpgradesAndSkills()
-        {
-            BalanceConfig balance = CreateBalance();
-            var ledger = new GoldLedger();
-            var progression = new PlayerProgression(balance, ledger);
-
-            Assert.That(progression.PanWashSeconds, Is.EqualTo(7f).Within(0.0001f));
-            Assert.That(progression.SluiceCapacity, Is.EqualTo(5));
-            Assert.That(progression.CreditedPanGold(20), Is.EqualTo(20));
-
-            ledger.AddGold(5000);
-            progression.AddGoldXp(5000);
-
-            Assert.That(progression.TryBuyUpgrade(1), Is.True, "Pan level 1: +8 % speed, +1 % extraction.");
-            Assert.That(progression.PanWashSeconds, Is.EqualTo(7f / 1.08f).Within(0.001f));
-            Assert.That(progression.CreditedPanGold(200), Is.EqualTo(202));
-
-            Assert.That(progression.TryBuyUpgrade(2), Is.True, "Shovel level 1: +8 % dig speed, +6 % gold.");
-            Assert.That(progression.ShovelDigSeconds, Is.EqualTo(1.2f / 1.08f).Within(0.001f));
-            Assert.That(progression.CreditedShovelGold(40), Is.EqualTo(42));
-
-            Assert.That(progression.TryBuyUpgrade(3), Is.True, "Sluice level 1: +6 % speed and +1 load.");
-            Assert.That(progression.SluiceCapacity, Is.EqualTo(6));
-            Assert.That(progression.SluiceWashSeconds, Is.EqualTo(12f / 1.06f).Within(0.001f));
-            Assert.That(progression.TryBuyUpgrade(3), Is.True, "Sluice level 2: still 6 loads.");
-            Assert.That(progression.SluiceCapacity, Is.EqualTo(6));
-            Assert.That(progression.TryBuyUpgrade(3), Is.True, "Sluice level 3: 7 loads.");
-            Assert.That(progression.SluiceCapacity, Is.EqualTo(7));
-
-            Assert.That(progression.TryInvestSkill(10), Is.True, "Лёгкий шаг: +8 % walk speed.");
-            Assert.That(progression.WalkSpeedMultiplier, Is.EqualTo(1.08f).Within(0.0001f));
-
-            Assert.That(progression.TryInvestSkill(13), Is.True, "Кураж: +5 % to all gold.");
-            Assert.That(progression.NuggetGoldBp, Is.EqualTo(500));
-            Assert.That(progression.CreditedNuggetGold(50), Is.EqualTo(53));
+            progression.GrantBonusPoint();
+            Assert.That(progression.EarnedPoints, Is.EqualTo(7));
         }
 
         [Test]
@@ -228,107 +161,122 @@ namespace GoldTon.Tests.EditMode
 
             GoalView first = goals.GetCurrentGoal();
             Assert.That(first.Number, Is.EqualTo(1));
-            Assert.That(first.Title, Is.EqualTo("Первые крупинки"));
-            Assert.That(first.Total, Is.EqualTo(10), "Seven Verkhovye goals + three Porog goals of the full version.");
+            Assert.That(first.Total, Is.EqualTo(10));
+            Assert.That(first.Title, Is.EqualTo("Первый удар"));
 
-            // Buying an upgrade before goal 4 is active must count retroactively.
-            goals.RegisterPurchase();
-            for (int i = 0; i < balance.GoalNuggets; i++)
-            {
-                goals.RegisterNugget();
-            }
+            // Gold earned before the first strike is credited retroactively for goal 2.
+            goals.RegisterTotalGold(300);
+            Assert.That(completed, Is.Empty, "Goal 2 waits for the first broken block.");
+            goals.RegisterBlocks(1);
+            Assert.That(completed, Is.EqualTo(new[] { 0, 1 }), "First strike completes goal 1, retroactive gold completes goal 2.");
+            Assert.That(goals.ActiveIndex, Is.EqualTo(2));
+            Assert.That(goals.GetCurrentGoal().Title, Is.EqualTo("Золотая жила"));
 
-            Assert.That(completed, Is.EqualTo(new[] { 0 }), "Only goal 1 completes; goal 4 is still locked behind 2 and 3.");
-            Assert.That(goals.GetCurrentGoal().Number, Is.EqualTo(2));
-            Assert.That(goals.GetCurrentGoal().Progress, Is.EqualTo(0f));
+            goals.RegisterVeinVoxels(1);
+            Assert.That(goals.ActiveIndex, Is.EqualTo(3));
+            Assert.That(goals.GetCurrentGoal().Title, Is.EqualTo("Тайны внутри"));
+            goals.RegisterCavesOpened(1);
+            Assert.That(goals.ActiveIndex, Is.EqualTo(4));
+            goals.RegisterArtifactsFound(1);
+            Assert.That(goals.ActiveIndex, Is.EqualTo(5));
 
-            goals.RegisterPanGold(200);
-            goals.RegisterPanGold(300);
-            Assert.That(completed, Is.EqualTo(new[] { 0, 1 }));
-            Assert.That(goals.GetCurrentGoal().Number, Is.EqualTo(3));
-            Assert.That(goals.GetCurrentGoal().ProgressText, Is.EqualTo("0 / 3 загрузки"));
+            goals.RegisterDepth(2.5f);
+            Assert.That(goals.ActiveIndex, Is.EqualTo(5), "2.5 m is not deep enough for the 5 m goal.");
+            Assert.That(goals.GetCurrentGoal().Progress, Is.EqualTo(0.5f).Within(0.001f));
+            Assert.That(goals.GetCurrentGoal().ProgressText, Is.EqualTo("глубина 2,5 / 5,0 м"));
+            goals.RegisterDepth(5.1f);
+            Assert.That(goals.ActiveIndex, Is.EqualTo(6));
+            Assert.That(goals.GetCurrentGoal().ProgressText, Is.EqualTo("30 / 1 000 г"));
 
-            goals.RegisterWashedLoads(2);
-            Assert.That(goals.ActiveIndex, Is.EqualTo(2), "Goal 3 also needs the sluice installed.");
-            goals.RegisterSluiceInstalled();
-            Assert.That(goals.ActiveIndex, Is.EqualTo(2), "Sluice installed, but only 2 of 3 loads are washed so far.");
-            Assert.That(goals.GetCurrentGoal().Number, Is.EqualTo(3));
-
-            goals.RegisterWashedLoads(3);
-            Assert.That(completed, Is.EqualTo(new[] { 0, 1, 2, 3 }), "Retroactive purchase completes goal 4 immediately.");
-            Assert.That(goals.GetCurrentGoal().Number, Is.EqualTo(5));
-
-            goals.RegisterRichTaken();
-            Assert.That(goals.GetCurrentGoal().Number, Is.EqualTo(6));
-            goals.RegisterSkillPointsSpent(1);
-            Assert.That(goals.GetCurrentGoal().Number, Is.EqualTo(7));
-
-            goals.RegisterTotalGold(balance.GoalGoldDg - 1);
-            Assert.That(goals.IsCompleted(6), Is.False);
-            goals.RegisterTotalGold(balance.GoalGoldDg);
-            Assert.That(goals.IsCompleted(6), Is.True, "1 kg closes the Verkhovye but does not end the full version.");
-            Assert.That(goals.AllDone, Is.False);
-            Assert.That(goals.CompletedCount, Is.EqualTo(7));
-            Assert.That(completed, Is.EqualTo(new[] { 0, 1, 2, 3, 4, 5, 6 }));
+            goals.RegisterTotalGold(10000);
             Assert.That(goals.ActiveIndex, Is.EqualTo(7));
-
-            // Act 2 "Porog": goal 8 = soften a hard stratum, goal 9 = dig down to the bottom of the Gold Mountain
-            // (5 strata = 2.5 m), goal 10 = 20 kg mined in total.
-            GoalView softenGoal = goals.GetCurrentGoal();
-            Assert.That(softenGoal.Number, Is.EqualTo(8));
-            Assert.That(softenGoal.Total, Is.EqualTo(10));
-            Assert.That(softenGoal.Title, Is.EqualTo("Твёрдый пласт"));
-            goals.RegisterSoften();
-            Assert.That(goals.IsCompleted(7), Is.True);
+            Assert.That(goals.GetCurrentGoal().Title, Is.EqualTo("Кристаллы"));
+            goals.RegisterCrystalVoxels(4);
+            Assert.That(goals.ActiveIndex, Is.EqualTo(7));
+            goals.RegisterCrystalVoxels(5);
             Assert.That(goals.ActiveIndex, Is.EqualTo(8));
-            GoalView depthGoal = goals.GetCurrentGoal();
-            Assert.That(depthGoal.Number, Is.EqualTo(9));
-            Assert.That(depthGoal.Title, Is.EqualTo("Дно горы"));
-            Assert.That(depthGoal.Progress, Is.EqualTo(0f));
-            Assert.That(depthGoal.ProgressText, Is.EqualTo("глубина 0,0 / 2,5 м"));
-
-            goals.RegisterDepthLayers(3);
-            Assert.That(goals.ActiveIndex, Is.EqualTo(8), "Three strata is 1.5 m of the 2.5 m depth goal.");
-            Assert.That(goals.GetCurrentGoal().Progress, Is.EqualTo(0.6f).Within(0.001f));
-            Assert.That(goals.GetCurrentGoal().ProgressText, Is.EqualTo("глубина 1,5 / 2,5 м"));
-            goals.RegisterDepthLayers(5);
-            Assert.That(goals.IsCompleted(8), Is.True, "Taking rock from the 5th stratum (the vein core) reaches the bottom.");
+            Assert.That(goals.GetCurrentGoal().Title, Is.EqualTo("Коллекционер"));
+            goals.RegisterArtifactsFound(2);
+            Assert.That(goals.ActiveIndex, Is.EqualTo(8), "Two findings are not enough for the collector goal.");
+            goals.RegisterArtifactsFound(3);
             Assert.That(goals.ActiveIndex, Is.EqualTo(9));
-            GoalView porogGoal = goals.GetCurrentGoal();
-            Assert.That(porogGoal.Number, Is.EqualTo(10));
-            Assert.That(porogGoal.Title, Is.EqualTo("Тонна? Пока 20 кг"));
-            Assert.That(porogGoal.ProgressText, Is.EqualTo("1 000 / 20 000 г"));
+            Assert.That(goals.GetCurrentGoal().Title, Is.EqualTo("Сердце горы"));
 
-            goals.RegisterTotalGold(balance.GoalAct2GoldDg - 1);
-            Assert.That(goals.IsCompleted(9), Is.False);
-            goals.RegisterTotalGold(balance.GoalAct2GoldDg);
+            goals.RegisterHeartBroken();
             Assert.That(goals.AllDone, Is.True);
             Assert.That(goals.CompletedCount, Is.EqualTo(10));
-            Assert.That(completed, Is.EqualTo(new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 }));
             Assert.That(goals.GetCurrentGoal().AllDone, Is.True);
-            Assert.That(goals.GetCurrentGoal().ProgressText, Is.EqualTo("Порог пройден"));
+            Assert.That(goals.GetCurrentGoal().ProgressText, Is.EqualTo("Сердце горы вскрыто"));
+        }
 
-            // Softening and deep digging before Act 2 opens are remembered and credited retroactively.
-            var retro = new GoalSystem(balance);
-            retro.RegisterSoften();
-            retro.RegisterDepthLayers(5);
-            Assert.That(retro.ActiveIndex, Is.EqualTo(0), "Act 2 goals wait for the seven Verkhovye goals.");
-            for (int i = 0; i < balance.GoalNuggets; i++)
+        [Test]
+        public void SaveStore_Version4_RoundTrip_RejectsOldAndFutureVersions_AndFallsBackToBackup()
+        {
+            string directory = Path.Combine(Application.dataPath, "..", "Temp", "GoldTonSaveTests");
+            if (Directory.Exists(directory)) Directory.Delete(directory, true);
+
+            try
             {
-                retro.RegisterNugget();
-            }
+                var store = new SaveStore(directory);
+                Assert.That(SaveStore.CurrentVersion, Is.EqualTo(4));
+                var data = new SaveData
+                {
+                    totalGoldDg = 12345L,
+                    coins = 6789L,
+                    level = 7,
+                    xp = 2600,
+                    earnedPoints = 6,
+                    spentPoints = 2,
+                    goldXpApplied = 1000,
+                    upgradeLevels = new[] { 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+                    skillRanks = new[] { 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+                    goalActiveIndex = 4,
+                    goalCompleted = new[] { true, true, true, false, false, false, false, false, false, false },
+                    mountainData = new byte[] { 0, 10, 2, 5, 9, 1 },
+                    mountainOpenedCaveMask = 3,
+                    mountainBlocksBroken = 42,
+                    artifactCollected = new[] { true, false },
+                    nuggetCollected = new[] { false, true },
+                    playerX = 1.5f,
+                    playerY = 0.1f,
+                    playerZ = -8f
+                };
+                Assert.That(store.Save(data), Is.True);
+                SaveLoadResult loaded = store.Load();
+                Assert.That(loaded.Loaded, Is.True);
+                Assert.That(loaded.Data.totalGoldDg, Is.EqualTo(12345L));
+                Assert.That(loaded.Data.upgradeLevels[0], Is.EqualTo(2));
+                Assert.That(loaded.Data.mountainData, Is.EqualTo(new byte[] { 0, 10, 2, 5, 9, 1 }));
+                Assert.That(loaded.Data.mountainOpenedCaveMask, Is.EqualTo(3));
+                Assert.That(loaded.Data.version, Is.EqualTo(4));
 
-            retro.RegisterPanGold(balance.GoalPanGoldDg);
-            retro.RegisterSluiceInstalled();
-            retro.RegisterWashedLoads(balance.GoalSluiceLoads);
-            retro.RegisterPurchase();
-            retro.RegisterRichTaken();
-            retro.RegisterSkillPointsSpent(1);
-            retro.RegisterTotalGold(balance.GoalGoldDg);
-            Assert.That(retro.IsCompleted(6), Is.True);
-            Assert.That(retro.IsCompleted(7), Is.True, "A soften registered earlier completes goal 8 right after goal 7.");
-            Assert.That(retro.IsCompleted(8), Is.True, "Depth reached earlier completes goal 9 right away as well.");
-            Assert.That(retro.ActiveIndex, Is.EqualTo(9));
+                // Backup fallback: a second save keeps the first as .bak; corrupting the primary loads the backup.
+                data.totalGoldDg = 22222L;
+                Assert.That(store.Save(data), Is.True);
+                File.WriteAllText(store.SavePath, "{ broken json");
+                SaveLoadResult backup = store.Load();
+                Assert.That(backup.Loaded, Is.True);
+                Assert.That(backup.UsedBackup, Is.True);
+                Assert.That(backup.Data.totalGoldDg, Is.EqualTo(12345L));
+
+                // Old river-era saves (v3) and future versions (v5) are rejected: a new game starts.
+                store.Save(data);
+                string json = File.ReadAllText(store.SavePath);
+                File.WriteAllText(store.SavePath, json.Replace("\"version\": 4", "\"version\": 3"));
+                SaveLoadResult old = store.Load();
+                Assert.That(old.Loaded, Is.False);
+                Assert.That(old.Failed, Is.True, "A v3 save belongs to the river-era game and is rejected.");
+
+                File.Delete(store.BackupPath);
+                File.WriteAllText(store.SavePath, json.Replace("\"version\": 4", "\"version\": 5"));
+                SaveLoadResult future = store.Load();
+                Assert.That(future.Loaded, Is.False);
+                Assert.That(future.Failed, Is.True);
+            }
+            finally
+            {
+                if (Directory.Exists(directory)) Directory.Delete(directory, true);
+            }
         }
     }
 }

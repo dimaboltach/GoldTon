@@ -19,8 +19,8 @@ namespace GoldTon.Save
     /// </summary>
     public sealed class SaveStore
     {
-        public const int CurrentVersion = 3;
-        public const int MinimumMigratableVersion = 1;
+        public const int CurrentVersion = 4;
+        public const int MinimumMigratableVersion = 4;
         public const string SaveFileName = "save_v1.json";
         public const string BackupFileName = "save_v1.bak.json";
         public const string TempFileName = "save_v1.tmp.json";
@@ -128,12 +128,11 @@ namespace GoldTon.Save
                     return null;
                 }
 
-                if (data.version < CurrentVersion)
+                // Version 4 is the «Сердце горы» world: older river-era saves (v1-v3) describe a different game
+                // and are rejected (a new game starts with a notice).
+                if (data.version != CurrentVersion)
                 {
-                    // v1 -> v2: softened cell flags and 20-level progression.
-                    // v2 -> v3: layered mounds / Gold Mountain (full slot snapshots, depth goal fields); older
-                    // deposits without a full snapshot keep default empty arrays and stay hard / freshly generated.
-                    data.version = CurrentVersion;
+                    return null;
                 }
 
                 return data;

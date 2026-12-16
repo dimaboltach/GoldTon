@@ -521,10 +521,7 @@
 }
 
 .slot-icon--hand { background-image: url("Icons/icon-hand.png"); }
-.slot-icon--pan { background-image: url("Icons/icon-pan.png"); }
 .slot-icon--shovel { background-image: url("Icons/icon-shovel.png"); }
-.slot-icon--ejector { background-image: url("Icons/icon-ejector.png"); }
-.slot-icon--monitor { background-image: url("Icons/icon-monitor.png"); }
 .slot-icon--lock {
     width: 28px;
     height: 28px;
@@ -1281,3 +1278,39 @@
 .final-confirm { width: 680px; margin-top: 18px; }
 .final-actions .btn { margin-left: 7px; margin-right: 7px; }
 .final-note { margin-top: 24px; font-size: 14.5px; color: rgba(242, 233, 212, 0.52); -unity-text-align: upper-center; }
+
+/* ---------- «Сердце горы»: new tool slots and compact wrapping upgrade cards ---------- */
+.slot-icon--pick { background-image: url("Icons/icon-pick.png"); }
+.slot-icon--jack { background-image: url("Icons/icon-jack.png"); }
+.slot-icon--dynamite { background-image: url("Icons/icon-dynamite.png"); }
+.slot-icon--drill { background-image: url("Icons/icon-drill.png"); }
+.slot-icon--cutter { background-image: url("Icons/icon-cutter.png"); }
+.card-icon--miner { background-image: url("Icons/ui-gold/miner.png"); }
+.card-icon--coins { background-image: url("Icons/ui-gold/coins-pile.png"); }
+.card-icon--chest { background-image: url("Icons/ui-gold/locked-chest.png"); }
+.card-icon--beach { background-image: url("Icons/ui-gold/beach-bucket.png"); }
+.cards { flex-direction: row; flex-wrap: wrap; align-items: flex-start; align-content: flex-start; height: 516px; }
+.card {
+    width: 262px;
+    height: 246px;
+    margin-right: 13px;
+    margin-bottom: 12px;
+    padding-top: 12px;
+    padding-bottom: 10px;
+    padding-left: 12px;
+    padding-right: 12px;
+}
+.card-icon { width: 40px; height: 40px; border-radius: 10px; margin-right: 9px; }
+.card-icon-image { width: 26px; height: 26px; }
+.card-name { font-size: 16px; }
+.card-tab { font-size: 10px; margin-top: 1px; }
+.pips { margin-top: 7px; }
+.pip { width: 7px; height: 7px; margin-right: 5px; margin-left: 1px; }
+.card-level { margin-top: 6px; font-size: 12px; }
+.card-effect { margin-top: 5px; font-size: 11.5px; }
+.card-next { margin-top: 5px; padding-top: 5px; font-size: 11.5px; }
+.card-buy { padding-top: 6px; }
+.price-icon { width: 18px; height: 18px; margin-right: 5px; }
+.price-value { font-size: 15px; }
+.price-missing { font-size: 11px; }
+.card-buy .btn { font-size: 12px; padding-left: 10px; padding-right: 10px; padding-top: 5px; padding-bottom: 5px; }

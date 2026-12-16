@@ -8,21 +8,19 @@ using UnityEngine.UIElements;
 namespace GoldTon.UI
 {
     /// <summary>
-    /// In-game HUD (UI Toolkit) transferred from the approved final HTML prototype: goal, total gold,
-    /// coins/level/XP, crosshair with progress ring, hint card, toasts, 7 tool slots, contextual hint
-    /// and two-column key hints. Updated only from GameSession events, never polled in Update.
+    /// In-game HUD (UI Toolkit): goal (top-left), mined gold + depth bar (top-center), coins/level/XP (top-right),
+    /// crosshair with progress ring, hint card, toasts, 7 tool slots, contextual hints and key hints.
+    /// Updated only from GameSession events, never polled in Update.
     /// </summary>
     [RequireComponent(typeof(UIDocument))]
     public sealed class HudView : MonoBehaviour
     {
-        private const int ToolSlotCount = 7;
-        private const int UnlockedToolSlots = 3;
+        private const int ToolSlotCount = ToolCatalog.ToolCount;
         private const int MaxToasts = 5;
         private const long ToastLifetimeMs = 2600;
 
-        private static readonly string[] SlotLabels = { "Руки", "Лоток", "Лопата", "Эжектор", "Гидромонитор", "Гидрофреза", "Драга" };
-        private static readonly string[] SlotIconClasses = { "slot-icon--hand", "slot-icon--pan", "slot-icon--shovel", "slot-icon--ejector", "slot-icon--monitor", "slot-icon--lock", "slot-icon--lock" };
-        private static readonly string[] SlotIconSwapClasses = { "slot-icon--hand", "slot-icon--pan", "slot-icon--shovel", "slot-icon--ejector", "slot-icon--monitor", "slot-icon--lock" };
+        private static readonly string[] SlotLabels = { "Руки", "Кирка", "Лопата", "Отбойник", "Динамит", "Бур", "Резак" };
+        private static readonly string[] SlotIconClasses = { "slot-icon--hand", "slot-icon--pick", "slot-icon--shovel", "slot-icon--jack", "slot-icon--dynamite", "slot-icon--drill", "slot-icon--cutter" };
 
         [SerializeField] private GameSession _session;
         [SerializeField] private StyleSheet _styleSheet;
@@ -30,25 +28,17 @@ namespace GoldTon.UI
         private UIDocument _document;
         private VisualElement _root;
 
-        // Goal (top-left)
-        private VisualElement _goalBlock;
         private VisualElement _goalFill;
         private Label _goalEyebrow;
         private Label _goalText;
-
-        // Total (top-center)
         private VisualElement _totalFill;
         private Label _totalValue;
         private Label _totalGoal;
         private Label _totalPercent;
-
-        // Status (top-right)
         private VisualElement _coinsPanel;
         private Label _coinsValue;
         private Label _levelText;
         private VisualElement _xpFill;
-
-        // Crosshair / hint
         private VisualElement _ringMount;
         private ProgressRingElement _ring;
         private VisualElement _crosshairDot;
@@ -57,15 +47,12 @@ namespace GoldTon.UI
         private VisualElement _hintCard;
         private VisualElement _hintProgressFill;
         private string _hintStructureSignature;
-
-        // Toasts / slots / hints
         private VisualElement _toastsContainer;
         private VisualElement _slotsContainer;
         private Label _contextHint;
         private VisualElement _keyHintsContainer;
         private readonly VisualElement[] _slotItems = new VisualElement[ToolSlotCount];
         private readonly VisualElement[] _slotIcons = new VisualElement[ToolSlotCount];
-
         private bool _isBound;
         private bool _isSubscribed;
 
@@ -94,7 +81,6 @@ namespace GoldTon.UI
                 _root.styleSheets.Add(_styleSheet);
             }
 
-            // Development flag: the style pilot can be launched with -noHud to capture clean backdrops.
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-noHud") >= 0)
             {
                 _root.style.display = DisplayStyle.None;
@@ -113,21 +99,17 @@ namespace GoldTon.UI
 
         private void BindElements()
         {
-            _goalBlock = _root.Q<VisualElement>("goal-block");
             _goalFill = _root.Q<VisualElement>("goal-fill");
             _goalEyebrow = _root.Q<Label>("goal-eyebrow");
             _goalText = _root.Q<Label>("goal-text");
-
             _totalFill = _root.Q<VisualElement>("total-fill");
             _totalValue = _root.Q<Label>("total-value");
             _totalGoal = _root.Q<Label>("total-goal");
             _totalPercent = _root.Q<Label>("total-percent");
-
             _coinsPanel = _root.Q<VisualElement>("coins-panel");
             _coinsValue = _root.Q<Label>("coins-value");
             _levelText = _root.Q<Label>("level-text");
             _xpFill = _root.Q<VisualElement>("xp-fill");
-
             _ringMount = _root.Q<VisualElement>("ring-mount");
             _crosshairDot = _root.Q<VisualElement>("crosshair-dot");
             _crosshairHand = _root.Q<VisualElement>("crosshair-hand");
@@ -146,25 +128,10 @@ namespace GoldTon.UI
                 _ringMount.style.display = DisplayStyle.None;
             }
 
-            if (_crosshairHand != null)
-            {
-                _crosshairHand.style.display = DisplayStyle.None;
-            }
-
-            if (_washLabel != null)
-            {
-                _washLabel.style.display = DisplayStyle.None;
-            }
-
-            if (_hintCard != null)
-            {
-                _hintCard.style.display = DisplayStyle.None;
-            }
-
-            if (_contextHint != null)
-            {
-                _contextHint.style.display = DisplayStyle.None;
-            }
+            if (_crosshairHand != null) _crosshairHand.style.display = DisplayStyle.None;
+            if (_washLabel != null) _washLabel.style.display = DisplayStyle.None;
+            if (_hintCard != null) _hintCard.style.display = DisplayStyle.None;
+            if (_contextHint != null) _contextHint.style.display = DisplayStyle.None;
 
             BuildSlots();
             BuildKeyHints();
@@ -230,8 +197,8 @@ namespace GoldTon.UI
             }
 
             _keyHintsContainer.Clear();
-            _keyHintsContainer.Add(BuildKeyColumn(new[] { new[] { "TAB", "Снаряжение" }, new[] { "K", "Навыки" }, new[] { "B", "Строительство" } }));
-            _keyHintsContainer.Add(BuildKeyColumn(new[] { new[] { "X", "Убрать" }, new[] { "ESC", "Меню" }, new[] { "SPACE", "Прыжок" } }));
+            _keyHintsContainer.Add(BuildKeyColumn(new[] { new[] { "TAB", "Снаряжение" }, new[] { "K", "Навыки" }, new[] { "Q", "Азарт" }, new[] { "ESC", "Меню" } }));
+            _keyHintsContainer.Add(BuildKeyColumn(new[] { new[] { "F", "Глаз" }, new[] { "R", "Дыхание" }, new[] { "SPACE", "Прыжок" } }));
         }
 
         private static VisualElement BuildKeyColumn(string[][] rows)
@@ -259,13 +226,11 @@ namespace GoldTon.UI
             }
 
             _session.GoldChanged += OnGoldChanged;
-            _session.GoldCredited += OnGoldCredited;
             _session.ToolChanged += OnToolChanged;
             _session.HudStateChanged += OnHudStateChanged;
             _session.ProgressChanged += OnProgressChanged;
             _session.LevelGained += OnLevelGained;
             _session.GoalCompleted += OnGoalCompleted;
-            _session.SluiceChanged += OnSluiceChanged;
             _session.ToastRequested += OnToastRequested;
             _session.EffectsChanged += OnEffectsChanged;
             _session.ToolUnlockChanged += OnToolUnlockChanged;
@@ -280,13 +245,11 @@ namespace GoldTon.UI
             }
 
             _session.GoldChanged -= OnGoldChanged;
-            _session.GoldCredited -= OnGoldCredited;
             _session.ToolChanged -= OnToolChanged;
             _session.HudStateChanged -= OnHudStateChanged;
             _session.ProgressChanged -= OnProgressChanged;
             _session.LevelGained -= OnLevelGained;
             _session.GoalCompleted -= OnGoalCompleted;
-            _session.SluiceChanged -= OnSluiceChanged;
             _session.ToastRequested -= OnToastRequested;
             _session.EffectsChanged -= OnEffectsChanged;
             _session.ToolUnlockChanged -= OnToolUnlockChanged;
@@ -311,7 +274,7 @@ namespace GoldTon.UI
 
         private void OnToolUnlockChanged()
         {
-            if (!_isBound)
+            if (!_isBound || _session == null)
             {
                 return;
             }
@@ -326,19 +289,12 @@ namespace GoldTon.UI
                 return;
             }
 
-            if (_totalGoal != null)
-            {
-                long goalDg = _session.DisplayGoalGoldDg;
-                _totalGoal.text = "/ " + FormatWholeGrams(goalDg) + " г";
-            }
-
+            RefreshTotalBlock();
             OnGoldChanged(_session.TotalGoldDg, _session.Coins);
-            OnToolChanged(_session.SelectedTool);
+            RefreshSlots(_session.SelectedTool);
             OnHudStateChanged(_session.CurrentHudState ?? HudState.Idle);
             OnProgressChanged();
         }
-
-        // ------------------------------------------------------------------ Event handlers
 
         private void OnGoldChanged(long totalGoldDg, long coins)
         {
@@ -348,20 +304,36 @@ namespace GoldTon.UI
             }
 
             _totalValue.text = HudFormatting.FormatGrams(totalGoldDg);
-            long goalDg = _session != null ? _session.DisplayGoalGoldDg : 10000L;
-            float percent = goalDg > 0L ? Mathf.Clamp((float)totalGoldDg / goalDg, 0f, 1f) * 100f : 0f;
-            _totalFill.style.width = Length.Percent(percent);
-            if (_totalPercent != null)
-            {
-                _totalPercent.text = FormatPercent(percent);
-            }
-
             if (_coinsValue != null)
             {
                 _coinsValue.text = HudFormatting.FormatInteger(coins);
             }
+        }
 
-            RefreshContextHint();
+        private void RefreshTotalBlock()
+        {
+            if (_session == null)
+            {
+                return;
+            }
+
+            double meters = _session.DeepestDepthMeters;
+            float target = _session.Balance != null ? Mathf.Max(1f, _session.Balance.DepthBarTargetMeters) : 16f;
+            float percent = Mathf.Clamp01((float)meters / target) * 100f;
+            if (_totalGoal != null)
+            {
+                _totalGoal.text = $"г · глубина {FormatMeters(meters)} м";
+            }
+
+            if (_totalFill != null)
+            {
+                _totalFill.style.width = Length.Percent(percent);
+            }
+
+            if (_totalPercent != null)
+            {
+                _totalPercent.text = (percent >= 99.95f ? percent.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',') : Mathf.RoundToInt(percent).ToString()) + " %";
+            }
         }
 
         private void OnProgressChanged()
@@ -369,11 +341,6 @@ namespace GoldTon.UI
             if (!_isBound || _session == null)
             {
                 return;
-            }
-
-            if (_coinsValue != null)
-            {
-                _coinsValue.text = HudFormatting.FormatInteger(_session.Coins);
             }
 
             PlayerProgression progression = _session.Progression;
@@ -395,6 +362,13 @@ namespace GoldTon.UI
                 }
             }
 
+            _totalValue.text = HudFormatting.FormatGrams(_session.TotalGoldDg);
+            if (_coinsValue != null)
+            {
+                _coinsValue.text = HudFormatting.FormatInteger(_session.Coins);
+            }
+
+            RefreshTotalBlock();
             RefreshGoal();
             RefreshContextHint();
         }
@@ -410,23 +384,6 @@ namespace GoldTon.UI
             _goalEyebrow.text = $"ЦЕЛЬ {view.Number}/{view.Total} · {view.Title.ToUpperInvariant()}";
             _goalFill.style.width = Length.Percent(Mathf.Clamp01(view.Progress) * 100f);
             _goalText.text = view.ProgressText;
-
-            // The gold target switches from the Verkhovye 1 kg to the Porog 20 kg once Act 2 opens.
-            long totalGoalDg = _session.DisplayGoalGoldDg;
-            if (_totalGoal != null)
-            {
-                _totalGoal.text = "/ " + FormatWholeGrams(totalGoalDg) + " г";
-            }
-
-            if (_totalFill != null)
-            {
-                float percent = totalGoalDg > 0L ? Mathf.Clamp((float)_session.TotalGoldDg / totalGoalDg, 0f, 1f) * 100f : 0f;
-                _totalFill.style.width = Length.Percent(percent);
-                if (_totalPercent != null)
-                {
-                    _totalPercent.text = FormatPercent(percent);
-                }
-            }
         }
 
         private void RefreshContextHint()
@@ -438,12 +395,10 @@ namespace GoldTon.UI
 
             string text = string.Empty;
             bool accent = false;
-
-            // Active timers replace the goal hint while they run (uses the existing context-hint block, GDD 4.8, 9.3).
             ActiveSkills skills = _session.ActiveSkills;
-            if (_session.IsFeverActive)
+            if (_session.IsSenseActive)
             {
-                text = $"Лихорадка! ×1,5 к золоту · ещё {ActiveSkills.CeilSeconds(skills.FeverRemaining)} с";
+                text = $"{_session.SenseText} · ещё {ActiveSkills.CeilSeconds(_session.SenseRemaining)} с";
                 accent = true;
             }
             else if (skills != null && skills.IsActive(ActiveSkills.SlotSpeed))
@@ -456,67 +411,52 @@ namespace GoldTon.UI
                 text = $"Второе дыхание · ещё {ActiveSkills.CeilSeconds(skills.ActiveRemaining(ActiveSkills.SlotBreath))} с";
                 accent = true;
             }
-            else if (skills != null && skills.IsActive(ActiveSkills.SlotSense))
-            {
-                text = $"Золотой глаз · ещё {ActiveSkills.CeilSeconds(skills.ActiveRemaining(ActiveSkills.SlotSense))} с";
-                accent = true;
-            }
 
             GoalSystem goals = _session.Goals;
             GoalView view = goals.GetCurrentGoal();
-            if (!string.IsNullOrEmpty(text))
+            if (string.IsNullOrEmpty(text))
             {
-                // Timer lines take priority over the goal hint.
-            }
-            else if (view.AllDone)
-            {
-                text = "Порог пройден · «Старое русло» — в следующих обновлениях";
-                accent = true;
-            }
-            else
-            {
-                switch (goals.ActiveIndex)
+                if (view.AllDone)
                 {
-                    case 0:
-                        text = "WASD — идти · ЛКМ — подобрать самородок";
-                        break;
-                    case 1:
-                        text = "Возьмите лоток (2) и промойте породу у воды, удерживая ЛКМ";
-                        break;
-                    case 2:
-                        text = _session.IsSluiceInstalled
-                            ? "Лопата: наведитесь на залежь, удерживайте ЛКМ, чтобы набрать"
-                            : "B — поставить желоб";
-                        break;
-                    case 3:
-                        text = "Улучшения — в TAB";
-                        accent = true;
-                        break;
-                    case 4:
-                        text = "У старых корней что-то блестит";
-                        break;
-                    case 5:
-                        if (_session.Progression != null && _session.Progression.FreePoints > 0)
-                        {
-                            text = "K — навыки";
+                    text = $"Сердце горы вскрыто · находок: {_session.CountArtifactsFound()} из {World.MountainLayout.ArtifactCount}";
+                    accent = true;
+                }
+                else
+                {
+                    switch (goals.ActiveIndex)
+                    {
+                        case GoalSystem.GoalBlocks:
+                            text = "Возьмите кирку (2) и бейте по породе: ЛКМ — удар, ПКМ — тяжёлый замах";
+                            break;
+                        case GoalSystem.GoalFirstGold:
+                            text = "Ищите золотые вкрапления и жилы — они дают больше золота";
+                            break;
+                        case GoalSystem.GoalVein:
+                            text = "Золотая жила блестит золотыми вкраплениями — разбейте её";
+                            break;
+                        case GoalSystem.GoalCave:
+                            text = "Пещеры спрятаны внутри горы — копайте вглубь";
+                            break;
+                        case GoalSystem.GoalArtifact:
+                            text = "Старательские жетоны блестят золотом — подберите рукой (1)";
+                            break;
+                        case GoalSystem.GoalDepth:
+                            text = "Копайте вглубь: каждый метр глубины приближает к Сердцу горы";
+                            break;
+                        case GoalSystem.GoalKilogram:
+                            text = "Чем глубже порода, тем богаче жилы и кристаллы";
+                            break;
+                        case GoalSystem.GoalCrystals:
+                            text = "Кристаллы растут друзами в породе — разбейте пять";
+                            break;
+                        case GoalSystem.GoalCollector:
+                            text = "Находки разбросаны по пещерам и склонам горы";
+                            break;
+                        default:
+                            text = "Сердце горы — в самой глубине по центру";
                             accent = true;
-                        }
-
-                        break;
-                    case 6:
-                        text = "Завал на востоке разберётся, когда золота станет 1 000 г";
-                        break;
-                    case 7:
-                        text = "За завалом Золотая гора: гидромонитор (5) размывает твёрдый пласт";
-                        accent = true;
-                        break;
-                    case 8:
-                        text = "Дно горы: копайте вглубь до золотой жилы — она у подошвы в центре";
-                        accent = true;
-                        break;
-                    case 9:
-                        text = "Эжектор (4) у воды: ЛКМ — всосать породу в желоб, ПКМ — продувка плотного гравия";
-                        break;
+                            break;
+                    }
                 }
             }
 
@@ -529,16 +469,6 @@ namespace GoldTon.UI
             _contextHint.text = text;
             _contextHint.EnableInClassList("is-accent", accent);
             _contextHint.style.display = DisplayStyle.Flex;
-        }
-
-        private void OnGoldCredited(long goldDg)
-        {
-            if (!_isBound || goldDg <= 0L)
-            {
-                return;
-            }
-
-            AddToast("+" + HudFormatting.FormatGrams(goldDg) + " г", "toast--gold", true);
         }
 
         private void OnLevelGained(int level)
@@ -566,11 +496,6 @@ namespace GoldTon.UI
             AddToast("Цель выполнена", "toast--goal", false);
         }
 
-        private void OnSluiceChanged()
-        {
-            RefreshContextHint();
-        }
-
         private void AddToast(string text, string kindClass, bool withIcon)
         {
             if (_toastsContainer == null)
@@ -591,12 +516,10 @@ namespace GoldTon.UI
 
             if (withIcon)
             {
-                VisualElement icon = MakeIgnoreElement("toast-icon");
-                toast.Add(icon);
+                toast.Add(MakeIgnoreElement("toast-icon"));
             }
 
-            Label label = MakeIgnoreLabel(text, "toast-text");
-            toast.Add(label);
+            toast.Add(MakeIgnoreLabel(text, "toast-text"));
             _toastsContainer.Add(toast);
             toast.schedule.Execute(() =>
             {
@@ -627,20 +550,19 @@ namespace GoldTon.UI
                     continue;
                 }
 
-                // Slot 3 (shovel) unlocks after goal 2; slots 4-5 (ejector, hydromonitor) unlock after the Verkhovye (1 kg);
-                // slots 6-7 belong to Acts 3-4.
-                bool unlocked = i < 5 && _session != null && _session.IsToolUnlocked((ToolId)i);
+                bool unlocked = _session != null && _session.IsToolUnlocked((ToolId)i);
                 bool locked = !unlocked;
                 bool selected = unlocked && (int)tool == i;
                 item.EnableInClassList("selected", selected);
                 item.EnableInClassList("locked", locked);
                 if (_slotIcons[i] != null)
                 {
-                    for (int c = 0; c < SlotIconSwapClasses.Length; c++)
+                    for (int c = 0; c < SlotIconClasses.Length; c++)
                     {
-                        _slotIcons[i].RemoveFromClassList(SlotIconSwapClasses[c]);
+                        _slotIcons[i].RemoveFromClassList(SlotIconClasses[c]);
                     }
 
+                    _slotIcons[i].RemoveFromClassList("slot-icon--lock");
                     _slotIcons[i].AddToClassList(locked ? "slot-icon--lock" : SlotIconClasses[i]);
                 }
             }
@@ -648,7 +570,7 @@ namespace GoldTon.UI
 
         private void OnHudStateChanged(HudState state)
         {
-            if (!_isBound)
+            if (!_isBound || state == null)
             {
                 return;
             }
@@ -668,11 +590,6 @@ namespace GoldTon.UI
                 {
                     _ring.Progress = state.RingProgress;
                 }
-            }
-
-            if (_washLabel != null)
-            {
-                _washLabel.style.display = state.IsWashLabelVisible ? DisplayStyle.Flex : DisplayStyle.None;
             }
 
             ApplyHint(state);
@@ -715,49 +632,10 @@ namespace GoldTon.UI
             _hintProgressFill = null;
             _hintCard.ClearClassList();
             _hintCard.AddToClassList("hint-card");
-
+            _hintCard.AddToClassList("is-simple");
             if (state.HintKind == HudHintKind.Warning)
             {
-                _hintCard.AddToClassList("is-simple");
                 _hintCard.AddToClassList("is-warning");
-            }
-            else if (state.HintKind == HudHintKind.Sluice)
-            {
-                _hintCard.AddToClassList("is-sluice");
-            }
-            else
-            {
-                _hintCard.AddToClassList("is-simple");
-            }
-
-            if (state.HasHintStatus)
-            {
-                _hintCard.AddToClassList("has-status");
-            }
-
-            if (state.HasHintTitle)
-            {
-                VisualElement titleRow = MakeIgnoreElement("hint-title");
-                titleRow.Add(MakeIgnoreLabel(state.HintTitleMain, "hint-title-main"));
-                if (!string.IsNullOrEmpty(state.HintTitleRest))
-                {
-                    titleRow.Add(MakeIgnoreLabel(state.HintTitleRest, "hint-title-rest"));
-                }
-
-                _hintCard.Add(titleRow);
-            }
-
-            if (state.HasHintStatus)
-            {
-                _hintCard.Add(MakeIgnoreLabel(state.HintStatus, "hint-status"));
-            }
-
-            if (state.HasHintProgress)
-            {
-                VisualElement track = MakeIgnoreElement("hint-progress");
-                _hintProgressFill = MakeIgnoreElement("hint-progress-fill");
-                track.Add(_hintProgressFill);
-                _hintCard.Add(track);
             }
 
             for (int rowIndex = 0; rowIndex < state.HintRows.Count; rowIndex++)
@@ -771,11 +649,6 @@ namespace GoldTon.UI
                     {
                         rowElement.Add(MakeIgnoreLabel(segment.SeparatorText, "hint-sep"));
                         continue;
-                    }
-
-                    if (!string.IsNullOrEmpty(segment.Prefix))
-                    {
-                        rowElement.Add(MakeIgnoreLabel(segment.Prefix, "hint-prefix"));
                     }
 
                     if (!string.IsNullOrEmpty(segment.Key))
@@ -795,12 +668,8 @@ namespace GoldTon.UI
 
         private static string BuildHintStructureSignature(HudState state)
         {
-            var builder = new StringBuilder(128);
+            var builder = new StringBuilder(96);
             builder.Append((int)state.HintKind).Append('|');
-            builder.Append(state.HintTitleMain ?? string.Empty).Append('|');
-            builder.Append(state.HintTitleRest ?? string.Empty).Append('|');
-            builder.Append(state.HintStatus ?? string.Empty).Append('|');
-            builder.Append(state.HasHintProgress ? "1" : "0").Append('|');
             for (int rowIndex = 0; rowIndex < state.HintRows.Count; rowIndex++)
             {
                 HudHintRow row = state.HintRows[rowIndex];
@@ -808,7 +677,6 @@ namespace GoldTon.UI
                 {
                     HudHintSegment segment = row.Segments[segmentIndex];
                     builder.Append(segment.Key ?? string.Empty).Append('\u001f');
-                    builder.Append(segment.Prefix ?? string.Empty).Append('\u001f');
                     builder.Append(segment.Text ?? string.Empty).Append('\u001f');
                     builder.Append(segment.SeparatorText ?? string.Empty).Append('\u001e');
                 }
@@ -819,30 +687,10 @@ namespace GoldTon.UI
             return builder.ToString();
         }
 
-        private static string FormatPercent(long totalGoldDg, long goalDg)
+        private static string FormatMeters(double meters)
         {
-            float percent = goalDg > 0L ? Mathf.Clamp((float)totalGoldDg / goalDg, 0f, 1f) * 100f : 0f;
-            return FormatPercent(percent);
-        }
-
-        private static string FormatPercent(float percent)
-        {
-            if (percent >= 99.95f)
-            {
-                return percent.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',') + " %";
-            }
-
-            return Mathf.RoundToInt(percent) + " %";
-        }
-
-        private static string FormatWholeGrams(long goldDg)
-        {
-            if ((goldDg % 10L) == 0L)
-            {
-                return HudFormatting.FormatInteger(goldDg / 10L);
-            }
-
-            return HudFormatting.FormatGrams(goldDg);
+            int tenths = (int)Math.Round(Math.Max(0.0, meters) * 10.0);
+            return $"{tenths / 10},{tenths % 10}";
         }
     }
 }

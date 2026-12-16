@@ -12,84 +12,32 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: b449c8d5bcfda6741be93143b5feadd2, type: 3}
   m_Name: BalanceConfig
   m_EditorClassIdentifier: Game.Runtime::GoldTon.Economy.BalanceConfig
-  _goalGoldDg: 10000
-  _goalAct2GoldDg: 200000
   _walkSpeed: 4.16
-  _waterWalkSpeed: 3.12
   _jumpHeightMeters: 0.75
   _eyeHeight: 1.65
   _fieldOfView: 75
-  _panPortionKg: 3
-  _panWashSeconds: 7
-  _shovelLoadKg: 10
-  _shovelDigSeconds: 1.2
-  _shovelLoadPortions: 2
-  _shovelRangeMeters: 2.2
-  _depositColumns: 10
-  _depositRows: 5
-  _cellPortionsMin: 3
-  _cellPortionsMax: 4
-  _cellPortionGoldMinDg: 20
-  _cellPortionGoldMaxDg: 26
-  _sluiceCapacityLoads: 5
-  _sluiceWashSeconds: 12
   _interactionRangeMeters: 3
-  _waterRangeMeters: 3
   _nuggetPickupRadiusMeters: 1.8
   _nuggetPickupSeconds: 0.25
   _xpThresholds: 32000000960000005e010000bc0200004c040000a4060000280a00003c0f0000a8160000342100007030000050460000906500007c920000f0d20000c82c0100c8a9010090590200a84f0300i
-  _upgradeBasePrices: 50000000780000008c000000b4000000a0000000i
+  _upgradeBasePrices: 500000005a000000c800000040010000f4010000840300003c0000007800000096000000b4000000a0000000i
   _upgradePriceGrowth: 1.7
   _upgradeMaxLevel: 5
-  _goalNuggets: 5
-  _goalPanGoldDg: 500
-  _goalSluiceLoads: 3
   _crownBranchPoints: 4
   _xpPerNugget: 20
   _xpFirstToolUse: 30
-  _xpRichNest: 50
-  _xpFishBase: 40
-  _xpCloseVerkhovye: 100
-  _xpMountainBottom: 150
-  _xpClosePorog: 200
-  _fishCatchWindowSeconds: 10
-  _fishInitialDelaySeconds: 12
-  _fishReturnDelaySeconds: 60
-  _fishCatchRangeMeters: 2.5
-  _fishAppearMinDistance: 6
-  _fishAppearMaxDistance: 10
-  _feverSeconds: 20
+  _xpArtifact: 50
+  _xpCrystal: 15
+  _xpMilestone: 100
   _crownSpeedBonusBp: 3000
   _crownSpeedSeconds: 8
   _crownSpeedCooldownSeconds: 60
   _crownSenseSeconds: 4
   _crownSenseCooldownSeconds: 25
   _crownSenseRadiusMeters: 8
+  _crownSenseRadiusPerUpgradeBp: 1000
   _crownBreathBonusBp: 3500
   _crownBreathSeconds: 8
   _crownBreathCooldownSeconds: 45
   _holdDurationBonusBpPerRank: 1500
-  _panMiniNuggetChanceBp: 600
-  _panMiniNuggetGoldMinDg: 20
-  _panMiniNuggetGoldMaxDg: 30
-  _maxHeaps: 3
-  _heapMergeRadiusMeters: 2.5
-  _mountainPortionsMin: 0300000003000000040000000400000005000000i
-  _mountainPortionsMax: 0400000004000000050000000500000006000000i
-  _mountainGoldMinDg: 7c01000030020000ee020000400600005c120000i
-  _mountainGoldMaxDg: e0010000bc020000ac03000002080000da160000i
-  _mountainLayerHeightMeters: 0.5
-  _hydromonitorRangeMeters: 5.5
-  _hydromonitorSoftenSeconds: 1.6
-  _hydromonitorBurstRadiusMeters: 2.2
-  _hydromonitorBurstCooldownSeconds: 6
-  _ejectorRangeMeters: 3
-  _ejectorSuckSeconds: 0.9
-  _ejectorBlowSeconds: 1.2
-  _richCellPortionsMin: 3
-  _richCellPortionsMax: 4
-  _richPortionGoldMinDg: 45
-  _richPortionGoldMaxDg: 60
-  _richNuggetsCount: 6
-  _richNuggetGoldMinDg: 20
-  _richNuggetGoldMaxDg: 50
+  _depthBarTargetMeters: 16

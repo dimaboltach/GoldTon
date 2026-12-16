@@ -1,8 +1,11 @@
-# Архитектура GoldTon · «Намыть тонну»
+# Архитектура GoldTon · «Сердце горы»
 
-Долговечные технические границы проекта. Игровая логика и числа — в
-`gamedesign/GDD.md` (v1.1); этапы — в `gamedesign/DEVELOPMENT_PLAN.md`.
-Состояние на 16.12.2026: этап 3 (MVP «Верховье», срезы 3.1–3.4) реализован.
+Долговечные технические границы проекта. Состояние на 16.12.2026: пивот
+«Сердце горы» (v2.0.0) — огромная воксельная гора с органической поверхностью,
+пещерами, жилами, кристаллами, находками и Сердцем горы; река, лоток, желоб,
+рыбка и насыпи прежней игры «Намыть тонну» сняты. Журнал решений и допущений —
+`gamedesign/DEVELOPMENT_PLAN.md`. `gamedesign/GDD.md` (v1.1) описывает прежнюю
+концепцию и для новой игры служит лишь ориентиром.
 
 ## Стек
 
@@ -16,129 +19,113 @@
 ## Сцены и композиция
 
 - `Assets/_Project/Scenes/Act01_Verkhovye.unity` — единственная игровая сцена
-  «Верховье» (собирается из кода `Act01SceneBuilder.Build()`, меню
-  `GoldTon/Act 01/Rebuild Scene (Style Pilot)`): 3 залежи 10×5 + богатый карман
-  3×1 на северном берегу (настил-рампа `NorthRamp`, проходимый `NorthBankTop`),
-  12 самородков, 3 площадки желобов, лагерь, лес, река с `WaterFlow`,
-  постобработка `StagePostProfile.asset` (Bloom/Vignette), `Dynamic`
-  (шаблоны кучи и мини-самородка, `GoldenFish`), `StageAudio`, `StageFx`,
-  `HUD` (`UIDocument` с `HudView` и `MenuView`), `PostVolume`.
-- `GameSession` на корне сцены — композиционный корень: держит `[SerializeField]`
-  ссылки на объекты сцены и презентеры, создаёт обычные C#-правила и связывает
-  их. Никаких статических синглтонов, `ServiceLocator`, `EventBus`, DI и
+  (имя файла и путь сохранены от прежней игры; собирается из кода
+  `Act01SceneBuilder.Build()`): поляна с травой и тропой, лагерь, лес, дальние
+  холмы, воксельная гора (`MountainView`), 8 находок (`ArtifactView`),
+  8 самородков (`NuggetView`), шаблон динамита, игрок с киркой и шахтёрским
+  фонарём, `StageFx`, `StageAudio`, `HUD` (`UIDocument` с `HudView` и
+  `MenuView`), `PostVolume`, `PilotPerfProbe`.
+- `GameSession` на корне сцены — композиционный корень: держит
+  `[SerializeField]`-ссылки и создаёт обычные C#-правила (`MountainGrid`,
+  `GoldLedger`, `PlayerProgression`, `GoalSystem`, `ActiveSkills`, `SaveStore`).
+  Никаких статических синглтонов, `ServiceLocator`, `EventBus`, DI и
   `FindObjectOfType` в горячем коде.
-- MonoBehaviour — тонкий слой: ввод, `CharacterController`, коллайдеры,
-  триггеры, звук, частицы, UI-привязки, view-модели. Детерминированные правила —
-  обычные C#-классы без зависимости от жизненного цикла Unity, тестируются в
-  EditMode: `EconomyRules`, `GoldLedger`, `DepositGrid`, `SluiceCycle`,
-  `PlayerProgression`, `GoalSystem`, `ActiveSkills`, `FishEvent`, `HeapStore`,
-  `SaveStore`/`SaveData`.
-- События — C#-события как свершившиеся факты: `GoldCredited`, `GoldChanged`,
-  `ToolChanged`, `HudStateChanged`, `SluiceChanged`, `CellChanged`,
-  `ProgressChanged`, `LevelGained`, `GoalCompleted`, `UpgradePurchased`,
-  `SkillChanged`, `ToastRequested`, `EffectsChanged`, `ToolUnlockChanged`,
-  `FishAppeared`/`FishEscaped`/`FishCaught`. Подписка/отписка — в
-  `OnEnable`/`OnDisable` владеющего объекта. UI обновляется только по событиям
-  (исключение — таймеры эффектов: `GameSession` поднимает `EffectsChanged` раз в
-  отображаемую секунду).
+- MonoBehaviour — тонкий слой: ввод, `CharacterController`, коллайдеры, звук,
+  частицы, UI-привязки, меши. Детерминированные правила — обычные C#-классы без
+  зависимости от жизненного цикла Unity, тестируются в EditMode.
+- События — C#-события как свершившиеся факты: `GoldChanged`, `ToolChanged`,
+  `HudStateChanged`, `ProgressChanged`, `LevelGained`, `GoalCompleted`,
+  `UpgradePurchased`, `SkillChanged`, `ToastRequested`, `EffectsChanged`,
+  `ToolUnlockChanged`, `BlockDug`, `Collapsed`, `Exploded`, `ArtifactCollected`,
+  `CrystalBroken`. Подписка/отписка — в `OnEnable`/`OnDisable` владеющего
+  объекта. UI обновляется только по событиям.
 
-## Данные и экономика
+## Гора и копание
 
-- `ScriptableObject` — для общих авторских данных и каталогов: `BalanceConfig`
-  (пороги, цены, длительности, выдача), `UpgradeCardDef`, `SkillNodeDef`,
-  `GoalDef`, `DepositDef`, `EquipmentDef`. Локальные параметры компонентов
-  остаются в компонентах/префабах, а не превращаются в глобальные конфиги.
-- Экономика — только целые: золото и монеты в `dg` (`long`, 1 г = 10 dg =
-  10 монет), бонусы в `bp`, опыт в `int`. Формулы: `creditedDg`, длительность
-  `base / (1 + Σbp / 10000)`, `xpFromGold = totalGoldDg / 10`.
-- `SaveData` v3 (`GoldTon.Save`) — снимок прогресса (экономика, XP/уровни/очки
-  1–20, апгрейды, ранги навыков, 10 целей и счётчики, снимки слотов 5 залежей:
-  порции, золото порции, начальные порции, материал, глубина от поверхности,
-  мягкость, высоты колонок, рекорд глубины; самородки, кучи, желоб с
-  загрузками/концентратом, рыбка, позиция/поворот игрока, время игры).
-  `SaveStore` — `Application.persistentDataPath/save_v1.json` +
-  `save_v1.bak.json`, временный файл + `File.Replace` (атомарно), откат на
-  `.bak`, при повреждении обоих — `Failed` (новая игра + тост); v1/v2 читаются
-  и мигрируют в v3 (старые сохранения без снимка слотов восстанавливают
-  плоские залежи по фолбэку, слоистые — свежими), версии вне 1…3 отклоняются.
-  Загрузка — в `GameSession.Awake`, автосейв — по событиям, каждые 30 с, при
-  потере фокуса и выходе. Настройки (громкости, чувствительность, инверсия Y,
-  полный экран) — в `PlayerPrefs` (`gt_*`). Незавершённая порция лотка
-  возвращается в источник в снимке сохранения; лихорадка/кулдауны не
-  сохраняются.
-- Материалы залежей (`DepositMaterial`: песок, гравий, глина, плотный гравий,
-  галька, золотая жила) и размягчение — в `DepositGrid` (чистые правила,
-  EditMode-тесты). Слоистые залежи: колонки со слотами
-  `(layer * Rows + row) * Columns + col` (слой 0 — нижний), `DepositDepthSpec[]`
-  задаёт пласты от поверхности вниз, опустошённая ячейка вызывает осыпание
-  колонки, `DeepestDepthTaken` — рекорд глубины. `DepositView` строит кубы без
-  зазоров, красит ячейку материалом породы в слоте, показывает размягчённые
-  ячейки ниже и ищет слот по коллайдеру (`TryGetCellIndexFromCollider`).
-  Три кучи «Верховья» — 5×5×3, `Deposit_GoldMountain` (Акт 2) — 9×9, высоты
-  1..5, пласты песок/гравий/глина/плотный гравий/жила (≈43,2 кг). Инструменты
-  4–5 (`ToolId.Ejector`, `ToolId.Hydromonitor`) открываются после 1 кг; их
-  длительности и радиусы — в `BalanceConfig`, ввод/подсказки — в `PlayerTools`,
-  правила (`SoftenCell`, `SoftenCellsInRadius`, `TakeEjectorPortionFromCell`,
-  `NotifyMountainProgress`) — в `GameSession`. Завал между «Верховьем» и
-  «Порогом» — объект сцены `Act2Gate` (включается/выключается `GameSession` по
-  цели 7).
-- Активные венцы и «лихорадка» — `ActiveSkills` (таймеры, КД с момента
-  активации, бонусы к скоростям/движению); эффективные скорости/выдача считаются
-  в `GameSession` (`PanWashSeconds`, `ShovelDigSeconds`, `SluiceWashSeconds`,
-  `CreditPanGold`, `TryAddSluiceLoad`, `TryCollectNugget`) с учётом
-  `ActiveSkills.ToolSpeedBonusBp` и `IsFeverActive`.
+- `MountainGrid` (`GoldTon.World`) — чистые данные и правила: 52×44×52 вокселей
+  по 0,5 м (26×22×26 м), `Origin (−13, 0, −5)`, центр `(0, 0, 8)`, высота ≈19 м;
+  детерминированная генерация (seed 7401): value-noise, пласты от поверхности
+  вниз (`RockMaterial`: `Soil, Sandstone, Clay, Shale, Granite, Basalt,
+  GoldVein, Crystal, HeartGold`), золотые жилы, 6 жеод кристаллов, 3 пещеры с
+  туннелями и камера «Сердце горы» с ядром `HeartGold` на пьедестале из жилы.
+  Твёрдость и золото вокселя — `RockCatalog` (`VoxelGoldDg` детерминирован).
+- `DigSphere(center, radius, power)` — ближайший твёрдый воксель всегда
+  откалывается, радиус сферы `radius · clamp(power / hardness, 0,22, 1,3)`.
+  После копания: `SettleSoftRock` (почва осыпается вниз по колонкам в
+  пределах копания) и `CollapseUnsupported` (BFS от `y = 0`: оторванная от
+  земли порода обваливается; `HeartGold` не обваливается; золото обвала
+  зачисляется). Пещеры открываются, когда копание задевает пещерный воздух
+  (`OpenedCaveMask`). `DigResult` несёт всё для `GameSession`: воксели, первое
+  золото, жилы/кристаллы/сердце, обвал, рекорд глубины, грязный bbox.
+  `EncodeMaterials`/`ApplySnapshot` — компактный RLE-снимок для сохранения.
+- `SurfaceNetsMesher` — органическая поверхность: одна вершина на смешанный
+  куб (surface nets, джиттер), плоские квады на смену знака, подмеши 1..9 по
+  материалам; `Build(grid, sx, sy, sz)` для секции 8³ (с бортом в 1 воксель).
+  `CreateDebrisRockMesh` — 20-гранные икосаэдровые обломки.
+- `MountainView` — ленивые секции 7×6×7: `MeshRenderer` (9 материалов) +
+  `MeshCollider`; `Initialize()`, `Dig()` (подсказка материала, `DigSphere`,
+  перестройка затронутых секций, спавн физических обломков с затуханием и
+  удалением через ~5 с, максимум 42), `RebuildWithGrid(grid)` после загрузки.
+  Визуальные материалы — `Materials/Stage1/Rock{Soil,Sandstone,Clay,Shale,
+  Granite,Basalt,GoldVein,Crystal,HeartGold}.mat`.
+
+## Экономика, прогрессия, цели
+
+- Только целые числа: золото и монеты в `dg` (`long`, 1 г = 10 dg = 10 монет),
+  бонусы в `bp`, опыт в `int`. Формулы — `EconomyRules`.
+- `BalanceConfig` (ScriptableObject) — пороги уровней 1–20, цены 11 карточек
+  апгрейдов, длительности/бонусы, награды за цели. `ToolCatalog`/`ToolId` —
+  7 слотов (`Hands, Pick, Shovel, Jackhammer, Dynamite, Drill, Cutter`),
+  базовые скорость/радиус/мощь и штраф тяжёлого инструмента.
+- `PlayerProgression` — уровни 1–20 (19 очков), 11 карточек × 5 = 55 покупок
+  (инструменты, «Снаряжение», «Удача»), 15 навыков и 4 венца (Q/F/R + венец
+  ветки), бонусные очки за вехи.
+- `GoalSystem` — 10 целей строго по порядку с ретро-зачётом (Первый удар,
+  Первое золото, Золотая жила, Тайны внутри, Первая находка, Глубже, Килограмм,
+  Кристаллы, Коллекционер, Сердце горы). После последней — финальный экран.
+- `ActiveSkills` — таймеры венцов Q «Забойный азарт», F «Золотой глаз»,
+  R «Второе дыхание»; эффективные бонусы считает `GameSession`.
 
 ## Runtime UI
 
 - Только UI Toolkit: `UIDocument` + `PanelSettings`, структура UXML, стили USS,
   привязки C#. UGUI/TMP не используются.
-- Пайплайн с двумя согласованиями: финальный HTML/CSS/JS в
-  `Artifacts/ui-prototypes/` → Approval 1 → перенос в UXML/USS/C# → Approval 2.
-- Мокап GDD 4.3 — layout-контракт на 95 %. UI не строится и не опрашивается в
-  `Update`; обновления — по событиям/изменению состояния. Input isolation: в
-  меню активна UI-карта и свободный курсор, в мире курсор захвачен.
+- `HudView` — цель N/10, «ДОБЫТО · г · глубина», монеты, уровень/XP, 7 слотов
+  инструментов, подсказки, тосты, эффекты. `MenuView` — `Esc`-меню, вкладки
+  «Снаряжение»/«Навыки»/«Удача», финальный экран, настройки в `PlayerPrefs`
+  (`gt_*`), пауза при потере фокуса. QA-флаги: `-finalScreen`, `-noHud`,
+  `-perfProbe`, `-qaPose x y z yaw pitch`.
+- UI не строится и не опрашивается в `Update`; обновления — по событиям.
 
 ## Ассеты и лицензии
 
 - `Assets/ThirdParty/<PackName>/` — только бесплатные для коммерции ассеты
-  (CC0/CC BY/OFL) по `gamedesign/GoldTon_Assets.md`; исходники загрузок —
-  `Artifacts/downloads/` (вне git), лицензии — `Docs/licenses/`, журнал —
-  `Docs/CREDITS.md`.
+  (CC0/CC BY/OFL) по `gamedesign/GoldTon_Assets.md`; лицензии —
+  `Docs/licenses/`, журнал — `Docs/CREDITS.md`.
 - Сцена использует ассеты `Assets/ThirdParty/` (Kenney Nature Kit, Quaternius,
-  OGA, ambientCG, Kenney Audio/Particles, game-icons.net, Rubik — в HTML).
-  Сгенерированные в проекте ассеты: `Assets/_Project/Art/Generated/`
-  (`GoldPan.asset`, `GoldPanSand.asset`, `HeapDome.asset`, `WaterRipples.png`),
-  материалы `Assets/_Project/Materials/Stage1/`. Иконки HUD — копии
-  `Assets/_Project/UI/Icons/`.
-- Шрифт UI Toolkit — встроенный (Rubik FontAsset скриптом не сохраняется;
-  остаётся долгом).
+  OGA/Kenney Audio, Kenney Particles). Сгенерированные в проекте ассеты:
+  материалы `Assets/_Project/Materials/Stage1/`, иконки HUD
+  `Assets/_Project/UI/Icons/` (включая новые `icon-{pick,jack,dynamite,drill,
+  cutter}.png`). Шрифт UI Toolkit — встроенный.
 
 ## Журнал персистентности
 
-- **Система:** сохранение одиночного слота (`SaveStore`/`SaveData` v3, миграция с v1/v2).
+- **Система:** сохранение одиночного слота (`SaveStore`/`SaveData` v4).
 - **Что хранится:** экономика (`totalGoldDg`, `coins`), прогрессия (`xp`,
-  `level`, `earnedPoints`, `spentPoints`, `goldXpApplied`, уровни 5 апгрейдов,
-  ранги 15 навыков), цели (индекс, 9 флагов, счётчики, `goalSoftenRegistered`,
-  `fishCaught`), мир (полные снимки слотов 5 залежей: порции, золото, материал,
-  глубина, мягкость, высоты колонок, рекорд глубины; собранные
-  самородки, динамические мини-самородки, кучи
-  с порциями, желоб: площадка, загрузки с остатком времени, концентрат,
-  `washedLoadsCount`), флаги первых использований/бонуса закрытия/кармана,
-  стадия и таймер рыбки, позиция/поворот игрока и камеры, время игры.
-- **Когда пишется:** цель, покупка, навык/сброс, установка/удаление желоба,
-  сбор концентрата, поимка рыбки, вскрытие кармана, каждые 30 с, потеря фокуса,
-  выход, «Выйти», периодический и явный `SaveNow`.
-- **Что не сохраняется:** лихорадка, активные венцы и кулдауны (сбрасываются),
-  незавершённая порция лотка (возвращается в источник в снимке), настройки
-  (отдельно в `PlayerPrefs`), выбранный инструмент (старт с рук).
+  `level`, `earnedPoints`, `spentPoints`, `goldXpApplied`, 11 уровней
+  апгрейдов, 15 рангов навыков), цели (индекс, 10 флагов, счётчики), гора
+  (`mountainData` — RLE-байты материалов, маска пещер, разбитые блоки/жилы/
+  кристаллы, рекорд глубины и материал, флаг Сердца), находки и самородки
+  (флаги), `toolUsed`, `visitedStrataMask`, `crystalsFound`, позиция/поворот
+  игрока, время игры.
+- **Когда пишется:** цель, покупка, навык/сброс, сбор находки/самородка,
+  каждые 30 с, потеря фокуса, выход, «Выйти», явный `SaveNow`.
+- **Что не сохраняется:** активные венцы и кулдауны (сбрасываются), выбранный
+  инструмент (старт с рук), настройки (отдельно в `PlayerPrefs`).
 - **Восстановление:** `GameSession.Awake` → `SaveStore.Load()` → `ApplySaveData`
-  (правила восстанавливаются без событий, затем `Start` рассылает события HUD);
-  позиция игрока проверяется на границы и пересечение с геометрией, иначе
-  респавн у лагеря; при повреждённом сохранении — `.bak`, иначе новая игра с
-  тостом.
-- **Версия/миграции:** `version = 3` (v1 → v2: флаги размягчения и кривая 1–20;
-  v2 → v3: снимки слотов слоистых залежей, `goalDeepestDepthLayers`,
-  `bottomBonusGranted`; без них — пустые массивы/нули, слоистые залежи
-  стартуют заново, плоские восстанавливаются по фолбэку); версии вне 1…3
-  отклоняются (откат на `.bak` или новая игра); миграции для будущих версий —
-  по мере изменения схемы.
+  (сетка горы восстанавливается из снимка, `MountainView.RebuildWithGrid`),
+  позиция проверяется на границы и пересечение с геометрией, иначе респавн у
+  лагеря; при повреждённом сохранении — `.bak`, иначе новая игра с тостом.
+- **Версия/миграции:** `version = 4`, `MinimumMigratableVersion = 4`;
+  сохранения прежней игры (v1–v3) и будущие версии отклоняются — новая игра.
+  Файл остаётся `Application.persistentDataPath/save_v1.json` + `.bak`.

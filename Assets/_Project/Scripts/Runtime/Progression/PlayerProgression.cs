@@ -12,24 +12,20 @@ namespace GoldTon.Progression
 
     public sealed class UpgradeDef
     {
-        public UpgradeDef(int index, string id, string name, UpgradeTab tab, string iconKey)
+        public UpgradeDef(int index, string id, string name, UpgradeTab tab, string iconClass)
         {
             Index = index;
             Id = id;
             Name = name;
             Tab = tab;
-            IconKey = iconKey;
+            IconClass = iconClass;
         }
 
         public int Index { get; }
-
         public string Id { get; }
-
         public string Name { get; }
-
         public UpgradeTab Tab { get; }
-
-        public string IconKey { get; }
+        public string IconClass { get; }
 
         public string TabName
         {
@@ -38,8 +34,8 @@ namespace GoldTon.Progression
                 switch (Tab)
                 {
                     case UpgradeTab.Tools: return "Инструменты";
-                    case UpgradeTab.Mechanization: return "Механизация";
-                    default: return "Промывка";
+                    case UpgradeTab.Mechanization: return "Снаряжение";
+                    default: return "Удача";
                 }
             }
         }
@@ -59,71 +55,69 @@ namespace GoldTon.Progression
         }
 
         public int Index { get; }
-
         public int Branch { get; }
-
         public bool IsCrown { get; }
-
         public int MaxRank => IsCrown ? 1 : 2;
-
         public string Name { get; }
-
         public string ShortEffect { get; }
-
         public string Description { get; }
-
         public string NextRank { get; }
     }
 
     /// <summary>
-    /// Stage 3.1 progression: XP and levels (1-6), skill points, 5 upgrade cards x 5 levels,
-    /// 3 skill branches x (4 passives x 2 ranks + crown), and the additive bonuses they give to gameplay.
-    /// All numbers come from BalanceConfig; bonuses are integer basis points (1 % = 100 bp).
+    /// «Сердце горы» progression: levels 1-20, skill points, 11 upgrade cards x 5 levels (55 purchases),
+    /// 3 skill branches x (4 passives x 2 ranks + crown) and the additive basis-point bonuses they give.
     /// </summary>
     public sealed class PlayerProgression
     {
-        public const int UpgradeCount = 5;
+        public const int UpgradeCount = 11;
         public const int SkillBranchCount = 3;
         public const int NodesPerBranch = 4;
         public const int SkillsPerBranch = 5;
         public const int SkillCount = SkillBranchCount * SkillsPerBranch;
-        public const int CrownSpendCost = 1;
+        public const int TotalUpgradePurchases = UpgradeCount * 5;
 
         private static readonly int[] DefaultThresholds =
         {
             50, 150, 350, 700, 1100, 1700, 2600, 3900, 5800, 8500, 12400, 18000, 26000, 37500, 54000, 77000, 109000, 154000, 217000
         };
-        private static readonly int[] DefaultBasePrices = { 80, 120, 140, 180, 160 };
+        private static readonly int[] DefaultBasePrices = { 80, 90, 200, 320, 500, 900, 60, 120, 150, 180, 160 };
 
         private static readonly UpgradeDef[] UpgradeCatalog =
         {
-            new UpgradeDef(0, "hands", "Руки", UpgradeTab.Tools, "gold-nuggets"),
-            new UpgradeDef(1, "pan", "Лоток", UpgradeTab.Tools, "empty-wood-bucket"),
-            new UpgradeDef(2, "shovel", "Лопата", UpgradeTab.Tools, "trench-spade"),
-            new UpgradeDef(3, "sluice", "Желоб", UpgradeTab.Mechanization, "gold-mine"),
-            new UpgradeDef(4, "catcher", "Уловитель", UpgradeTab.Washing, "gold-stack")
+            new UpgradeDef(0, "pick", "Кирка", UpgradeTab.Tools, "card-icon--spade"),
+            new UpgradeDef(1, "shovel", "Лопата", UpgradeTab.Tools, "card-icon--bucket"),
+            new UpgradeDef(2, "jackhammer", "Отбойный молоток", UpgradeTab.Tools, "card-icon--mine"),
+            new UpgradeDef(3, "dynamite", "Динамит", UpgradeTab.Tools, "card-icon--chest"),
+            new UpgradeDef(4, "drill", "Алмазный бур", UpgradeTab.Tools, "card-icon--stack"),
+            new UpgradeDef(5, "cutter", "Плазменный резак", UpgradeTab.Tools, "card-icon--gold"),
+            new UpgradeDef(6, "hands", "Руки", UpgradeTab.Tools, "card-icon--miner"),
+            new UpgradeDef(7, "lamp", "Фонарь", UpgradeTab.Mechanization, "card-icon--coins"),
+            new UpgradeDef(8, "boots", "Крепкая обувь", UpgradeTab.Mechanization, "card-icon--beach"),
+            new UpgradeDef(9, "luck", "Старательская жилка", UpgradeTab.Washing, "card-icon--gold"),
+            new UpgradeDef(10, "sense", "Золотое чутьё", UpgradeTab.Washing, "card-icon--stack")
         };
 
         private static readonly SkillNodeDef[] SkillCatalog =
         {
             // Branch 0: Руки (Q)
-            new SkillNodeDef(0, 0, false, "Хват", "+15 % к радиусу и +10 % к скорости подбора", "Радиус и скорость подбора самородков и рыбки: +15 % к радиусу и +10 % к скорости за ранг.", "+30 % к радиусу и +20 % к скорости подбора"),
-            new SkillNodeDef(1, 0, false, "Вихрь", "+8 % к скорости промывки лотком и копания", "Скорость промывки лотком и копания лопатой: +8 % за ранг.", "+16 % к скорости промывки и копания"),
-            new SkillNodeDef(2, 0, false, "Чистюля", "+4 % к извлечению мелкого золота", "Извлечение мелкого золота (лоток и желоб): +4 % за ранг.", "+4 % к извлечению мелкого золота"),
-            new SkillNodeDef(3, 0, false, "Набитая рука", "+10 % к объёму порции и загрузки", "Объём порции лотка и загрузки лопаты (и золото в них): +10 % за ранг.", "+10 % к объёму порции и загрузки"),
-            new SkillNodeDef(4, 0, true, "Забойный азарт", "Q: 8 с всё на 30 % быстрее; КД 60 с", "Q: 8 с все действия инструментами и промывка в лотке/желобе на 30 % быстрее; КД 60 с.", ""),
+            new SkillNodeDef(0, 0, false, "Хват", "+15 % к радиусу и +10 % к скорости подбора", "Радиус и скорость подбора самородков, кристаллов и находок: +15 % к радиусу и +10 % к скорости за ранг.", "+30 % к радиусу и +20 % к скорости подбора"),
+            new SkillNodeDef(1, 0, false, "Крепкий замах", "+8 % к силе удара и скорости копания", "Сила удара и скорость всех копающих инструментов: +8 % за ранг.", "+16 % к силе удара и скорости копания"),
+            new SkillNodeDef(2, 0, false, "Бережная добыча", "+4 % к золоту из породы", "Золото из любой разбитой породы: +4 % за ранг.", "+4 % к золоту из породы"),
+            new SkillNodeDef(3, 0, false, "Широкая жила", "+10 % к радиусу копания", "Радиус копания всех инструментов: +10 % за ранг.", "+10 % к радиусу копания"),
+            new SkillNodeDef(4, 0, true, "Забойный азарт", "Q: 8 с всё на 30 % быстрее; КД 60 с", "Q: 8 с все инструменты работают на 30 % быстрее; КД 60 с.", ""),
             // Branch 1: Чутьё (F)
-            new SkillNodeDef(5, 1, false, "Блеск", "+30 % к дальности и яркости искр", "Дальность и яркость искр и бликов самородков: +30 % за ранг.", "+30 % к дальности и яркости искр"),
-            new SkillNodeDef(6, 1, false, "Шлих", "+25 % к шансу мелкого самородка", "Шанс мелкого самородка в порции лотка: +25 % за ранг; подсказка богатства в шлихе заметнее.", "+25 % к шансу мелкого самородка"),
-            new SkillNodeDef(7, 1, false, "Рыбак", "+25 % к шансу и награде рыбки", "Шанс появления рыбки и её награда: +25 % за ранг.", "+25 % к шансу появления и награде"),
-            new SkillNodeDef(8, 1, false, "Фарт", "+10 % к золоту самородков и гнёзд", "Золото самородков и богатых гнёзд: +10 % за ранг.", "+10 % к золоту самородков и гнёзд"),
-            new SkillNodeDef(9, 1, true, "Золотой глаз", "F: 4 с подсветка богатых ячеек; КД 25 с", "F: на 4 с подсвечивает богатые ячейки и самородки сквозь породу в радиусе 8 м; КД 25 с.", ""),
+            new SkillNodeDef(5, 1, false, "Блеск", "+30 % к радиусу и яркости чутья", "Радиус и яркость подсветки рудных жил, кристаллов и находок: +30 % за ранг.", "+30 % к радиусу и яркости чутья"),
+            new SkillNodeDef(6, 1, false, "Богатая порода", "+25 % к шансу самородка из породы", "Шанс, что из разбитой породы выпадет самородок: +25 % за ранг.", "+25 % к шансу самородка"),
+            new SkillNodeDef(7, 1, false, "Старательская смекалка", "+25 % к получаемому опыту", "Получаемый опыт: +25 % за ранг.", "+25 % к опыту"),
+            new SkillNodeDef(8, 1, false, "Фарт", "+10 % к золоту самородков и кристаллов", "Золото самородков и кристаллов: +10 % за ранг.", "+10 % к золоту самородков и кристаллов"),
+            new SkillNodeDef(9, 1, true, "Золотой глаз", "F: 4 с чутьё на жилы, кристаллы и находки; КД 25 с", "F: на 4 с обостряет чутьё — показывает направление и расстояние до ближайших жил, кристаллов и находок; КД 25 с.", ""),
             // Branch 2: Сноровка (R)
-            new SkillNodeDef(10, 2, false, "Лёгкий шаг", "+8 % к скорости ходьбы", "Скорость ходьбы: +8 % за ранг; на 20 % меньше замедление в воде.", "+8 % к скорости ходьбы"),
-            new SkillNodeDef(11, 2, false, "Быстрая рука", "−15 % к задержке переключения и E", "Задержка переключения инструментов и длительность E/установки: −15 % за ранг.", "−15 % к задержке переключения и E"),
-            new SkillNodeDef(12, 2, false, "Выдержка", "+15 % к длительности лихорадки и навыков", "Длительность «лихорадки» и активных навыков: +15 % за ранг.", "+15 % к длительности лихорадки и навыков"),
-            new SkillNodeDef(13, 2, false, "Кураж", "+5 % ко всему намытому золоту", "Всё намытое золото: +5 % за ранг.", "+5 % ко всему намытому золоту"),
-            new SkillNodeDef(14, 2, true, "Второе дыхание", "R: 8 с +35 % к скорости и действиям; КД 45 с", "R: 8 с +35 % к скорости передвижения и действиям инструментами; вода не замедляет; переключение и E мгновенно; КД 45 с.", "")
+            new SkillNodeDef(10, 2, false, "Лёгкий шаг", "+8 % к скорости ходьбы", "Скорость ходьбы: +8 % за ранг.", "+8 % к скорости ходьбы"),
+            new SkillNodeDef(11, 2, false, "Быстрая рука", "−15 % к задержке подбора и смены инструмента", "Скорость подбора самородков, кристаллов и находок: +15 % за ранг.", "+15 % к скорости подбора"),
+            new SkillNodeDef(12, 2, false, "Выдержка", "+15 % к длительности венцов", "Длительность активных венцов: +15 % за ранг.", "+15 % к длительности венцов"),
+            new SkillNodeDef(13, 2, false, "Кураж", "+5 % ко всему добытому золоту", "Всё добытое золото: +5 % за ранг.", "+5 % ко всему добытому золоту"),
+            new SkillNodeDef(14, 2, true, "Второе дыхание", "R: 8 с +35 % к скорости и инструментам; КД 45 с", "R: 8 с +35 % к скорости передвижения и работе инструментов; КД 45 с.", "")
         };
 
         public static readonly string[] BranchNames = { "Руки", "Чутьё", "Сноровка" };
@@ -152,103 +146,105 @@ namespace GoldTon.Progression
         }
 
         public event Action Changed;
-
         public event Action<int> LevelGained;
-
         public event Action<int> UpgradePurchased;
-
         public event Action<int> SkillChanged;
 
         public int Xp => _xp;
-
         public int Level => _level;
-
         public int MaxLevel => _thresholds.Length + 1;
-
         public bool IsMaxLevel => _level >= MaxLevel;
-
         public int EarnedPoints => _earnedPoints;
-
         public int SpentPoints => _spentPoints;
-
         public int FreePoints => _earnedPoints - _spentPoints;
-
         public int UpgradeMaxLevel => Math.Max(1, _balance.UpgradeMaxLevel);
-
-        public int XpIntoLevel => _level <= 1 ? _xp : _xp - _thresholds[_level - 2];
-
-        public int XpForLevelSpan
-        {
-            get
-            {
-                if (_level >= MaxLevel)
-                {
-                    return 1;
-                }
-
-                int previous = _level <= 1 ? 0 : _thresholds[_level - 2];
-                return _thresholds[_level - 1] - previous;
-            }
-        }
-
         public int XpToNextLevel => IsMaxLevel ? 0 : _thresholds[_level - 1] - _xp;
-
-        /// <summary>
-        /// Cumulative XP needed for the next level (matches the HUD format "Ур. 3 · 260 / 350 XP");
-        /// at max level equals the accumulated XP.
-        /// </summary>
         public int XpNextThreshold => IsMaxLevel ? _xp : _thresholds[_level - 1];
 
         // ------------------------------------------------------------------ Bonus outputs (basis points)
 
-        public int PanSpeedBp { get; private set; }
-
-        public int ShovelSpeedBp { get; private set; }
-
-        public int SluiceSpeedBp { get; private set; }
-
-        public int PickupSpeedBp { get; private set; }
-
         public int PickupRadiusBp { get; private set; }
-
+        public int PickupSpeedBp { get; private set; }
+        public int RockGoldBp { get; private set; }
+        public int VeinGoldBp { get; private set; }
+        public int NuggetCrystalGoldBp { get; private set; }
         public int WalkSpeedBp { get; private set; }
-
-        public int PanGoldBp { get; private set; }
-
-        public int ShovelGoldBp { get; private set; }
-
-        public int SluiceGoldBp { get; private set; }
-
-        public int NuggetGoldBp { get; private set; }
-
-        public int SluiceCapacity { get; private set; }
-
-        public float PanWashSeconds => EconomyRules.CalculateDurationSeconds(_balance.PanWashSeconds, PanSpeedBp);
-
-        public float ShovelDigSeconds => EconomyRules.CalculateDurationSeconds(_balance.ShovelDigSeconds, ShovelSpeedBp);
-
-        public float SluiceWashSeconds => EconomyRules.CalculateDurationSeconds(_balance.SluiceWashSeconds, SluiceSpeedBp);
+        public int HeavyPenaltyReductionBp { get; private set; }
+        public int DigRadiusBp { get; private set; }
+        public int ToolSpeedSkillBp { get; private set; }
+        public int ToolPowerSkillBp { get; private set; }
+        public int XpBonusBp { get; private set; }
+        public int SenseRadiusBp { get; private set; }
+        public int NuggetChanceBonusBp { get; private set; }
+        public int DynamiteRadiusBp { get; private set; }
+        public int DynamiteCooldownReductionBp { get; private set; }
+        public int PickPowerBp { get; private set; }
+        public int PickRadiusBp { get; private set; }
+        public int ShovelSpeedBp { get; private set; }
+        public int ShovelRadiusBp { get; private set; }
+        public int JackhammerSpeedBp { get; private set; }
+        public int JackhammerPowerBp { get; private set; }
+        public int DrillSpeedBp { get; private set; }
+        public int DrillPowerBp { get; private set; }
+        public int CutterSpeedBp { get; private set; }
+        public int CutterRadiusBp { get; private set; }
 
         public float PickupRadiusMeters => _balance.NuggetPickupRadiusMeters * (1f + (PickupRadiusBp / 10000f));
-
         public float PickupSeconds => EconomyRules.CalculateDurationSeconds(_balance.NuggetPickupSeconds, PickupSpeedBp);
-
         public float WalkSpeedMultiplier => 1f + (WalkSpeedBp / 10000f);
+        public int HoldDurationBonusBp => _skillRanks[12] * Math.Max(0, _balance.HoldDurationBonusBpPerRank);
 
-        public long CreditedPanGold(long baseDg)
+        public int GetToolPowerBp(ToolId tool)
         {
-            return EconomyRules.CalculateCreditedDg(baseDg, PanGoldBp, false);
+            switch (tool)
+            {
+                case ToolId.Pick: return PickPowerBp + ToolPowerSkillBp;
+                case ToolId.Shovel: return ToolPowerSkillBp;
+                case ToolId.Jackhammer: return JackhammerPowerBp + ToolPowerSkillBp;
+                case ToolId.Drill: return DrillPowerBp + ToolPowerSkillBp;
+                case ToolId.Cutter: return ToolPowerSkillBp;
+                default: return ToolPowerSkillBp;
+            }
         }
 
-        public long CreditedShovelGold(long baseDg)
+        public int GetToolRadiusBp(ToolId tool)
         {
-            // Shovel bonus + sluice bonus apply together when a load goes into the sluice.
-            return EconomyRules.CalculateCreditedDg(baseDg, ShovelGoldBp + SluiceGoldBp, false);
+            switch (tool)
+            {
+                case ToolId.Pick: return PickRadiusBp + DigRadiusBp;
+                case ToolId.Shovel: return ShovelRadiusBp + DigRadiusBp;
+                case ToolId.Jackhammer: return DigRadiusBp;
+                case ToolId.Drill: return DigRadiusBp;
+                case ToolId.Cutter: return CutterRadiusBp + DigRadiusBp;
+                default: return DigRadiusBp;
+            }
         }
 
-        public long CreditedNuggetGold(long baseDg)
+        public int GetToolSpeedBp(ToolId tool)
         {
-            return EconomyRules.CalculateCreditedDg(baseDg, NuggetGoldBp, false);
+            int speed = ToolSpeedSkillBp;
+            switch (tool)
+            {
+                case ToolId.Shovel: return speed + ShovelSpeedBp;
+                case ToolId.Jackhammer: return speed + JackhammerSpeedBp;
+                case ToolId.Drill: return speed + DrillSpeedBp;
+                case ToolId.Cutter: return speed + CutterSpeedBp;
+                default: return speed;
+            }
+        }
+
+        /// <summary>Movement multiplier while a heavy tool is selected (boots upgrade softens the penalty).</summary>
+        public float HeavyToolMultiplier(ToolId tool, float basePenalty)
+        {
+            if (basePenalty >= 1f)
+            {
+                return 1f;
+            }
+
+            float penalty = 1f - basePenalty;
+            float reduction = Math.Max(0f, Math.Min(1f, 1f - (HeavyPenaltyReductionBp / 10000f)));
+            penalty *= reduction;
+            return 1f - penalty;
         }
 
         // ------------------------------------------------------------------ XP and levels
@@ -260,8 +256,10 @@ namespace GoldTon.Progression
                 return;
             }
 
+            int bonusBp = XpBonusBp;
+            int finalAmount = bonusBp > 0 ? (int)Math.Round(amount * (1.0 + (bonusBp / 10000.0)), MidpointRounding.AwayFromZero) : amount;
             int cap = _thresholds[_thresholds.Length - 1];
-            _xp = Math.Min(cap, _xp + amount);
+            _xp = Math.Min(cap, _xp + finalAmount);
             bool leveled = false;
             while (_level < MaxLevel && _xp >= _thresholds[_level - 1])
             {
@@ -277,9 +275,7 @@ namespace GoldTon.Progression
             }
         }
 
-        /// <summary>
-        /// Gold XP: 1 XP per full gram of cumulative mined gold; fractional grams accumulate through totalGoldDg.
-        /// </summary>
+        /// <summary>Gold XP: 1 XP per full gram of cumulative mined gold; fractional grams accumulate through totalGoldDg.</summary>
         public void AddGoldXp(long totalGoldDg)
         {
             if (totalGoldDg <= 0)
@@ -288,14 +284,22 @@ namespace GoldTon.Progression
             }
 
             long target = Math.Min(int.MaxValue, totalGoldDg / 10L);
-            int delta = (int)Math.Min(int.MaxValue, target - _goldXpApplied);
+            long delta = target - _goldXpApplied;
             if (delta <= 0)
             {
                 return;
             }
 
-            _goldXpApplied += delta;
-            AddXp(delta);
+            if (XpBonusBp > 0)
+            {
+                // Apply the XP bonus proportionally so that partial grams still accumulate correctly.
+                _goldXpApplied = (int)Math.Min(int.MaxValue, target);
+                AddXp((int)Math.Min(int.MaxValue, Math.Round(delta * (1.0 + (XpBonusBp / 10000.0)), MidpointRounding.AwayFromZero)));
+                return;
+            }
+
+            _goldXpApplied += (int)Math.Min(int.MaxValue, delta);
+            AddXp((int)Math.Min(int.MaxValue, delta));
         }
 
         // ------------------------------------------------------------------ Upgrades
@@ -310,9 +314,20 @@ namespace GoldTon.Progression
             return _upgradeLevels[index];
         }
 
-        /// <summary>
-        /// Price of the next level (level is the current level, 0-based), or -1 when maxed out.
-        /// </summary>
+        public int TotalUpgradeLevels
+        {
+            get
+            {
+                int sum = 0;
+                for (int i = 0; i < UpgradeCount; i++)
+                {
+                    sum += _upgradeLevels[i];
+                }
+
+                return sum;
+            }
+        }
+
         public int GetUpgradePrice(int index)
         {
             int level = _upgradeLevels[index];
@@ -347,67 +362,26 @@ namespace GoldTon.Progression
 
         public string DescribeUpgradeEffect(int index, int level)
         {
+            int next = level;
             switch (index)
             {
-                case 0:
-                    return level <= 0
-                        ? "базовый радиус и скорость подбора самородков"
-                        : $"+{10 * level} % к радиусу и +{8 * level} % к скорости подбора самородков и рыбки";
-                case 1:
-                    return level <= 0
-                        ? "базовая скорость промывки 7 с, извлечение без бонуса"
-                        : $"+{8 * level} % к скорости промывки, +{level} % к извлечению";
-                case 2:
-                    return level <= 0
-                        ? "копок 1,2 с, золото за загрузку без бонуса"
-                        : $"+{8 * level} % к скорости копания, +{6 * level} % к золоту за загрузку";
-                case 3:
-                    return level <= 0
-                        ? "5 загрузок, 12 с на загрузку, скорость без бонуса"
-                        : $"+{6 * level} % к скорости промывки, ёмкость {SluiceCapacityForLevel(level)} загрузок";
-                default:
-                    return level <= 0
-                        ? "извлечение лотка и желоба без бонуса"
-                        : $"+{level} % к извлечению лотка, +{FormatHalf(level * 15)} % к извлечению желоба";
+                case 0: return level <= 0 ? "базовая сила удара и радиус кирки" : $"+{10 * next} % к силе удара, +{6 * next} % к радиусу";
+                case 1: return level <= 0 ? "базовая скорость и радиус лопаты" : $"+{8 * next} % к скорости копания, +{8 * next} % к радиусу";
+                case 2: return level <= 0 ? "базовая скорость и сила отбойного молотка" : $"+{8 * next} % к скорости, +{8 * next} % к силе удара";
+                case 3: return level <= 0 ? "базовый радиус взрыва и перезарядка" : $"+{10 * next} % к радиусу взрыва, −{8 * next} % к перезарядке";
+                case 4: return level <= 0 ? "базовая скорость и сила бура" : $"+{8 * next} % к скорости бурения, +{6 * next} % к силе";
+                case 5: return level <= 0 ? "базовая скорость и радиус резака" : $"+{8 * next} % к скорости, +{6 * next} % к радиусу";
+                case 6: return level <= 0 ? "базовый радиус и скорость подбора" : $"+{10 * next} % к радиусу, +{8 * next} % к скорости подбора";
+                case 7: return level <= 0 ? "базовое чутьё к жилам и кристаллам" : $"+{10 * next} % к радиусу чутья, +{6 * next} % к золоту жил, кристаллов и Сердца";
+                case 8: return level <= 0 ? "обычная скорость ходьбы и полный вес инструментов" : $"+{6 * next} % к скорости ходьбы, −{Math.Min(100, 15 * next)} % к тяжести инструментов";
+                case 9: return level <= 0 ? "золото из породы без бонуса" : $"+{6 * next} % ко всему добытому золоту";
+                default: return level <= 0 ? "золото самородков и кристаллов без бонуса" : $"+{10 * next} % к золоту самородков и кристаллов";
             }
         }
 
         public string DescribeUpgradeNext(int index, int level)
         {
-            int next = level + 1;
-            switch (index)
-            {
-                case 0: return $"+{10 * next} % к радиусу, +{8 * next} % к скорости подбора";
-                case 1: return $"+{8 * next} % к скорости промывки, +{next} % к извлечению";
-                case 2: return $"+{8 * next} % к скорости копания, +{6 * next} % к золоту за загрузку";
-                case 3:
-                    int from = SluiceCapacityForLevel(level);
-                    int to = SluiceCapacityForLevel(next);
-                    return to > from
-                        ? $"+{6 * next} % к скорости промывки и +1 загрузка (до {to})"
-                        : $"+{6 * next} % к скорости промывки";
-                default:
-                    return $"+{next} % к извлечению лотка, +{FormatHalf(next * 15)} % к извлечению желоба";
-            }
-        }
-
-        private int SluiceCapacityForLevel(int level)
-        {
-            int capacity = Math.Max(1, _balance.SluiceCapacityLoads);
-            for (int l = 1; l <= level; l++)
-            {
-                if (l == 1 || l == 3 || l == 5)
-                {
-                    capacity++;
-                }
-            }
-
-            return capacity;
-        }
-
-        private static string FormatHalf(int tenths)
-        {
-            return (tenths / 10) + "," + (tenths % 10);
+            return DescribeUpgradeEffect(index, level + 1);
         }
 
         // ------------------------------------------------------------------ Skills
@@ -442,9 +416,12 @@ namespace GoldTon.Progression
         public bool IsCrownAvailable(int index)
         {
             SkillNodeDef def = SkillCatalog[index];
-            return def.IsCrown
-                && _skillRanks[index] == 0
-                && BranchPoints(def.Branch) >= CrownRequirementForBranch(_balance);
+            return def.IsCrown && _skillRanks[index] == 0 && BranchPoints(def.Branch) >= CrownRequirementForBranch(_balance);
+        }
+
+        public bool IsCrownLearned(int crownIndex)
+        {
+            return crownIndex >= 0 && crownIndex < SkillCount && GetSkillDef(crownIndex).IsCrown && _skillRanks[crownIndex] > 0;
         }
 
         public bool CanInvestSkill(int index, out string reason)
@@ -512,32 +489,10 @@ namespace GoldTon.Progression
             return true;
         }
 
-        /// <summary>
-        /// Grants one skill point for closing the Verkhovye (GDD 9.1: +1 point on top of the 5 level points).
-        /// </summary>
         public void GrantBonusPoint()
         {
             _earnedPoints++;
             Changed?.Invoke();
-        }
-
-        // ------------------------------------------------------------------ Additional derived outputs
-
-        public int HoldDurationBonusBp => _skillRanks[12] * Math.Max(0, _balance.HoldDurationBonusBpPerRank);
-
-        public int LuckGoldBp => _skillRanks[8] * 1000;
-
-        public int PanMiniNuggetChanceBonusBp => _skillRanks[6] * 2500;
-
-        public int FisherXpBonusBp => _skillRanks[7] * 2500;
-
-        public int FisherDelayReductionBp => _skillRanks[7] * 2500;
-
-        public int WaterSlowdownReductionBp => _skillRanks[10] * 2000;
-
-        public bool IsCrownLearned(int crownIndex)
-        {
-            return crownIndex >= 0 && crownIndex < SkillCount && GetSkillDef(crownIndex).IsCrown && _skillRanks[crownIndex] > 0;
         }
 
         public int GoldXpApplied => _goldXpApplied;
@@ -556,7 +511,6 @@ namespace GoldTon.Progression
             return copy;
         }
 
-        /// <summary>Restores a saved progression state; out-of-range values are clamped and unknown entries skipped.</summary>
         public void RestoreState(int xp, int level, int earnedPoints, int spentPoints, int goldXpApplied, int[] upgradeLevels, int[] skillRanks)
         {
             _level = Math.Max(1, Math.Min(level, MaxLevel));
@@ -564,7 +518,6 @@ namespace GoldTon.Progression
             _xp = Math.Max(0, Math.Min(xp, cap));
             _earnedPoints = Math.Max(0, earnedPoints);
             _goldXpApplied = Math.Max(0, goldXpApplied);
-
             for (int i = 0; i < UpgradeCount; i++)
             {
                 int value = upgradeLevels != null && i < upgradeLevels.Length ? upgradeLevels[i] : 0;
@@ -584,36 +537,57 @@ namespace GoldTon.Progression
             Changed?.Invoke();
         }
 
-        // ------------------------------------------------------------------ Bonuses
-
         private void RecalculateBonuses()
         {
-            int hands = _upgradeLevels[0];
-            int pan = _upgradeLevels[1];
-            int shovel = _upgradeLevels[2];
-            int sluice = _upgradeLevels[3];
-            int catcher = _upgradeLevels[4];
+            int pick = _upgradeLevels[0];
+            int shovel = _upgradeLevels[1];
+            int jack = _upgradeLevels[2];
+            int dynamite = _upgradeLevels[3];
+            int drill = _upgradeLevels[4];
+            int cutter = _upgradeLevels[5];
+            int hands = _upgradeLevels[6];
+            int lamp = _upgradeLevels[7];
+            int boots = _upgradeLevels[8];
+            int luck = _upgradeLevels[9];
+            int sense = _upgradeLevels[10];
 
             int grip = _skillRanks[0];
-            int whirl = _skillRanks[1];
-            int cleaner = _skillRanks[2];
-            int fullHand = _skillRanks[3];
-            int luck = _skillRanks[8];
+            int swing = _skillRanks[1];
+            int careful = _skillRanks[2];
+            int wide = _skillRanks[3];
+            int shine = _skillRanks[5];
+            int richRock = _skillRanks[6];
+            int savvy = _skillRanks[7];
+            int luckSkill = _skillRanks[8];
             int lightStep = _skillRanks[10];
+            int fastHands = _skillRanks[11];
             int courage = _skillRanks[13];
 
-            PanSpeedBp = (pan * 800) + (whirl * 800);
-            ShovelSpeedBp = (shovel * 800) + (whirl * 800);
-            SluiceSpeedBp = sluice * 600;
-            PickupSpeedBp = (hands * 800) + (grip * 1000);
             PickupRadiusBp = (hands * 1000) + (grip * 1500);
-            WalkSpeedBp = lightStep * 800;
-
-            PanGoldBp = (pan * 100) + (cleaner * 400) + (fullHand * 1000) + (catcher * 100) + (courage * 500);
-            ShovelGoldBp = (shovel * 600) + (fullHand * 1000) + (courage * 500);
-            SluiceGoldBp = (cleaner * 400) + (catcher * 150) + (courage * 500);
-            NuggetGoldBp = (luck * 1000) + (courage * 500);
-            SluiceCapacity = SluiceCapacityForLevel(sluice);
+            PickupSpeedBp = (hands * 800) + (grip * 1000) + (fastHands * 1500);
+            DigRadiusBp = wide * 1000;
+            ToolSpeedSkillBp = swing * 800;
+            ToolPowerSkillBp = swing * 600;
+            RockGoldBp = (careful * 400) + (luck * 600) + (courage * 500);
+            VeinGoldBp = lamp * 600;
+            NuggetCrystalGoldBp = (sense * 1000) + (luckSkill * 1000) + (courage * 500);
+            WalkSpeedBp = (lightStep * 800) + (boots * 600);
+            HeavyPenaltyReductionBp = boots * 1500;
+            XpBonusBp = savvy * 2500;
+            SenseRadiusBp = (lamp * 1000) + (shine * 3000);
+            NuggetChanceBonusBp = richRock * 2500;
+            DynamiteRadiusBp = dynamite * 1000;
+            DynamiteCooldownReductionBp = dynamite * 800;
+            PickPowerBp = pick * 1000;
+            PickRadiusBp = pick * 600;
+            ShovelSpeedBp = shovel * 800;
+            ShovelRadiusBp = shovel * 800;
+            JackhammerSpeedBp = jack * 800;
+            JackhammerPowerBp = jack * 800;
+            DrillSpeedBp = drill * 800;
+            DrillPowerBp = drill * 600;
+            CutterSpeedBp = cutter * 800;
+            CutterRadiusBp = cutter * 600;
         }
     }
 }

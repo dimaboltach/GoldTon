@@ -43,7 +43,7 @@ namespace GoldTon.UI
             "Старатель", "Старатель", "Старатель", "Старатель",
             "Промывальщик", "Промывальщик", "Промывальщик", "Промывальщик",
             "Мастер", "Мастер", "Мастер", "Мастер",
-            "Легенда реки", "Легенда реки", "Легенда реки", "Легенда реки"
+            "Легенда горы", "Легенда горы", "Легенда горы", "Легенда горы"
         };
 
         [SerializeField] private GameSession _session;
@@ -150,11 +150,10 @@ namespace GoldTon.UI
                 return;
             }
 
-            // QA flag (like -noHud): previews the final screen without playing to 20 kg. Five nuggets,
-            // 50 g washed with the pan and the rest of the 20 000 g Porog goal are credited so the stats are not empty.
+            // QA flag (like -noHud): previews the final screen without playing through the whole mountain.
             int collected = 0;
             NuggetView[] nuggets = _session.Nuggets;
-            for (int i = 0; i < nuggets.Length && collected < _session.Balance.GoalNuggets; i++)
+            for (int i = 0; i < nuggets.Length && collected < 5; i++)
             {
                 if (_session.TryCollectNugget(nuggets[i]))
                 {
@@ -162,13 +161,7 @@ namespace GoldTon.UI
                 }
             }
 
-            _session.CreditPanGold(_session.Balance.GoalPanGoldDg);
-            long remaining = Math.Max(_session.Balance.GoalGoldDg, _session.Balance.GoalAct2GoldDg) - _session.TotalGoldDg;
-            if (remaining > 0L)
-            {
-                _session.CreditGold(remaining);
-            }
-
+            _session.CreditGold(10000L);
             OpenScreen(MenuScreen.Final);
         }
 
@@ -505,14 +498,7 @@ namespace GoldTon.UI
 
         private void OnBuildPerformed(InputAction.CallbackContext context)
         {
-            if (CurrentScreen == MenuScreen.Build)
-            {
-                CloseScreen();
-            }
-            else if (CurrentScreen == MenuScreen.None)
-            {
-                OpenScreen(MenuScreen.Build);
-            }
+            // «Сердце горы»: no buildable equipment in this world; the build key is unused.
         }
 
         private void OnEscapePerformed(InputAction.CallbackContext context)
@@ -1014,16 +1000,21 @@ namespace GoldTon.UI
             VisualElement layer = El("overlay-layer");
             VisualElement window = El("window");
             window.AddToClassList("win-tab");
-            window.Add(BuildHead("СНАРЯЖЕНИЕ", "Улучшения покупаются за монеты и действуют сразу, в том числе на установленный желоб", BuildCoinsChip(_session.Coins)));
+            window.Add(BuildHead("СНАРЯЖЕНИЕ", "Улучшения покупаются за монеты и действуют сразу", BuildCoinsChip(_session.Coins)));
 
             // Tools strip with current upgrade levels.
             VisualElement strip = Decor("tools-strip");
             for (int i = 0; i < PlayerProgression.UpgradeCount; i++)
             {
                 UpgradeDef def = PlayerProgression.GetUpgradeDef(i);
+                if (def.Tab != UpgradeTab.Tools)
+                {
+                    continue;
+                }
+
                 VisualElement chip = Decor("tool-chip");
                 VisualElement icon = Decor("tool-chip-icon");
-                icon.AddToClassList(CardIconClasses[i]);
+                icon.AddToClassList(def.IconClass);
                 chip.Add(icon);
                 chip.Add(Lbl(def.Name, "tool-chip-name"));
                 chip.Add(Lbl($"ур. {progression.GetUpgradeLevel(i)}", "tool-chip-level"));
@@ -1037,7 +1028,7 @@ namespace GoldTon.UI
             for (int t = 0; t < 3; t++)
             {
                 var tab = (UpgradeTab)t;
-                string tabName = tab == UpgradeTab.Tools ? "Инструменты" : (tab == UpgradeTab.Mechanization ? "Механизация" : "Промывка");
+                string tabName = tab == UpgradeTab.Tools ? "Инструменты" : (tab == UpgradeTab.Mechanization ? "Снаряжение" : "Удача");
                 Button tabButton = MakeButton(tabName, null, () =>
                 {
                     _activeTab = tab;
@@ -1081,7 +1072,7 @@ namespace GoldTon.UI
                 VisualElement cardHead = Decor("card-head");
                 VisualElement cardIcon = Decor("card-icon");
                 VisualElement cardIconImage = Decor("card-icon-image");
-                cardIconImage.AddToClassList(CardIconClasses[upgradeIndex]);
+                cardIconImage.AddToClassList(def.IconClass);
                 cardIcon.Add(cardIconImage);
                 cardHead.Add(cardIcon);
                 VisualElement nameCol = Decor(null);
@@ -1544,7 +1535,7 @@ namespace GoldTon.UI
             Button continueButton = MakeButton("Продолжить", "btn-primary btn-lg", CloseScreen);
             continueButton.AddToClassList("menu-continue");
             top.Add(continueButton);
-            top.Add(Lbl("Верховье и Порог · v1.1", "menu-version"));
+            top.Add(Lbl("Сердце горы · v2.0", "menu-version"));
             window.Add(top);
 
             window.Add(Lbl("ЗВУК", "menu-section-title"));
@@ -1729,9 +1720,9 @@ namespace GoldTon.UI
             PlayerProgression progression = _session.Progression;
             VisualElement layer = Decor("final-layer");
             VisualElement inner = Decor("final-inner");
-            inner.Add(Lbl("ПОРОГ ПРОЙДЕН", "final-eyebrow"));
-            inner.Add(Lbl("Порог пройден!", "final-title"));
-            inner.Add(Lbl($"Верховье и Порог пройдены · Намыто {HudFormatting.FormatGrams(_session.TotalGoldDg)} г", "final-sub"));
+            inner.Add(Lbl("СЕРДЦЕ ГОРЫ ВСКРЫТО", "final-eyebrow"));
+            inner.Add(Lbl("Сердце горы!", "final-title"));
+            inner.Add(Lbl($"Ты докопался до Сердца горы · Добыто {HudFormatting.FormatGrams(_session.TotalGoldDg)} г", "final-sub"));
 
             VisualElement stats = Decor("final-stats");
             int collectedNuggets = 0;
@@ -1749,27 +1740,21 @@ namespace GoldTon.UI
                 upgradeLevels += progression.GetUpgradeLevel(i);
             }
 
-            for (int i = 0; i < _session.DynamicNuggets.Count; i++)
-            {
-                NuggetView dynamicNugget = _session.DynamicNuggets[i];
-                if (dynamicNugget != null && dynamicNugget.IsCollected)
-                {
-                    collectedNuggets++;
-                }
-            }
-
             int level = progression.Level;
             string title = LevelTitles[Mathf.Clamp(level - 1, 0, LevelTitles.Length - 1)];
             int elapsedSeconds = Mathf.Max(0, Mathf.RoundToInt(_session.PlayTimeSeconds));
             string timeText = $"{elapsedSeconds / 60:00}:{elapsedSeconds % 60:00}";
 
             AddStat(stats, timeText, "Время в игре", false);
-            AddStat(stats, HudFormatting.FormatGrams(_session.TotalGoldDg) + " г", "Намыто", true);
+            AddStat(stats, HudFormatting.FormatGrams(_session.TotalGoldDg) + " г", "Добыто золота", true);
+            AddStat(stats, HudFormatting.FormatGrams((long)(_session.DeepestDepthMeters * 10f)) + " м", "Рекорд глубины", false);
+            AddStat(stats, _session.BlocksBroken.ToString(), "Кусков породы разбито", false);
             AddStat(stats, collectedNuggets.ToString(), "Самородков собрано", false);
+            AddStat(stats, _session.CrystalsFound.ToString(), "Кристаллов добыто", false);
+            AddStat(stats, $"{_session.CountArtifactsFound()} из {MountainLayout.ArtifactCount}", "Находок найдено", false);
             AddStat(stats, $"Ур. {level} · {title}", "Уровень и титул", false);
-            AddStat(stats, $"{upgradeLevels} из {PlayerProgression.UpgradeCount * progression.UpgradeMaxLevel}", "Уровней улучшений", false);
+            AddStat(stats, $"{upgradeLevels} из {PlayerProgression.TotalUpgradePurchases}", "Уровней улучшений", false);
             AddStat(stats, progression.SpentPoints.ToString(), "Очков навыков вложено", false);
-            AddStat(stats, _session.Goals.FishCaught ? "да" : "нет", "Золотая рыбка", false);
             AddStat(stats, $"{_session.Goals.CompletedCount} / {GoalSystem.GoalCount}", "Целей выполнено", false);
             inner.Add(stats);
 
@@ -1806,7 +1791,7 @@ namespace GoldTon.UI
                 inner.Add(confirm);
             }
 
-            inner.Add(Lbl("Дальше — «Старое русло» и путь к тонне. Продолжение — в следующих обновлениях.", "final-note"));
+            inner.Add(Lbl("Сердце горы вскрыто. Можно остаться и найти все находки, кристаллы и улучшения.", "final-note"));
             layer.Add(inner);
             return layer;
         }

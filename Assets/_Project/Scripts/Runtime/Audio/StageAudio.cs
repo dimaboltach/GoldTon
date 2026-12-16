@@ -4,23 +4,19 @@ using UnityEngine;
 
 namespace GoldTon.Audio
 {
-    /// <summary>
-    /// Stage 2 pilot audio: river and forest ambience, warm music loop and a few event sounds
-    /// (footsteps, digging, coins, UI clicks, sluice thunk). Reacts to GameSession facts only.
-    /// </summary>
+    /// <summary>Mountain ambience (forest loop + music) and event sounds: rock strikes, explosions, coins, UI, footsteps.</summary>
     public sealed class StageAudio : MonoBehaviour
     {
         [SerializeField] private GameSession _session;
         [SerializeField] private FirstPersonWalker _walker;
-        [SerializeField] private AudioSource _riverSource;
-        [SerializeField] private AudioSource _forestSource;
+        [SerializeField] private AudioSource _ambienceSource;
         [SerializeField] private AudioSource _musicSource;
         [SerializeField] private AudioSource _sfxSource;
         [SerializeField] private AudioClip[] _digClips = Array.Empty<AudioClip>();
         [SerializeField] private AudioClip[] _coinClips = Array.Empty<AudioClip>();
         [SerializeField] private AudioClip[] _stepClips = Array.Empty<AudioClip>();
         [SerializeField] private AudioClip[] _uiClips = Array.Empty<AudioClip>();
-        [SerializeField] private AudioClip[] _sluiceClips = Array.Empty<AudioClip>();
+        [SerializeField] private AudioClip[] _boomClips = Array.Empty<AudioClip>();
         [SerializeField] private float _stepDistance = 1.55f;
         [SerializeField] private float _stepVolume = 0.32f;
 
@@ -29,8 +25,7 @@ namespace GoldTon.Audio
         private bool _hasStepOrigin;
         private bool _started;
         private bool _isSubscribed;
-        private float _riverBaseVolume;
-        private float _forestBaseVolume;
+        private float _ambienceBaseVolume;
         private float _musicBaseVolume;
         private float _musicScale = 1f;
         private float _sfxScale = 1f;
@@ -39,113 +34,111 @@ namespace GoldTon.Audio
         public void Configure(
             GameSession session,
             FirstPersonWalker walker,
-            AudioSource riverSource,
-            AudioSource forestSource,
+            AudioSource ambienceSource,
             AudioSource musicSource,
             AudioSource sfxSource,
             AudioClip[] digClips,
             AudioClip[] coinClips,
             AudioClip[] stepClips,
             AudioClip[] uiClips,
-            AudioClip[] sluiceClips)
+            AudioClip[] boomClips)
         {
             _session = session;
             _walker = walker;
-            _riverSource = riverSource;
-            _forestSource = forestSource;
+            _ambienceSource = ambienceSource;
             _musicSource = musicSource;
             _sfxSource = sfxSource;
             _digClips = digClips ?? Array.Empty<AudioClip>();
             _coinClips = coinClips ?? Array.Empty<AudioClip>();
             _stepClips = stepClips ?? Array.Empty<AudioClip>();
             _uiClips = uiClips ?? Array.Empty<AudioClip>();
-            _sluiceClips = sluiceClips ?? Array.Empty<AudioClip>();
-            _riverBaseVolume = riverSource != null ? riverSource.volume : 0f;
-            _forestBaseVolume = forestSource != null ? forestSource.volume : 0f;
+            _boomClips = boomClips ?? Array.Empty<AudioClip>();
+            _ambienceBaseVolume = ambienceSource != null ? ambienceSource.volume : 0f;
             _musicBaseVolume = musicSource != null ? musicSource.volume : 0f;
         }
 
-        /// <summary>
-        /// Applies the music / effects / ambience volume scales from the Esc menu (0..1 each).
-        /// </summary>
         public void SetVolumeScales(float music, float sfx, float ambience)
         {
             _musicScale = Mathf.Clamp01(music);
             _sfxScale = Mathf.Clamp01(sfx);
             _ambienceScale = Mathf.Clamp01(ambience);
-            if (_riverSource != null)
-            {
-                _riverSource.volume = _riverBaseVolume * _ambienceScale;
-            }
-
-            if (_forestSource != null)
-            {
-                _forestSource.volume = _forestBaseVolume * _ambienceScale;
-            }
-
-            if (_musicSource != null)
-            {
-                _musicSource.volume = _musicBaseVolume * _musicScale;
-            }
+            if (_ambienceSource != null) _ambienceSource.volume = _ambienceBaseVolume * _ambienceScale;
+            if (_musicSource != null) _musicSource.volume = _musicBaseVolume * _musicScale;
         }
 
         private void OnEnable()
         {
-            Subscribe();
+            if (_session != null && !_isSubscribed)
+            {
+                _session.BlockDug += OnBlockDug;
+                _session.Exploded += OnExploded;
+                _session.Collapsed += OnCollapsed;
+                _session.ToolChanged += OnToolChanged;
+                _session.LevelGained += OnLevelGained;
+                _session.GoalCompleted += OnGoalCompleted;
+                _session.ArtifactCollected += OnArtifactCollected;
+                _isSubscribed = true;
+            }
         }
 
         private void OnDisable()
         {
-            Unsubscribe();
+            if (_session != null && _isSubscribed)
+            {
+                _session.BlockDug -= OnBlockDug;
+                _session.Exploded -= OnExploded;
+                _session.Collapsed -= OnCollapsed;
+                _session.ToolChanged -= OnToolChanged;
+                _session.LevelGained -= OnLevelGained;
+                _session.GoalCompleted -= OnGoalCompleted;
+                _session.ArtifactCollected -= OnArtifactCollected;
+                _isSubscribed = false;
+            }
         }
 
         private void Start()
         {
-            // Base volumes are serialized on the AudioSources; capture them at runtime before applying menu scales.
-            _riverBaseVolume = _riverSource != null ? _riverSource.volume : 0f;
-            _forestBaseVolume = _forestSource != null ? _forestSource.volume : 0f;
+            _ambienceBaseVolume = _ambienceSource != null ? _ambienceSource.volume : 0f;
             _musicBaseVolume = _musicSource != null ? _musicSource.volume : 0f;
-            EnsureLooping(_riverSource);
-            EnsureLooping(_forestSource);
+            EnsureLooping(_ambienceSource);
             EnsureLooping(_musicSource);
             SetVolumeScales(_musicScale, _sfxScale, _ambienceScale);
             _started = true;
         }
 
-        private void Subscribe()
+        private static void EnsureLooping(AudioSource source)
         {
-            if (_session == null || _isSubscribed)
+            if (source != null && source.clip != null && !source.isPlaying)
             {
-                return;
+                source.loop = true;
+                source.Play();
             }
-
-            _session.CellChanged += OnCellChanged;
-            _session.GoldCredited += OnGoldCredited;
-            _session.ToolChanged += OnToolChanged;
-            _session.SluiceChanged += OnSluiceChanged;
-            _session.LevelGained += OnLevelGained;
-            _session.GoalCompleted += OnGoalCompleted;
-            _session.FishAppeared += OnFishAppeared;
-            _session.FishCaught += OnFishCaught;
-            _isSubscribed = true;
         }
 
-        private void Unsubscribe()
+        private void OnBlockDug(int material, Vector3 position, bool heavy)
         {
-            if (_session == null || !_isSubscribed)
-            {
-                return;
-            }
+            float pitchLow = heavy ? 0.72f : 0.9f;
+            PlayRandom(_digClips, heavy ? 0.75f : 0.6f, pitchLow, 1.1f);
+        }
 
-            _session.CellChanged -= OnCellChanged;
-            _session.GoldCredited -= OnGoldCredited;
-            _session.ToolChanged -= OnToolChanged;
-            _session.SluiceChanged -= OnSluiceChanged;
-            _session.LevelGained -= OnLevelGained;
-            _session.GoalCompleted -= OnGoalCompleted;
-            _session.FishAppeared -= OnFishAppeared;
-            _session.FishCaught -= OnFishCaught;
-            _isSubscribed = false;
+        private void OnCollapsed(Vector3 center, int voxels)
+        {
+            if (voxels >= 4)
+            {
+                PlayRandom(_boomClips, 0.55f, 0.7f, 0.85f);
+            }
+        }
+
+        private void OnExploded(Vector3 position, float radius)
+        {
+            PlayRandom(_boomClips, 0.95f, 0.62f, 0.72f);
+            PlayRandom(_coinClips, 0.3f, 0.7f, 0.8f);
+        }
+
+        private void OnArtifactCollected(int index)
+        {
+            PlayRandom(_uiClips, 0.5f, 1.3f, 1.45f);
+            PlayRandom(_coinClips, 0.55f, 1.1f, 1.2f);
         }
 
         private void OnLevelGained(int level)
@@ -158,46 +151,12 @@ namespace GoldTon.Audio
             PlayRandom(_uiClips, 0.36f, 1.06f, 1.12f);
         }
 
-        private void OnFishAppeared()
-        {
-            PlayRandom(_sluiceClips, 0.42f, 0.78f, 0.9f);
-        }
-
-        private void OnFishCaught()
-        {
-            PlayRandom(_coinClips, 0.62f, 1.1f, 1.2f);
-        }
-
-        private static void EnsureLooping(AudioSource source)
-        {
-            if (source != null && source.clip != null && !source.isPlaying)
-            {
-                source.loop = true;
-                source.Play();
-            }
-        }
-
-        private void OnCellChanged(int depositIndex, int cellIndex)
-        {
-            PlayRandom(_digClips, 0.62f, 0.94f, 1.08f);
-        }
-
-        private void OnGoldCredited(long goldDg)
-        {
-            PlayRandom(_coinClips, 0.55f, 0.96f, 1.06f);
-        }
-
         private void OnToolChanged(ToolId tool)
         {
             if (_started)
             {
                 PlayRandom(_uiClips, 0.22f, 0.98f, 1.04f);
             }
-        }
-
-        private void OnSluiceChanged()
-        {
-            PlayRandom(_sluiceClips, 0.45f, 0.92f, 1.05f);
         }
 
         private void PlayRandom(AudioClip[] clips, float volume, float pitchMin, float pitchMax)
@@ -240,7 +199,6 @@ namespace GoldTon.Audio
             float distance = delta.magnitude;
             if (distance > 0.5f)
             {
-                // Teleport (tests, scene reset): do not count it as walking.
                 _stepAccumulator = 0f;
                 return;
             }

@@ -3,9 +3,9 @@ using System;
 namespace GoldTon.Progression
 {
     /// <summary>
-    /// Runtime timers of the three crown skills (slot 0 = Q "Забойный азарт", slot 1 = F "Золотой глаз",
-    /// slot 2 = R "Второе дыхание") and of the golden fish fever. Durations come from BalanceConfig and
-    /// are already extended by the "Выдержка" passive when passed in. Cooldowns start on activation.
+    /// Runtime timers of the three crown skills: slot 0 = Q "Забойный азарт" (tool speed),
+    /// slot 1 = F "Золотой глаз" (treasure sense), slot 2 = R "Второе дыхание" (tool speed + movement).
+    /// Cooldowns start on activation; timers are transient and not saved.
     /// </summary>
     public sealed class ActiveSkills
     {
@@ -13,16 +13,13 @@ namespace GoldTon.Progression
         public const int SlotSpeed = 0;
         public const int SlotSense = 1;
         public const int SlotBreath = 2;
+        public const int BossDelaySeconds = 60;
 
         private readonly float[] _activeRemaining = new float[CrownCount];
         private readonly float[] _cooldownRemaining = new float[CrownCount];
         private readonly int[] _lastDisplayedSeconds = { -1, -1, -1 };
-        private float _feverRemaining;
-        private int _lastFeverSeconds = -1;
-
-        public float FeverRemaining => _feverRemaining;
-
-        public bool IsFeverActive => _feverRemaining > 0f;
+        private int _speedBonusBp;
+        private int _breathBonusBp;
 
         public bool IsActive(int slot)
         {
@@ -39,19 +36,12 @@ namespace GoldTon.Progression
             return slot >= 0 && slot < CrownCount ? _cooldownRemaining[slot] : 0f;
         }
 
-        /// <summary>Additive speed bonus (bp) for tool actions and pan/sluice washing while crowns are active.</summary>
         public int ToolSpeedBonusBp { get; private set; }
 
-        /// <summary>Additive movement bonus (bp) while "Второе дыхание" is active.</summary>
         public int MovementBonusBp { get; private set; }
-
-        public bool HasWaterImmunity => IsActive(SlotBreath);
 
         public bool HasRichSense => IsActive(SlotSense);
 
-        /// <summary>
-        /// Starts a crown skill when it is learned, not active and off cooldown.
-        /// </summary>
         public bool TryActivate(int slot, bool isLearned, float durationSeconds, float cooldownSeconds)
         {
             if (!isLearned || slot < 0 || slot >= CrownCount || durationSeconds <= 0f || cooldownSeconds <= 0f)
@@ -70,19 +60,6 @@ namespace GoldTon.Progression
             return true;
         }
 
-        public void StartFever(float durationSeconds)
-        {
-            if (durationSeconds <= 0f)
-            {
-                return;
-            }
-
-            _feverRemaining = Math.Max(_feverRemaining, durationSeconds);
-        }
-
-        /// <summary>
-        /// Clears transient timers (fever, active skills and cooldowns are not persisted, GDD 14.2).
-        /// </summary>
         public void ResetTransient()
         {
             for (int i = 0; i < CrownCount; i++)
@@ -92,15 +69,9 @@ namespace GoldTon.Progression
                 _lastDisplayedSeconds[i] = -1;
             }
 
-            _feverRemaining = 0f;
-            _lastFeverSeconds = -1;
             Recalculate();
         }
 
-        /// <summary>
-        /// Advances timers. Returns true when a displayed countdown second changed or an effect started/ended,
-        /// so the HUD can refresh its timer line from an event instead of polling.
-        /// </summary>
         public bool Tick(float deltaTime)
         {
             if (deltaTime <= 0f)
@@ -141,27 +112,11 @@ namespace GoldTon.Progression
                 }
             }
 
-            if (_feverRemaining > 0f)
+            if (changed)
             {
-                _feverRemaining = Math.Max(0f, _feverRemaining - deltaTime);
-                if (_feverRemaining <= 0.001f)
-                {
-                    _feverRemaining = 0f;
-                    changed = true;
-                }
+                Recalculate();
             }
 
-            int feverDisplayed = _feverRemaining > 0f ? CeilSeconds(_feverRemaining) : 0;
-            if (feverDisplayed != _lastFeverSeconds)
-            {
-                _lastFeverSeconds = feverDisplayed;
-                if (feverDisplayed > 0)
-                {
-                    changed = true;
-                }
-            }
-
-            Recalculate();
             return changed;
         }
 
@@ -170,18 +125,12 @@ namespace GoldTon.Progression
             return Math.Max(0, (int)Math.Ceiling(seconds));
         }
 
-        /// <summary>
-        /// Bonus values passed by the caller (from BalanceConfig) for active tool/movement effects.
-        /// </summary>
         public void ConfigureBonuses(int toolSpeedBp, int movementBp)
         {
             _speedBonusBp = Math.Max(0, toolSpeedBp);
             _breathBonusBp = Math.Max(0, movementBp);
             Recalculate();
         }
-
-        private int _speedBonusBp;
-        private int _breathBonusBp;
 
         private void Recalculate()
         {

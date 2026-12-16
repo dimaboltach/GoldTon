@@ -2,19 +2,19 @@
     <ui:VisualElement name="hud-root" class="hud-root" picking-mode="Ignore">
         <!-- Top-left: current goal -->
         <ui:VisualElement name="goal-block" class="goal-block" picking-mode="Ignore">
-            <ui:Label name="goal-eyebrow" text="ЦЕЛЬ 1/10 · ПЕРВЫЕ КРУПИНКИ" class="goal-eyebrow" picking-mode="Ignore" />
+            <ui:Label name="goal-eyebrow" text="ЦЕЛЬ 1/10 · ПЕРВЫЙ УДАР" class="goal-eyebrow" picking-mode="Ignore" />
             <ui:VisualElement name="goal-track" class="goal-track" picking-mode="Ignore">
                 <ui:VisualElement name="goal-fill" class="goal-fill" picking-mode="Ignore" />
             </ui:VisualElement>
-            <ui:Label name="goal-text" text="0 / 5 самородков" class="goal-text" picking-mode="Ignore" />
+            <ui:Label name="goal-text" text="Разбейте первый кусок породы (ЛКМ)" class="goal-text" picking-mode="Ignore" />
         </ui:VisualElement>
 
         <!-- Top-center: total gold -->
         <ui:VisualElement name="total-block" class="total-block" picking-mode="Ignore">
-            <ui:Label name="total-eyebrow" text="НАМЫТО" class="total-eyebrow" picking-mode="Ignore" />
+            <ui:Label name="total-eyebrow" text="ДОБЫТО" class="total-eyebrow" picking-mode="Ignore" />
             <ui:VisualElement name="total-line" class="total-line" picking-mode="Ignore">
                 <ui:Label name="total-value" text="0,0" class="total-value" picking-mode="Ignore" />
-                <ui:Label name="total-goal" text="/ 1 000 г" class="total-goal" picking-mode="Ignore" />
+                <ui:Label name="total-goal" text="г · глубина 0,0 м" class="total-goal" picking-mode="Ignore" />
             </ui:VisualElement>
             <ui:VisualElement name="total-track" class="total-track" picking-mode="Ignore">
                 <ui:VisualElement name="total-fill" class="total-fill" picking-mode="Ignore" />
@@ -47,7 +47,7 @@
             <ui:VisualElement name="crosshair-dot" class="crosshair-dot" picking-mode="Ignore" />
             <ui:VisualElement name="crosshair-hand" class="crosshair-hand" picking-mode="Ignore" />
         </ui:VisualElement>
-        <ui:Label name="wash-label" text="Промывка…" class="wash-label" picking-mode="Ignore" />
+        <ui:Label name="wash-label" text="" class="wash-label" picking-mode="Ignore" />
 
         <ui:VisualElement name="hint-layer" class="hint-layer" picking-mode="Ignore">
             <ui:VisualElement name="hint-card" class="hint-card" picking-mode="Ignore" />

@@ -1,0 +1,307 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace GoldTon.World
+{
+    /// <summary>One section mesh: shared vertices and triangle lists per rock material (submesh = material - 1).</summary>
+    public sealed class SectionMeshData
+    {
+        public readonly List<Vector3> Vertices = new List<Vector3>(512);
+        public readonly List<int>[] Submeshes = CreateSubmeshes();
+
+        private static List<int>[] CreateSubmeshes()
+        {
+            var lists = new List<int>[RockCatalog.Count - 1];
+            for (int i = 0; i < lists.Length; i++)
+            {
+                lists[i] = new List<int>(256);
+            }
+
+            return lists;
+        }
+
+        public bool IsEmpty
+        {
+            get
+            {
+                for (int i = 0; i < Submeshes.Length; i++)
+                {
+                    if (Submeshes[i].Count > 0)
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Surface Nets mesher: turns the voxel mountain into an organic faceted surface (no cubes!).
+    /// One vertex per mixed cube (average of edge crossings + deterministic jitter for a chiselled rock look),
+    /// one flat-shaded quad per sign-changing lattice edge, grouped into submeshes by the material of the solid voxel.
+    /// Works per section (8 x 8 x 8 voxels) with a one-voxel border, so rebuilt sections match their neighbours seamlessly.
+    /// </summary>
+    public static class SurfaceNetsMesher
+    {
+        private const int S = MountainGrid.SectionSize;
+        private const int C = S + 2; // cube indices x0-1 .. x0+S
+
+        public static SectionMeshData Build(MountainGrid grid, int sectionX, int sectionY, int sectionZ)
+        {
+            int x0 = sectionX * S;
+            int y0 = sectionY * S;
+            int z0 = sectionZ * S;
+            var data = new SectionMeshData();
+
+            var positions = new Vector3[C * C * C];
+            var mixed = new bool[C * C * C];
+            for (int ci = 0; ci < C; ci++)
+            {
+                for (int cj = 0; cj < C; cj++)
+                {
+                    for (int ck = 0; ck < C; ck++)
+                    {
+                        if (TryCubeVertex(grid, x0 - 1 + ci, y0 - 1 + cj, z0 - 1 + ck, x0, y0, z0, out Vector3 local))
+                        {
+                            int cell = ci + (C * (cj + (C * ck)));
+                            positions[cell] = local;
+                            mixed[cell] = true;
+                        }
+                    }
+                }
+            }
+
+            // X edges: between samples (i,j,k) and (i+1,j,k); the four cubes sharing the edge are (i, j-1..j, k-1..k).
+            for (int i = x0 - 1; i <= x0 + S; i++)
+            {
+                for (int j = y0; j <= y0 + S; j++)
+                {
+                    for (int k = z0; k <= z0 + S; k++)
+                    {
+                        bool s0 = grid.IsSolid(i, j, k);
+                        if (s0 == grid.IsSolid(i + 1, j, k))
+                        {
+                            continue;
+                        }
+
+                        int material = s0 ? (int)grid.GetMaterial(i, j, k) : (int)grid.GetMaterial(i + 1, j, k);
+                        if (material <= 0)
+                        {
+                            continue;
+                        }
+
+                        // Cube indices relative to the cache: (ci, cj, ck) = (i-(x0-1), j-(y0-1), k-(z0-1)).
+                        int ci = i - (x0 - 1);
+                        int cjLow = j - y0;
+                        int ckLow = k - z0;
+                        Vector3 p0 = CubeAt(positions, ci, cjLow, ckLow);
+                        Vector3 p1 = CubeAt(positions, ci, cjLow + 1, ckLow);
+                        Vector3 p2 = CubeAt(positions, ci, cjLow + 1, ckLow + 1);
+                        Vector3 p3 = CubeAt(positions, ci, cjLow, ckLow + 1);
+                        AddQuad(data, p0, p1, p2, p3, s0 ? Vector3.right : Vector3.left, material);
+                    }
+                }
+            }
+
+            // Y edges: between (i,j,k) and (i,j+1,k); cubes (i-1..i, j, k-1..k).
+            for (int j = y0 - 1; j <= y0 + S; j++)
+            {
+                for (int i = x0; i <= x0 + S; i++)
+                {
+                    for (int k = z0; k <= z0 + S; k++)
+                    {
+                        bool s0 = grid.IsSolid(i, j, k);
+                        if (s0 == grid.IsSolid(i, j + 1, k))
+                        {
+                            continue;
+                        }
+
+                        int material = s0 ? (int)grid.GetMaterial(i, j, k) : (int)grid.GetMaterial(i, j + 1, k);
+                        if (material <= 0)
+                        {
+                            continue;
+                        }
+
+                        int cj = j - (y0 - 1);
+                        Vector3 p0 = CubeAt(positions, i - 1 - (x0 - 1), cj, k - 1 - (z0 - 1));
+                        Vector3 p1 = CubeAt(positions, i - (x0 - 1), cj, k - 1 - (z0 - 1));
+                        Vector3 p2 = CubeAt(positions, i - (x0 - 1), cj, k - (z0 - 1));
+                        Vector3 p3 = CubeAt(positions, i - 1 - (x0 - 1), cj, k - (z0 - 1));
+                        AddQuad(data, p0, p1, p2, p3, s0 ? Vector3.up : Vector3.down, material);
+                    }
+                }
+            }
+
+            // Z edges: between (i,j,k) and (i,j,k+1); cubes (i-1..i, j-1..j, k).
+            for (int k = z0 - 1; k <= z0 + S; k++)
+            {
+                for (int i = x0; i <= x0 + S; i++)
+                {
+                    for (int j = y0; j <= y0 + S; j++)
+                    {
+                        bool s0 = grid.IsSolid(i, j, k);
+                        if (s0 == grid.IsSolid(i, j, k + 1))
+                        {
+                            continue;
+                        }
+
+                        int material = s0 ? (int)grid.GetMaterial(i, j, k) : (int)grid.GetMaterial(i, j, k + 1);
+                        if (material <= 0)
+                        {
+                            continue;
+                        }
+
+                        int ck = k - (z0 - 1);
+                        int iLow = i - 1 - (x0 - 1);
+                        int jLow = j - 1 - (y0 - 1);
+                        int iHigh = i - (x0 - 1);
+                        int jHigh = j - (y0 - 1);
+                        Vector3 p0 = CubeAt(positions, iLow, jLow, ck);
+                        Vector3 p1 = CubeAt(positions, iHigh, jLow, ck);
+                        Vector3 p2 = CubeAt(positions, iHigh, jHigh, ck);
+                        Vector3 p3 = CubeAt(positions, iLow, jHigh, ck);
+                        AddQuad(data, p0, p1, p2, p3, s0 ? Vector3.forward : Vector3.back, material);
+                    }
+                }
+            }
+
+            return data;
+        }
+
+        private static Vector3 CubeAt(Vector3[] positions, int ci, int cj, int ck)
+        {
+            return positions[ci + (C * (cj + (C * ck)))];
+        }
+
+        private static bool TryCubeVertex(MountainGrid grid, int i, int j, int k, int sectionX0, int sectionY0, int sectionZ0, out Vector3 local)
+        {
+            local = Vector3.zero;
+            int mask = 0;
+            for (int bit = 0; bit < 8; bit++)
+            {
+                int dx = bit & 1;
+                int dy = (bit >> 1) & 1;
+                int dz = (bit >> 2) & 1;
+                if (grid.IsSolid(i + dx, j + dy, k + dz))
+                {
+                    mask |= 1 << bit;
+                }
+            }
+
+            if (mask == 0 || mask == 0xFF)
+            {
+                return false;
+            }
+
+            // Average all sign-changing edge midpoints of the cube.
+            Vector3 sum = Vector3.zero;
+            int count = 0;
+            for (int axis = 0; axis < 3; axis++)
+            {
+                int bit = 1 << axis;
+                for (int corner = 0; corner < 8; corner++)
+                {
+                    if ((corner & bit) != 0)
+                    {
+                        continue;
+                    }
+
+                    int other = corner | bit;
+                    if (((mask >> corner) & 1) == ((mask >> other) & 1))
+                    {
+                        continue;
+                    }
+
+                    Vector3 a = new Vector3(i + (corner & 1), j + ((corner >> 1) & 1), k + ((corner >> 2) & 1));
+                    Vector3 b = new Vector3(i + (other & 1), j + ((other >> 1) & 1), k + ((other >> 2) & 1));
+                    sum += (a + b) * 0.5f;
+                    count++;
+                }
+            }
+
+            Vector3 vertex = sum / Mathf.Max(1, count);
+            // Deterministic chisel jitter keeps the surface irregular instead of grid-aligned.
+            float jx = (MountainGrid.Hash01(i, j, k, 901) - 0.5f) * 0.30f;
+            float jy = (MountainGrid.Hash01(i, j, k, 902) - 0.5f) * 0.30f;
+            float jz = (MountainGrid.Hash01(i, j, k, 903) - 0.5f) * 0.30f;
+            // Cube index (i, j, k) covers voxels i..i+1; positions are returned relative to the section origin.
+            local = new Vector3(
+                (vertex.x + jx - sectionX0) * MountainGrid.VoxelSize,
+                (vertex.y + jy - sectionY0) * MountainGrid.VoxelSize,
+                (vertex.z + jz - sectionZ0) * MountainGrid.VoxelSize);
+            return true;
+        }
+
+        private static void AddQuad(SectionMeshData data, Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, Vector3 desiredNormal, int material)
+        {
+            Vector3 normal = Vector3.Cross(p1 - p0, p2 - p0);
+            int baseIndex = data.Vertices.Count;
+            data.Vertices.Add(p0);
+            data.Vertices.Add(p1);
+            data.Vertices.Add(p2);
+            data.Vertices.Add(p3);
+            List<int> triangles = data.Submeshes[material - 1];
+            if (Vector3.Dot(normal, desiredNormal) < 0f)
+            {
+                triangles.Add(baseIndex);
+                triangles.Add(baseIndex + 2);
+                triangles.Add(baseIndex + 1);
+                triangles.Add(baseIndex);
+                triangles.Add(baseIndex + 3);
+                triangles.Add(baseIndex + 2);
+            }
+            else
+            {
+                triangles.Add(baseIndex);
+                triangles.Add(baseIndex + 1);
+                triangles.Add(baseIndex + 2);
+                triangles.Add(baseIndex);
+                triangles.Add(baseIndex + 2);
+                triangles.Add(baseIndex + 3);
+            }
+        }
+
+        /// <summary>Small irregular low-poly rock chunk for falling debris (12-vertex icosahedron, 20 flat faces).</summary>
+        public static Mesh CreateDebrisRockMesh(int variant, float radius)
+        {
+            float t = (1f + Mathf.Sqrt(5f)) * 0.5f;
+            Vector3[] corners =
+            {
+                new Vector3(-1, t, 0), new Vector3(1, t, 0), new Vector3(-1, -t, 0), new Vector3(1, -t, 0),
+                new Vector3(0, -1, t), new Vector3(0, 1, t), new Vector3(0, -1, -t), new Vector3(0, 1, -t),
+                new Vector3(t, 0, -1), new Vector3(t, 0, 1), new Vector3(-t, 0, -1), new Vector3(-t, 0, 1)
+            };
+            int[] faces =
+            {
+                0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11,
+                1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8,
+                3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9,
+                4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1
+            };
+
+            for (int i = 0; i < corners.Length; i++)
+            {
+                float scale = (0.72f + (0.5f * MountainGrid.Hash01(i, variant, 17, 55))) * radius;
+                Vector3 dir = corners[i].normalized;
+                corners[i] = new Vector3(dir.x * scale, dir.y * scale * 0.82f, dir.z * scale);
+            }
+
+            var vertices = new Vector3[faces.Length];
+            var triangles = new int[faces.Length];
+            for (int i = 0; i < faces.Length; i++)
+            {
+                vertices[i] = corners[faces[i]];
+                triangles[i] = i;
+            }
+
+            var mesh = new Mesh { name = "DebrisRock_" + variant };
+            mesh.vertices = vertices;
+            mesh.triangles = triangles;
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+    }
+}
