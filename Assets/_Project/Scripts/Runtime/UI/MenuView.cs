@@ -18,7 +18,9 @@ namespace GoldTon.UI
         Skills,
         Build,
         Pause,
-        Final
+        Final,
+        Intro,
+        God
     }
 
     /// <summary>
@@ -63,6 +65,48 @@ namespace GoldTon.UI
         private InputAction _rightAction;
         private InputAction _resetAction;
         private bool _endSubscribed;
+        private int _introCard;
+
+        // Story texts (voiced by StageAudio clips 0..5 intro, 6 God mid-game, 7 finale epilogue).
+        private static readonly string[][] IntroCards =
+        {
+            new[]
+            {
+                "АФРИКА. ДЕРЕВНЯ У ПОДНОЖИЯ ГОРЫ",
+                "Воды нет уже третий сезон. Колодец сухой, дети смотрят на горизонт. А над деревней — огромная гора: говорят, в ней золота на целую армию."
+            },
+            new[]
+            {
+                "КОНТОРА «GOLDTON»",
+                "Люди в пробковых шлемах обещают: копайте — и мы привезём воду. В договоре мелким шрифтом: золото уходит на север, вода — когда-нибудь потом. Ты — местный шахтёр. В руках пока только руки."
+            },
+            new[]
+            {
+                "КАК КОПАТЬ",
+                "Руки (1) подбирают самородки и жетоны. Кирка (2): ЛКМ — удар, ПКМ — замах (держи до полного кольца и отпусти) для тяжёлого удара. Лопата берёт рыхлое, отбойник — твёрдое, бур — жилы и кристаллы, резак — Сердце. Чем глубже, тем твёрже порода."
+            },
+            new[]
+            {
+                "РЮКЗАК → ДРОБИЛКА → ФУРЫ",
+                "Руда копится в рюкзаке (справа вверху). Рюкзак полон — беги к дробилке у лагеря и нажми E. Барабан перемелет руду в золото, а фура увезёт его на север. Три полные фуры — и ты увидишь, что будет."
+            },
+            new[]
+            {
+                "НАВЫКИ И ВЕНЦЫ",
+                "K — навыки: три ветки — «Руки», «Чутьё», «Сноровка». За 4 ранга в ветке открывается венец: Q «Забойный азарт» — 8 с всё копается на 30 % быстрее; F «Золотой глаз» — 4 с подсказывает, где рядом жилы, кристаллы и находки; R «Второе дыхание» — 8 с бег и инструменты на 35 % быстрее."
+            },
+            new[]
+            {
+                "И ПОМНИ",
+                "Tab — снаряжение и инструменты за золото. Цели — в левом верхнем углу (1/11). Бог смотрит. Иногда он вмешивается. Удачи, шахтёр!"
+            }
+        };
+
+        private const string FinaleEpilogueText =
+            "Бог посмотрел на три фуры, ушедшие за горизонт, и на воду, вернувшуюся в деревню. «Золото — колонизаторам. Вода — вам. Гора — снова моя», — сказал Бог. «Но если хочешь — копай дальше: я её уже восстановил».";
+
+        private const string GodMidText =
+            "Ты вскрыл Сердце горы — но гора не умерла. Бог смотрит на эту суету с небес и решает дать тебе ещё один шанс: гора восстановлена целиком — порода, жилы, кристаллы, пещеры и Сердце. Рюкзак, инструменты и золото остались при тебе.";
 
         // Inventory state
         private UpgradeTab _activeTab = UpgradeTab.Tools;
@@ -144,8 +188,17 @@ namespace GoldTon.UI
         private void Start()
         {
             ApplySettingsOnStart();
+            StartStoryIntroIfNeeded();
 
-            if (_session == null || Array.IndexOf(Environment.GetCommandLineArgs(), "-finalScreen") < 0)
+            string[] commandArgs = Environment.GetCommandLineArgs();
+            if (_session != null && Array.IndexOf(commandArgs, "-qaGod") >= 0)
+            {
+                // QA preview of God's mid-game restore screen.
+                OpenScreen(MenuScreen.God);
+                return;
+            }
+
+            if (_session == null || Array.IndexOf(commandArgs, "-finalScreen") < 0)
             {
                 return;
             }
@@ -163,6 +216,26 @@ namespace GoldTon.UI
 
             _session.CreditGold(10000L);
             OpenScreen(MenuScreen.Final);
+        }
+
+        private void StartStoryIntroIfNeeded()
+        {
+            if (_session == null || _session.IntroSeen)
+            {
+                return;
+            }
+
+            string[] args = Environment.GetCommandLineArgs();
+            if (Array.IndexOf(args, "-skipIntro") >= 0 || Array.IndexOf(args, "-finalScreen") >= 0 || Array.IndexOf(args, "-qaGod") >= 0)
+            {
+                _session.MarkIntroSeen();
+                return;
+            }
+
+            if (!_session.HasPendingGodRestore)
+            {
+                OpenScreen(MenuScreen.Intro);
+            }
         }
 
         private void OnDisable()
@@ -260,6 +333,8 @@ namespace GoldTon.UI
             }
 
             _session.GoalCompleted += OnGoalCompleted;
+            _session.GodRestoreRequested += OnGodRestoreRequested;
+            _session.FinaleReady += OnFinaleReady;
             _endSubscribed = true;
         }
 
@@ -271,25 +346,42 @@ namespace GoldTon.UI
             }
 
             _session.GoalCompleted -= OnGoalCompleted;
+            _session.GodRestoreRequested -= OnGodRestoreRequested;
+            _session.FinaleReady -= OnFinaleReady;
             _endSubscribed = false;
         }
 
         private void OnGoalCompleted(int index)
         {
-            if (index == GoalSystem.GoalCount - 1)
-            {
-                // Short breath before the final screen (GDD 12.3: 0.6 s pause).
-                _overlayRoot?.schedule.Execute(() =>
-                {
-                    if (CurrentScreen == MenuScreen.None && _session != null && _session.Goals != null && _session.Goals.AllDone)
-                    {
-                        OpenScreen(MenuScreen.Final);
-                    }
-                }).StartingIn(650);
-            }
-            else if (CurrentScreen == MenuScreen.Inventory || CurrentScreen == MenuScreen.Skills)
+            if (CurrentScreen == MenuScreen.Inventory || CurrentScreen == MenuScreen.Skills)
             {
                 Rebuild();
+            }
+        }
+
+        /// <summary>Mid-game: the Heart is broken, God visits once and offers to restore the mountain.</summary>
+        private void OnGodRestoreRequested()
+        {
+            if (_session == null || _session.GodRestored || !_session.HasPendingGodRestore)
+            {
+                return;
+            }
+
+            _overlayRoot?.schedule.Execute(() =>
+            {
+                if (CurrentScreen == MenuScreen.None && _session != null && _session.HasPendingGodRestore && !_session.GodRestored)
+                {
+                    OpenScreen(MenuScreen.God);
+                }
+            }).StartingIn(450);
+        }
+
+        /// <summary>The finale cutscene (three trucks leave, water arrives) is over: show the God epilogue.</summary>
+        private void OnFinaleReady()
+        {
+            if (CurrentScreen == MenuScreen.None || CurrentScreen == MenuScreen.Intro)
+            {
+                OpenScreen(MenuScreen.Final);
             }
         }
 
@@ -426,6 +518,16 @@ namespace GoldTon.UI
                     _finalConfirm = false;
                     _finalConfirmChoice = 0;
                     Time.timeScale = 0f;
+                    _stageAudio?.PlayVoice(7);
+                    break;
+                case MenuScreen.Intro:
+                    _introCard = 0;
+                    Time.timeScale = 0f;
+                    _stageAudio?.PlayVoice(0);
+                    break;
+                case MenuScreen.God:
+                    Time.timeScale = 0f;
+                    _stageAudio?.PlayVoice(6);
                     break;
             }
 
@@ -435,7 +537,7 @@ namespace GoldTon.UI
 
         private static bool PausesWorld(MenuScreen screen)
         {
-            return screen == MenuScreen.Pause || screen == MenuScreen.Final;
+            return screen == MenuScreen.Pause || screen == MenuScreen.Final || screen == MenuScreen.Intro || screen == MenuScreen.God;
         }
 
         public void CloseScreen()
@@ -445,12 +547,31 @@ namespace GoldTon.UI
                 return;
             }
 
+            MenuScreen closed = CurrentScreen;
             CurrentScreen = MenuScreen.None;
             _overlayRoot?.Clear();
+            _stageAudio?.StopVoice();
             Time.timeScale = 1f;
+            if (closed == MenuScreen.Intro)
+            {
+                _session.MarkIntroSeen();
+            }
+            else if (closed == MenuScreen.God)
+            {
+                _session.NotifyMenuOpen(false);
+                _session.CompleteGodRestore();
+                _session.NotifyMenuOpen(false);
+            }
+
             _session.NotifyMenuOpen(false);
             _session.Walker?.LockCursor();
             ScreenChanged?.Invoke();
+
+            // If the Heart was broken while a menu was open, God's visit is shown as soon as the menu closes.
+            if (_session.HasPendingGodRestore && !_session.GodRestored && CurrentScreen == MenuScreen.None)
+            {
+                OpenScreen(MenuScreen.God);
+            }
         }
 
         /// <summary>Modal windows close on a click outside the window: the window is a child of the full-screen layer.</summary>
@@ -536,6 +657,12 @@ namespace GoldTon.UI
                 return;
             }
 
+            if (CurrentScreen == MenuScreen.Intro || CurrentScreen == MenuScreen.God)
+            {
+                CloseScreen();
+                return;
+            }
+
             if (CurrentScreen == MenuScreen.Final)
             {
                 if (_finalConfirm)
@@ -561,6 +688,12 @@ namespace GoldTon.UI
         {
             switch (CurrentScreen)
             {
+                case MenuScreen.Intro:
+                    AdvanceIntroCard();
+                    break;
+                case MenuScreen.God:
+                    CloseScreen();
+                    break;
                 case MenuScreen.Inventory:
                     BuySelectedCard();
                     break;
@@ -630,6 +763,19 @@ namespace GoldTon.UI
         {
             switch (CurrentScreen)
             {
+                case MenuScreen.Intro:
+                    if (direction > 0)
+                    {
+                        AdvanceIntroCard();
+                    }
+                    else if (_introCard > 0)
+                    {
+                        _introCard--;
+                        Rebuild();
+                        if (_stageAudio != null) _stageAudio.PlayVoice(_introCard);
+                    }
+
+                    break;
                 case MenuScreen.Inventory:
                     if (horizontal)
                     {
@@ -791,16 +937,42 @@ namespace GoldTon.UI
 
         private static List<int> GetVisibleUpgrades(UpgradeTab tab)
         {
-            var result = new List<int>(3);
+            var result = new List<int>(4);
+            // «Руки» always come first (feedback 16.12.2026): they are slot 1 in the HUD and the first thing the player has.
             for (int i = 0; i < PlayerProgression.UpgradeCount; i++)
             {
-                if (PlayerProgression.GetUpgradeDef(i).Tab == tab)
+                if (PlayerProgression.GetUpgradeDef(i).Tab == tab && PlayerProgression.GetUpgradeDef(i).Id == "hands")
+                {
+                    result.Add(i);
+                }
+            }
+
+            for (int i = 0; i < PlayerProgression.UpgradeCount; i++)
+            {
+                if (PlayerProgression.GetUpgradeDef(i).Tab == tab && PlayerProgression.GetUpgradeDef(i).Id != "hands")
                 {
                     result.Add(i);
                 }
             }
 
             return result;
+        }
+
+        private void AdvanceIntroCard()
+        {
+            if (_introCard < IntroCards.Length - 1)
+            {
+                _introCard++;
+                Rebuild();
+                if (_stageAudio != null)
+                {
+                    _stageAudio.PlayVoice(_introCard);
+                }
+            }
+            else
+            {
+                CloseScreen();
+            }
         }
 
         private void ShiftTab(int direction)
@@ -859,6 +1031,8 @@ namespace GoldTon.UI
             switch (index)
             {
                 case 0:
+                    // «Играть ещё» after the God epilogue: God restores the mountain a second time, free play goes on.
+                    _session?.ContinueAfterFinale();
                     CloseScreen();
                     break;
                 case 1:
@@ -1011,6 +1185,12 @@ namespace GoldTon.UI
                 case MenuScreen.Final:
                     _overlayRoot.Add(BuildFinalScreen());
                     break;
+                case MenuScreen.Intro:
+                    _overlayRoot.Add(BuildIntroScreen());
+                    break;
+                case MenuScreen.God:
+                    _overlayRoot.Add(BuildGodScreen());
+                    break;
             }
         }
 
@@ -1027,14 +1207,11 @@ namespace GoldTon.UI
 
             // Tools strip with current upgrade levels.
             VisualElement strip = Decor("tools-strip");
-            for (int i = 0; i < PlayerProgression.UpgradeCount; i++)
+            List<int> toolCards = GetVisibleUpgrades(UpgradeTab.Tools);
+            for (int c = 0; c < toolCards.Count; c++)
             {
+                int i = toolCards[c];
                 UpgradeDef def = PlayerProgression.GetUpgradeDef(i);
-                if (def.Tab != UpgradeTab.Tools)
-                {
-                    continue;
-                }
-
                 VisualElement chip = Decor("tool-chip");
                 VisualElement icon = Decor("tool-chip-icon");
                 icon.AddToClassList(def.IconClass);
@@ -1125,34 +1302,40 @@ namespace GoldTon.UI
                 card.Add(nextLabel);
 
                 VisualElement buy = Decor("card-buy");
-                VisualElement buyCol = Decor("card-buy-col");
+                VisualElement priceCol = Decor("card-buy-col");
                 if (isMax)
                 {
-                    buy.Add(Lbl("Максимум", "price-value"));
-                    Button maxButton = MakeButton("Максимальный уровень", null, null);
+                    priceCol.Add(Lbl("Максимум", "price-value"));
+                    buy.Add(priceCol);
+                    Button maxButton = MakeButton("Максимум", null, null);
+                    maxButton.AddToClassList("card-btn");
                     maxButton.SetEnabled(false);
-                    buyCol.Add(maxButton);
+                    buy.Add(maxButton);
                 }
                 else
                 {
                     VisualElement priceRow = Decor("price");
                     priceRow.Add(Decor("price-icon"));
                     priceRow.Add(Lbl(HudFormatting.FormatGoldCompact(price), "price-value"));
-                    buy.Add(priceRow);
-                    Button buyButton = MakeButton(canBuy ? "Купить" : "Не хватает золота", canBuy ? "btn-primary" : null, () =>
+                    priceCol.Add(priceRow);
+                    if (!canBuy)
+                    {
+                        // The missing amount sits under the price on the left, so the button row keeps the same height
+                        // on every card whether the player can afford it or not (feedback: text used to leave the card).
+                        priceCol.Add(Lbl("Не хватает " + HudFormatting.FormatGoldCompact(missing), "price-missing"));
+                    }
+
+                    buy.Add(priceCol);
+                    Button buyButton = MakeButton("Купить", canBuy ? "btn-primary" : null, () =>
                     {
                         _selectedCard = visibleIndex;
                         BuySelectedCard();
                     });
+                    buyButton.AddToClassList("card-btn");
                     buyButton.SetEnabled(canBuy);
-                    buyCol.Add(buyButton);
-                    if (!canBuy)
-                    {
-                        buyCol.Add(Lbl("Не хватает " + HudFormatting.FormatGoldCompact(missing), "price-missing"));
-                    }
+                    buy.Add(buyButton);
                 }
 
-                buy.Add(buyCol);
                 card.Add(buy);
                 cards.Add(card);
             }
@@ -1212,10 +1395,8 @@ namespace GoldTon.UI
             }
 
             window.Add(columns);
+            window.Add(BuildCrownStrip(progression));
             window.Add(BuildSkillDetail(progression));
-            VisualElement crownHint = Decor("crown-hint");
-            crownHint.Add(Lbl("Венцы — активные навыки: Q «Забойный азарт» (8 с копать на 30 % быстрее) · F «Золотой глаз» (4 с чутьё на жилы, кристаллы и находки) · R «Второе дыхание» (8 с бежать и копать на 35 % быстрее). Открываются за 4 ранга в своей ветке и стоят 1 очко.", "crown-hint-text"));
-            window.Add(crownHint);
 
             VisualElement foot = Decor("win-foot");
             VisualElement points = Decor(null);
@@ -1344,6 +1525,43 @@ namespace GoldTon.UI
             }
 
             return node;
+        }
+
+        /// <summary>Three explained crown cards (feedback 16.12.2026: players did not understand what Q/F/R are).</summary>
+        private VisualElement BuildCrownStrip(PlayerProgression progression)
+        {
+            VisualElement strip = Decor("crown-strip");
+            int crownNeed = PlayerProgression.CrownRequirementForBranch(_session.Balance);
+            for (int b = 0; b < PlayerProgression.SkillBranchCount; b++)
+            {
+                int branchIndex = b;
+                int crownIndex = (b * PlayerProgression.SkillsPerBranch) + PlayerProgression.NodesPerBranch;
+                SkillNodeDef def = PlayerProgression.GetSkillDef(crownIndex);
+                bool learned = progression.IsCrownLearned(crownIndex);
+                int branchPoints = progression.BranchPoints(b);
+                bool available = progression.IsCrownAvailable(crownIndex);
+
+                VisualElement card = El("crown-card");
+                card.EnableInClassList("is-open", learned);
+                card.EnableInClassList("is-ready", !learned && available);
+                card.EnableInClassList("is-locked", !learned && !available);
+                card.RegisterCallback<ClickEvent>(evt =>
+                {
+                    _selectedSkill = crownIndex;
+                    Rebuild();
+                });
+                VisualElement head = Decor("crown-card-head");
+                head.Add(Keycap(PlayerProgression.BranchKeys[b], true));
+                head.Add(Lbl(def.Name, "crown-card-name"));
+                string status = learned ? "ОТКРЫТ" : (available ? "ДОСТУПЕН ЗА 1 ОЧКО" : $"НУЖНО {crownNeed} РАНГА В ВЕТКЕ ({Mathf.Min(branchPoints, crownNeed)}/{crownNeed})");
+                head.Add(Lbl(status, "crown-card-status"));
+                card.Add(head);
+                card.Add(Lbl(def.ShortEffect, "crown-card-effect"));
+                card.Add(Lbl(def.Description, "crown-card-desc"));
+                strip.Add(card);
+            }
+
+            return strip;
         }
 
         private VisualElement BuildSkillDetail(PlayerProgression progression)
@@ -1572,7 +1790,7 @@ namespace GoldTon.UI
             Button continueButton = MakeButton("Продолжить", "btn-primary btn-lg", CloseScreen);
             continueButton.AddToClassList("menu-continue");
             top.Add(continueButton);
-            top.Add(Lbl("Сердце горы · v2.0", "menu-version"));
+            top.Add(Lbl("Сердце горы · v2.6", "menu-version"));
             window.Add(top);
 
             window.Add(Lbl("ЗВУК", "menu-section-title"));
@@ -1757,9 +1975,14 @@ namespace GoldTon.UI
             PlayerProgression progression = _session.Progression;
             VisualElement layer = Decor("final-layer");
             VisualElement inner = Decor("final-inner");
-            inner.Add(Lbl("СЕРДЦЕ ГОРЫ ВСКРЫТО", "final-eyebrow"));
-            inner.Add(Lbl("Сердце горы!", "final-title"));
-            inner.Add(Lbl($"Ты докопался до Сердца горы · Добыто {HudFormatting.FormatGrams(_session.TotalGoldDg)} г", "final-sub"));
+            inner.Add(Lbl("ФИНАЛ · ТРИ ФУРЫ УШЛИ", "final-eyebrow"));
+            inner.Add(Lbl("Золото ушло. Вода пришла.", "final-title"));
+            inner.Add(Lbl($"Отгружено {HudFormatting.FormatGoldCompact(_session.ShippedGoldDg)} · фур: {_session.FullTrucks} из {GoalSystem.FinaleTrucks}", "final-sub"));
+
+            VisualElement epilogue = Decor("final-epilogue");
+            epilogue.Add(Lbl("СЛОВО БОГА", "final-epilogue-title"));
+            epilogue.Add(Lbl(FinaleEpilogueText, "final-epilogue-text"));
+            inner.Add(epilogue);
 
             VisualElement stats = Decor("final-stats");
             int collectedNuggets = 0;
@@ -1783,13 +2006,12 @@ namespace GoldTon.UI
             string timeText = $"{elapsedSeconds / 60:00}:{elapsedSeconds % 60:00}";
 
             AddStat(stats, timeText, "Время в игре", false);
-            AddStat(stats, HudFormatting.FormatGrams(_session.TotalGoldDg) + " г", "Добыто золота", true);
+            AddStat(stats, HudFormatting.FormatGoldCompact(_session.TotalGoldDg), "Добыто золота", true);
+            AddStat(stats, HudFormatting.FormatGoldCompact(_session.ShippedGoldDg), "Отгружено фурами", true);
             AddStat(stats, HudFormatting.FormatGrams((long)(_session.DeepestDepthMeters * 10f)) + " м", "Рекорд глубины", false);
-            AddStat(stats, _session.BlocksBroken.ToString(), "Кусков породы разбито", false);
             AddStat(stats, collectedNuggets.ToString(), "Самородков собрано", false);
             AddStat(stats, _session.CrystalsFound.ToString(), "Кристаллов добыто", false);
             AddStat(stats, $"{_session.CountArtifactsFound()} из {MountainLayout.ArtifactCount}", "Находок найдено", false);
-            AddStat(stats, $"Ур. {level} · {title}", "Уровень и титул", false);
             AddStat(stats, $"{upgradeLevels} из {PlayerProgression.TotalUpgradePurchases}", "Уровней улучшений", false);
             AddStat(stats, progression.SpentPoints.ToString(), "Очков навыков вложено", false);
             AddStat(stats, $"{_session.Goals.CompletedCount} / {GoalSystem.GoalCount}", "Целей выполнено", false);
@@ -1828,7 +2050,60 @@ namespace GoldTon.UI
                 inner.Add(confirm);
             }
 
-            inner.Add(Lbl("Сердце горы вскрыто. Можно остаться и найти все находки, кристаллы и улучшения.", "final-note"));
+            inner.Add(Lbl("«Играть ещё» — Бог восстановит гору ещё раз, и можно копать дальше без целей: ищи все находки, кристаллы и улучшения.", "final-note"));
+            layer.Add(inner);
+            return layer;
+        }
+
+        // ------------------------------------------------------------------ Intro: story cards
+
+        private VisualElement BuildIntroScreen()
+        {
+            string[] card = IntroCards[Mathf.Clamp(_introCard, 0, IntroCards.Length - 1)];
+            VisualElement layer = El("intro-layer");
+            VisualElement inner = Decor("intro-inner");
+            inner.Add(Lbl($"ИСТОРИЯ · {_introCard + 1} / {IntroCards.Length}", "intro-index"));
+            inner.Add(Lbl(card[0], "intro-title"));
+            inner.Add(Lbl(card[1], "intro-text"));
+
+            VisualElement dots = Decor("intro-dots");
+            for (int i = 0; i < IntroCards.Length; i++)
+            {
+                VisualElement dot = Decor("intro-dot");
+                dot.EnableInClassList("is-active", i == _introCard);
+                dot.EnableInClassList("is-done", i < _introCard);
+                dots.Add(dot);
+            }
+
+            inner.Add(dots);
+
+            VisualElement actions = Decor("intro-actions");
+            Button skipButton = MakeButton("Пропустить", "btn-lg", CloseScreen);
+            skipButton.AddToClassList("intro-skip");
+            actions.Add(skipButton);
+            Button nextButton = MakeButton(_introCard < IntroCards.Length - 1 ? "Дальше →" : "Начать копать →", "btn-primary btn-lg", AdvanceIntroCard);
+            actions.Add(nextButton);
+            inner.Add(actions);
+            inner.Add(Lbl("ENTER / ПРОБЕЛ — дальше · ESC — пропустить · история озвучена", "intro-hint"));
+            layer.Add(inner);
+            return layer;
+        }
+
+        // ------------------------------------------------------------------ God: mid-game restore
+
+        private VisualElement BuildGodScreen()
+        {
+            VisualElement layer = Decor("final-layer");
+            VisualElement inner = Decor("god-inner");
+            VisualElement halo = Decor("god-halo");
+            halo.Add(Lbl("✦", "god-symbol"));
+            inner.Add(halo);
+            inner.Add(Lbl("СЕРЕДИНА ПУТИ · СЕРДЦЕ ГОРЫ ВСКРЫТО", "final-eyebrow"));
+            inner.Add(Lbl("Бог проснулся", "god-title"));
+            inner.Add(Lbl(GodMidText, "god-text"));
+            Button continueButton = MakeButton("Идти дальше", "btn-primary btn-xl", CloseScreen);
+            inner.Add(continueButton);
+            inner.Add(Lbl("ENTER — принять · ESC — тоже принять: Бог не обидится", "final-note"));
             layer.Add(inner);
             return layer;
         }

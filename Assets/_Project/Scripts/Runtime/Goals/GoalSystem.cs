@@ -24,12 +24,17 @@ namespace GoldTon.Goals
     }
 
     /// <summary>
-    /// Chain of ten goals of «Сердце горы». Goals are strictly ordered, but every condition is re-evaluated
-    /// retroactively, so progress made before a goal becomes active still counts.
+    /// Chain of eleven goals of «Сердце горы»: ten steps through the mountain and the final «Три фуры» (three full
+    /// trucks of crushed gold shipped, 20 kg each = 60 kg). Goals are strictly ordered, but every condition is
+    /// re-evaluated retroactively, so progress made before a goal becomes active still counts.
     /// </summary>
     public sealed class GoalSystem
     {
-        public const int GoalCount = 10;
+        public const int GoalCount = 11;
+        /// <summary>Gold in one full truck (dg): 200 000 dg = 20 kg.</summary>
+        public const long TruckGoldDg = 200000L;
+        public const int FinaleTrucks = 3;
+        public const long FinaleGoldDg = TruckGoldDg * FinaleTrucks;
         public const int GoalBlocks = 0;
         public const int GoalFirstGold = 1;
         public const int GoalVein = 2;
@@ -40,6 +45,7 @@ namespace GoldTon.Goals
         public const int GoalCrystals = 7;
         public const int GoalCollector = 8;
         public const int GoalHeart = 9;
+        public const int GoalTrucks = 10;
 
         private static readonly string[] Titles =
         {
@@ -52,7 +58,8 @@ namespace GoldTon.Goals
             "Килограмм",
             "Кристаллы",
             "Коллекционер",
-            "Сердце горы"
+            "Сердце горы",
+            "Три фуры"
         };
 
         private readonly BalanceConfig _balance;
@@ -66,6 +73,7 @@ namespace GoldTon.Goals
         private float _depthMeters;
         private int _crystalVoxels;
         private bool _heartBroken;
+        private long _shippedGoldDg;
 
         public GoalSystem(BalanceConfig balance)
         {
@@ -85,6 +93,11 @@ namespace GoldTon.Goals
         public float DepthMeters => _depthMeters;
         public int CrystalVoxels => _crystalVoxels;
         public bool HeartBroken => _heartBroken;
+        /// <summary>Gold (dg) crushed and loaded onto trucks at the yard: the finale counts 60 kg of shipped gold.</summary>
+        public long ShippedGoldDg => _shippedGoldDg;
+
+        /// <summary>How many full 20 kg trucks the shipped gold fills (0..3 for the finale display).</summary>
+        public int FullTrucks => (int)Math.Min(FinaleTrucks, _shippedGoldDg / TruckGoldDg);
 
         public int CompletedCount
         {
@@ -125,7 +138,8 @@ namespace GoldTon.Goals
             int artifactsFound,
             float depthMeters,
             int crystalVoxels,
-            bool heartBroken)
+            bool heartBroken,
+            long shippedGoldDg)
         {
             _activeIndex = Math.Max(0, Math.Min(activeIndex, GoalCount));
             for (int i = 0; i < GoalCount; i++)
@@ -141,6 +155,7 @@ namespace GoldTon.Goals
             _depthMeters = Math.Max(0f, depthMeters);
             _crystalVoxels = Math.Max(0, crystalVoxels);
             _heartBroken = heartBroken;
+            _shippedGoldDg = Math.Max(0L, shippedGoldDg);
         }
 
         public static string GetTitle(int index) => Titles[index];
@@ -233,6 +248,17 @@ namespace GoldTon.Goals
             Update();
         }
 
+        public void RegisterShippedGold(long shippedGoldDg)
+        {
+            if (shippedGoldDg <= _shippedGoldDg)
+            {
+                return;
+            }
+
+            _shippedGoldDg = shippedGoldDg;
+            Update();
+        }
+
         private void Update()
         {
             while (_activeIndex < GoalCount && IsSatisfied(_activeIndex))
@@ -260,6 +286,7 @@ namespace GoldTon.Goals
                 case GoalCrystals: return _crystalVoxels >= 5;
                 case GoalCollector: return _artifactsFound >= 3;
                 case GoalHeart: return _heartBroken;
+                case GoalTrucks: return _shippedGoldDg >= FinaleGoldDg;
                 default: return false;
             }
         }
@@ -268,7 +295,7 @@ namespace GoldTon.Goals
         {
             if (_activeIndex >= GoalCount)
             {
-                return new GoalView(GoalCount, GoalCount, Titles[GoalCount - 1], 1f, "Сердце горы вскрыто", true);
+                return new GoalView(GoalCount, GoalCount, Titles[GoalCount - 1], 1f, "Три фуры ушли — вода пришла в деревню", true);
             }
 
             switch (_activeIndex)
@@ -291,8 +318,11 @@ namespace GoldTon.Goals
                     return new GoalView(8, GoalCount, Titles[7], Clamp01((float)_crystalVoxels / 5f), $"{Math.Min(_crystalVoxels, 5)} / 5 кристаллов", false);
                 case GoalCollector:
                     return new GoalView(9, GoalCount, Titles[8], Clamp01((float)_artifactsFound / 3f), $"найдено {Math.Min(_artifactsFound, 8)} из 8 · нужно 3", false);
-                default:
+                case GoalHeart:
                     return new GoalView(10, GoalCount, Titles[9], 0f, "Докопайтесь до Сердца горы в самой глубине по центру", false);
+                default:
+                    return new GoalView(11, GoalCount, Titles[10], Clamp01((float)_shippedGoldDg / FinaleGoldDg),
+                        $"отгружено {GoldTon.UI.HudFormatting.FormatGoldCompact(_shippedGoldDg)} из 60 кг · фур: {Math.Min(FinaleTrucks, (int)(_shippedGoldDg / TruckGoldDg))} / {FinaleTrucks}", false);
             }
         }
 

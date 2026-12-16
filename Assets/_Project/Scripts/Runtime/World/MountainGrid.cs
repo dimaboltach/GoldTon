@@ -325,9 +325,60 @@ namespace GoldTon.World
             return total;
         }
 
+        /// <summary>Depth (metres) over which the strata reach their maximum extra hardness.</summary>
+        public const float DepthHardnessSpanMeters = 26f;
+        /// <summary>Extra hardness factor at full depth: rock 26+ m below the original surface is 1.9x tougher.</summary>
+        public const float DepthHardnessBonus = 0.9f;
+
+        /// <summary>Hardness multiplier by depth below the original surface: soft skin at the top, tough rock deep down.</summary>
+        public static float DepthHardnessMultiplier(float depthMeters)
+        {
+            return 1f + (Mathf.Clamp01(Mathf.Max(0f, depthMeters) / DepthHardnessSpanMeters) * DepthHardnessBonus);
+        }
+
+        /// <summary>
+        /// Effective hardness of a rock type at a given depth. Only the strata (soil..basalt) harden with depth;
+        /// ore veins, crystals and the Heart keep their own tuned hardness so the tool niches stay intact.
+        /// </summary>
+        public static float EffectiveHardness(RockMaterial material, float depthMeters)
+        {
+            float baseHardness = Mathf.Max(0.2f, RockCatalog.Get(material).Hardness);
+            if (material >= RockMaterial.GoldVein)
+            {
+                return baseHardness;
+            }
+
+            return baseHardness * DepthHardnessMultiplier(depthMeters);
+        }
+
+        /// <summary>Depth of a voxel below the original surface (metres).</summary>
+        public float GetVoxelDepthMeters(int x, int y, int z)
+        {
+            if (x < 0 || x >= NX || z < 0 || z >= NZ)
+            {
+                return 0f;
+            }
+
+            return _surfaceY[x + (NX * z)] - ((y + 0.5f) * VoxelSize);
+        }
+
+        /// <summary>Effective hardness of the voxel at (x, y, z), including its depth below the original surface.</summary>
+        public float GetEffectiveHardness(int x, int y, int z)
+        {
+            RockMaterial material = GetMaterial(x, y, z);
+            if (material == RockMaterial.Air)
+            {
+                return 0f;
+            }
+
+            return EffectiveHardness(material, GetVoxelDepthMeters(x, y, z));
+        }
+
         /// <summary>
         /// Carves the mountain at a world point with the given tool. Each voxel is removed when the distance fits
-        /// radius * clamp(power * toolEffectiveness / hardness, 0.22, 1.3); the nearest solid voxel always chips off.
+        /// radius * clamp(power * toolEffectiveness / effectiveHardness, 0.22, 1.3), where effectiveHardness grows
+        /// with depth below the surface. A voxel that is too hard for the tool at all is not even chipped: the strike
+        /// does nothing and the HUD explains that the rock needs a stronger pick or a different tool.
         /// Tool effectiveness depends on the rock type (shovel for loose strata, jackhammer for hard rock, etc.).
         /// Removed soft rock lets the soil above settle down, and rock cut off from the ground collapses.
         /// </summary>
@@ -337,7 +388,8 @@ namespace GoldTon.World
             float safeRadius = Mathf.Max(0.15f, radius);
             float safePower = Mathf.Max(0.1f, power);
 
-            // 1. The nearest solid voxel always breaks (guarantees tactile feedback for weak tools on hard rock).
+            // 1. The nearest breakable solid voxel always breaks (tactile feedback even for a weak hit on rock the
+            //    tool can handle). Voxels too hard for the tool at this depth are skipped entirely.
             int nearest = -1;
             float nearestDist = float.MaxValue;
             int cx = 0, cy = 0, cz = 0;
@@ -353,7 +405,7 @@ namespace GoldTon.World
                             continue;
                         }
 
-                        if (!CanToolBreak((RockMaterial)_materials[Index(vx, vy, vz)], safePower, tool))
+                        if (!CanToolBreak((RockMaterial)_materials[Index(vx, vy, vz)], safePower, tool, GetVoxelDepthMeters(vx, vy, vz)))
                         {
                             continue;
                         }
@@ -397,7 +449,7 @@ namespace GoldTon.World
                         }
 
                         RockMaterial material = (RockMaterial)_materials[idx];
-                        float hardness = Mathf.Max(0.2f, RockCatalog.Get(material).Hardness);
+                        float hardness = EffectiveHardness(material, GetVoxelDepthMeters(x, y, z));
                         float toolPower = safePower * ToolCatalog.Effectiveness(tool, material);
                         if (toolPower / hardness < ToolCatalog.MinPowerToBreak)
                         {
@@ -433,10 +485,16 @@ namespace GoldTon.World
             return result;
         }
 
-        private static bool CanToolBreak(RockMaterial material, float power, ToolId tool)
+        private static bool CanToolBreak(RockMaterial material, float power, ToolId tool, float depthMeters)
         {
-            float hardness = Mathf.Max(0.2f, RockCatalog.Get(material).Hardness);
+            float hardness = EffectiveHardness(material, depthMeters);
             return power * ToolCatalog.Effectiveness(tool, material) / hardness >= ToolCatalog.MinPowerToBreak;
+        }
+
+        /// <summary>Whether the tool can break the rock type at the given depth at all (same rule as DigSphere).</summary>
+        public static bool CanBreakAt(RockMaterial material, float depthMeters, float power, ToolId tool)
+        {
+            return power * ToolCatalog.Effectiveness(tool, material) / EffectiveHardness(material, depthMeters) >= ToolCatalog.MinPowerToBreak;
         }
 
         /// <summary>Direct voxel edit for editor tooling and tests (keeps the cave mask in sync for air).</summary>

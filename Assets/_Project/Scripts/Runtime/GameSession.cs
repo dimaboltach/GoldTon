@@ -61,7 +61,7 @@ namespace GoldTon
         private bool _pendingLoadFailureNotice;
         private bool _qaAllTools;
         private bool _qaApplied;
-        private YardView _yard;
+        private float _qaConvoyCountdown;
         private int _backpackCount;
         private long _backpackGoldDg;
         private bool _crushActive;
@@ -76,6 +76,19 @@ namespace GoldTon
         private string _senseText;
         private float _senseRemaining;
         private float _senseDuration;
+        private long _shippedGoldDg;
+        private bool _godRestored;
+        private bool _finaleSeen;
+        private bool _introSeen;
+        private bool _pendingGodRestore;
+        private bool _finaleCutsceneActive;
+        private float _finaleCutsceneRemaining;
+        private float _finaleCutsceneTotal;
+
+        // Assigned by Act01SceneBuilder and serialized in the scene: these references must survive the scene reload
+        // (plain private fields without [SerializeField] came back null at runtime, so the crusher/trucks/village did nothing).
+        [SerializeField] private YardView _yard;
+        [SerializeField] private VillageView _village;
 
         public event Action<long, long> GoldChanged;
         public event Action<ToolId> ToolChanged;
@@ -94,6 +107,15 @@ namespace GoldTon
         public event Action<int> ArtifactCollected;
         public event Action<Vector3> CrystalBroken;
         public event Action BackpackChanged;
+        /// <summary>Raised for every dig/explosion strike that puts ore into the backpack (pieces, gold value in dg).</summary>
+        public event Action<int, long> OreGained;
+        public event Action CrushStarted;
+        /// <summary>Raised when a crusher batch is done: pieces crushed and gold (dg) credited to the wallet.</summary>
+        public event Action<int, long> CrushCompleted;
+        public event Action GodRestoreRequested;
+        public event Action FinaleCutsceneStarted;
+        public event Action FinaleReady;
+        public event Action MountainRestored;
 
         public BalanceConfig Balance => _balance;
         public PlayerProgression Progression => _progression;
@@ -134,6 +156,15 @@ namespace GoldTon
         public float CrushProgress => _crushActive && _crushTotal > 0f ? 1f - Mathf.Clamp01(_crushRemaining / _crushTotal) : 0f;
         public Vector3 CrusherPosition => _crusherPosition;
         public long BackpackValue => _backpackGoldDg;
+        public int CrushPendingCount => _crushPendingCount;
+        public long ShippedGoldDg => _shippedGoldDg;
+        public int FullTrucks => (int)Math.Min(GoalSystem.FinaleTrucks, _shippedGoldDg / GoalSystem.TruckGoldDg);
+        public bool GodRestored => _godRestored;
+        public bool FinaleSeen => _finaleSeen;
+        public bool IntroSeen => _introSeen;
+        public bool IsCutsceneActive => _finaleCutsceneActive;
+        public bool HasPendingGodRestore => _pendingGodRestore;
+        public float FinaleCutsceneProgress => _finaleCutsceneActive && _finaleCutsceneTotal > 0f ? 1f - Mathf.Clamp01(_finaleCutsceneRemaining / _finaleCutsceneTotal) : 0f;
 
         public void Configure(
             BalanceConfig balance,
@@ -171,6 +202,11 @@ namespace GoldTon
         {
             _yard = yard;
             _crusherPosition = crusherPosition;
+        }
+
+        public void ConfigureStory(VillageView village)
+        {
+            _village = village;
         }
 
         /// <summary>Spawns the dynamite charge visual (template authored in the scene) at a world point.</summary>
@@ -378,6 +414,7 @@ namespace GoldTon
                 _backpackCount += orePieces;
                 _backpackGoldDg += oreValue;
                 BackpackChanged?.Invoke();
+                OreGained?.Invoke(orePieces, oreValue);
                 if (result.CollapsedVoxels > 0 && result.CollapsedGoldDg > 0L)
                 {
                     ToastRequested?.Invoke($"Обвал! +{result.CollapsedVoxels} руды в рюкзак", ToastKind.Default);
@@ -489,9 +526,11 @@ namespace GoldTon
             _crushActive = true;
             _crushPendingCount = _backpackCount;
             _crushPendingGoldDg = _backpackGoldDg;
-            _crushTotal = Mathf.Clamp(0.7f + (_crushPendingCount * 0.03f), 1.2f, 6f);
+            // 80 pieces -> ~4.8 s, 280 pieces -> 6.5 s: long enough to watch the drum, hear the grinder and see the bar.
+            _crushTotal = Mathf.Clamp(1.2f + (_crushPendingCount * 0.045f), 2.0f, 6.5f);
             _crushRemaining = _crushTotal;
             _yard?.PlayCrush(_crushTotal);
+            CrushStarted?.Invoke();
             BackpackChanged?.Invoke();
             return true;
         }
@@ -526,11 +565,180 @@ namespace GoldTon
             if (crushedGold > 0L)
             {
                 CreditGoldInternal(crushedGold);
+                _shippedGoldDg += crushedGold;
+                _goals.RegisterShippedGold(_shippedGoldDg);
                 ToastRequested?.Invoke($"Переработано: +{HudFormatting.FormatGoldCompact(crushedGold)}", ToastKind.Gold);
             }
 
-            _yard?.DispatchTruck(1f);
+            CrushCompleted?.Invoke(crushedPieces, crushedGold);
+            if (!_finaleCutsceneActive)
+            {
+                _yard?.DispatchTruck(1f);
+            }
+
             BackpackChanged?.Invoke();
+        }
+
+        // ------------------------------------------------------------------ Story: God, the finale, the epilogue
+
+        /// <summary>
+        /// «Играть ещё» after the epilogue: God restores the mountain a second time (the first restore happened in the
+        /// middle of the game when the Heart was first broken) and the player continues in free play.
+        /// </summary>
+        public void ContinueAfterFinale()
+        {
+            RestoreMountainInternal();
+            _godRestored = true;
+            _pendingGodRestore = false;
+            _yard?.ResetConvoy();
+            _village?.ShowGod(false);
+            ToastRequested?.Invoke("Бог снова собрал гору — копай дальше", ToastKind.Gold);
+            SaveNow(false);
+        }
+
+        /// <summary>QA/tests: puts a number of ore pieces (with their gold value) straight into the backpack.</summary>
+        public void QaAddOre(int pieces, long goldDg)
+        {
+            if (pieces <= 0)
+            {
+                return;
+            }
+
+            _backpackCount += pieces;
+            _backpackGoldDg += Math.Max(0L, goldDg);
+            BackpackChanged?.Invoke();
+            OreGained?.Invoke(pieces, Math.Max(0L, goldDg));
+        }
+
+        /// <summary>QA/tests: pretends the given amount of crushed gold was loaded onto trucks and shipped.</summary>
+        public void QaAddShippedGold(long amountDg)
+        {
+            if (amountDg <= 0L)
+            {
+                return;
+            }
+
+            _shippedGoldDg += amountDg;
+            _goals.RegisterShippedGold(_shippedGoldDg);
+            ProgressChanged?.Invoke();
+        }
+
+        public void MarkIntroSeen()
+        {
+            if (_introSeen)
+            {
+                return;
+            }
+
+            _introSeen = true;
+            SaveNow(false);
+        }
+
+        /// <summary>Called by the God screen when the player continues: restores the mountain once in the mid-game.</summary>
+        public bool CompleteGodRestore()
+        {
+            if (!_pendingGodRestore || _godRestored)
+            {
+                return false;
+            }
+
+            _pendingGodRestore = false;
+            _godRestored = true;
+            RestoreMountainInternal();
+            ToastRequested?.Invoke("Бог восстановил гору — руда, жилы и Сердце снова на месте", ToastKind.Gold);
+            SaveNow(false);
+            return true;
+        }
+
+        /// <summary>Replaces the voxel mountain with a fresh one: all strata, veins, geodes, caves, the Heart and nuggets.</summary>
+        private void RestoreMountainInternal()
+        {
+            var grid = new MountainGrid(_grid != null ? _grid.Seed : MountainGrid.DefaultSeed);
+            _grid = grid;
+            if (_mountain != null)
+            {
+                _mountain.RebuildWithGrid(grid);
+            }
+
+            for (int i = 0; i < _nuggets.Length; i++)
+            {
+                _nuggets[i]?.RestoreCollected(false);
+            }
+
+            _announcedMeter = 0;
+            _crushActive = false;
+            _crushRemaining = 0f;
+            _crushTotal = 0f;
+            _crushPendingCount = 0;
+            _crushPendingGoldDg = 0L;
+            if (_walker != null)
+            {
+                // The player may have been standing inside the mountain (Heart chamber): put them back at the camp.
+                _walker.RestorePose(_respawnPosition, _respawnYaw, 0f);
+            }
+
+            _village?.OnMountainRestored();
+            MountainRestored?.Invoke();
+            ProgressChanged?.Invoke();
+            BackpackChanged?.Invoke();
+        }
+
+        private void RequestGodRestore()
+        {
+            if (_godRestored || _pendingGodRestore)
+            {
+                return;
+            }
+
+            _pendingGodRestore = true;
+            GodRestoreRequested?.Invoke();
+        }
+
+        private void StartFinaleCutscene()
+        {
+            if (_finaleSeen || _finaleCutsceneActive)
+            {
+                return;
+            }
+
+            _finaleCutsceneActive = true;
+            _finaleCutsceneTotal = 5.5f;
+            _finaleCutsceneRemaining = _finaleCutsceneTotal;
+            CancelModes();
+            NotifyMenuOpen(true);
+            _walker?.UnlockCursor();
+            _yard?.PlayFinaleConvoy();
+            _village?.PlayWaterArrival();
+            _village?.ShowGod(true);
+            FinaleCutsceneStarted?.Invoke();
+        }
+
+        /// <summary>Completes the finale cutscene instantly (QA and tests): the epilogue screen opens right away.</summary>
+        public void FinishFinaleCutsceneImmediately()
+        {
+            if (_finaleCutsceneActive)
+            {
+                _finaleCutsceneRemaining = 0f;
+                CompleteFinaleCutscene();
+            }
+        }
+
+        private void CompleteFinaleCutscene()
+        {
+            if (!_finaleCutsceneActive)
+            {
+                return;
+            }
+
+            _finaleCutsceneActive = false;
+            if (_finaleSeen)
+            {
+                return;
+            }
+
+            _finaleSeen = true;
+            FinaleReady?.Invoke();
+            SaveNow(false);
         }
 
         private static int PopCount(int value)
@@ -818,7 +1026,11 @@ namespace GoldTon
                 crystalsFound = _crystalsFound,
                 toolUsed = (bool[])_toolUsed.Clone(),
                 backpackCount = _backpackCount,
-                backpackGoldDg = _backpackGoldDg
+                backpackGoldDg = _backpackGoldDg,
+                shippedGoldDg = _shippedGoldDg,
+                godRestored = _godRestored,
+                finaleSeen = _finaleSeen || _finaleCutsceneActive,
+                introSeen = _introSeen
             };
 
             data.artifactCollected = new bool[_artifacts.Length];
@@ -878,7 +1090,8 @@ namespace GoldTon
                 data.goalArtifactsFound,
                 data.goalDepthMeters,
                 data.goalCrystalVoxels,
-                data.goalHeartBroken);
+                data.goalHeartBroken,
+                data.shippedGoldDg);
             _playTimeSeconds = Mathf.Max(0f, data.playTimeSeconds);
             _announcedMeter = Mathf.Max(0, Mathf.FloorToInt(data.announcedDepthMeters));
             _visitedStrataMask = data.visitedStrataMask;
@@ -951,6 +1164,21 @@ namespace GoldTon
             _crushTotal = 0f;
             _crushPendingCount = 0;
             _crushPendingGoldDg = 0L;
+            _shippedGoldDg = Math.Max(0L, data.shippedGoldDg);
+            _godRestored = data.godRestored;
+            _finaleSeen = data.finaleSeen;
+            _introSeen = data.introSeen;
+            _finaleCutsceneActive = false;
+            _finaleCutsceneRemaining = 0f;
+            _finaleCutsceneTotal = 0f;
+            _pendingGodRestore = _goals.IsCompleted(GoalSystem.GoalHeart) && !_godRestored;
+            if (_finaleSeen || _goals.IsCompleted(GoalSystem.GoalTrucks))
+            {
+                // Post-game free play: the village already has its water and God is gone.
+                _village?.SetWaterInstant();
+                _village?.ShowGod(false);
+            }
+
             BackpackChanged?.Invoke();
 
             _activeSkills.ResetTransient();
@@ -1038,6 +1266,12 @@ namespace GoldTon
                 _playerTools.Tick(0f);
             }
 
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-qaConvoy") >= 0)
+            {
+                // QA: preview the finale cutscene after a short delay (gives screenshot tooling time to focus the window).
+                _qaConvoyCountdown = 5f;
+            }
+
             GoldChanged?.Invoke(TotalGoldDg, Coins);
             ToolChanged?.Invoke(_selectedTool);
             HudStateChanged?.Invoke(_currentHudState);
@@ -1048,6 +1282,12 @@ namespace GoldTon
             {
                 _pendingLoadFailureNotice = false;
                 ToastRequested?.Invoke("Не удалось загрузить сохранение — начинаем заново", ToastKind.Default);
+            }
+
+            if (_pendingGodRestore)
+            {
+                // A migrated save whose Heart was already broken: God still visits once.
+                GodRestoreRequested?.Invoke();
             }
         }
 
@@ -1068,6 +1308,22 @@ namespace GoldTon
             {
                 _qaAllTools = true;
                 ToolUnlockChanged?.Invoke();
+            }
+
+            if (Array.IndexOf(args, "-qaCrowns") >= 0 && _progression != null)
+            {
+                _progression.QaUnlockCrowns();
+                ProgressChanged?.Invoke();
+            }
+
+            if (Array.IndexOf(args, "-qaWater") >= 0 || Array.IndexOf(args, "-qaGodFigure") >= 0)
+            {
+                _village?.SetWaterInstant();
+            }
+
+            if (Array.IndexOf(args, "-qaGodFigure") >= 0)
+            {
+                _village?.ShowGod(true);
             }
 
             if (_walker == null)
@@ -1099,15 +1355,47 @@ namespace GoldTon
                 return;
             }
 
+            if (_qaConvoyCountdown > 0f && Time.unscaledDeltaTime > 0f)
+            {
+                _qaConvoyCountdown -= Time.unscaledDeltaTime;
+                if (_qaConvoyCountdown <= 0f)
+                {
+                    _finaleCutsceneActive = false;
+                    StartFinaleCutscene();
+                }
+            }
+
             if (Time.timeScale > 0f)
             {
                 float dt = Time.deltaTime;
                 _playTimeSeconds += dt;
-                _autosaveTimer += dt;
-                if (_autosaveTimer >= AutosaveIntervalSeconds)
+                if (_finaleCutsceneActive)
                 {
-                    _autosaveTimer = 0f;
-                    SaveNow(true);
+                    _finaleCutsceneRemaining -= dt;
+                    if (_walker != null)
+                    {
+                        // Cutscene camera: first watch the three trucks roll away down the road, then pan up to God
+                        // above the village as the water rises in the well.
+                        float t = 1f - Mathf.Clamp01(_finaleCutsceneRemaining / Mathf.Max(0.01f, _finaleCutsceneTotal));
+                        Vector3 lookTarget = t < 0.4f
+                            ? new Vector3(0.6f, 1.4f, -37f)
+                            : (_village != null ? _village.GodWorldPosition : new Vector3(17f, 20f, -30f));
+                        _walker.LookTowards(lookTarget, 70f * dt);
+                    }
+
+                    if (_finaleCutsceneRemaining <= 0f)
+                    {
+                        CompleteFinaleCutscene();
+                    }
+                }
+                else
+                {
+                    _autosaveTimer += dt;
+                    if (_autosaveTimer >= AutosaveIntervalSeconds)
+                    {
+                        _autosaveTimer = 0f;
+                        SaveNow(true);
+                    }
                 }
 
                 if (_activeSkills != null && _activeSkills.Tick(dt))
@@ -1196,6 +1484,10 @@ namespace GoldTon
                 case GoalSystem.GoalHeart:
                     GrantMilestone();
                     ToastRequested?.Invoke("Сердце горы вскрыто!", ToastKind.Gold);
+                    RequestGodRestore();
+                    break;
+                case GoalSystem.GoalTrucks:
+                    StartFinaleCutscene();
                     break;
             }
 

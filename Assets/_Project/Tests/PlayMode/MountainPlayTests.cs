@@ -8,6 +8,7 @@ using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
+using InputMouseButton = UnityEngine.InputSystem.LowLevel.MouseButton;
 using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
@@ -23,6 +24,7 @@ namespace GoldTon.Tests.PlayMode
         private MenuView _menuView;
         private FirstPersonWalker _walker;
         private Keyboard _keyboard;
+        private Mouse _mouse;
         private InputSettings.BackgroundBehavior _previousBackground;
         private InputSettings.UpdateMode _previousUpdateMode;
         private InputSettings.EditorInputBehaviorInPlayMode _previousEditorBehavior;
@@ -47,8 +49,16 @@ namespace GoldTon.Tests.PlayMode
             _menuView = Object.FindAnyObjectByType<MenuView>();
             _walker = _session.Walker;
             _keyboard = InputSystem.AddDevice<Keyboard>();
+            _mouse = InputSystem.AddDevice<Mouse>();
             InputSystem.Update();
             yield return null;
+            if (_menuView.CurrentScreen == MenuScreen.Intro)
+            {
+                // A fresh save opens the story cards; tests start in the world.
+                _menuView.CloseScreen();
+                yield return null;
+            }
+
             _walker.LockCursor();
             yield return null;
         }
@@ -58,6 +68,7 @@ namespace GoldTon.Tests.PlayMode
         {
             Time.timeScale = 1f;
             if (_keyboard != null && _keyboard.added) InputSystem.RemoveDevice(_keyboard);
+            if (_mouse != null && _mouse.added) InputSystem.RemoveDevice(_mouse);
             InputSystem.Update();
             InputSystem.settings.updateMode = _previousUpdateMode;
             InputSystem.settings.backgroundBehavior = _previousBackground;
@@ -123,7 +134,7 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.IsToolUnlocked(ToolId.Cutter), Is.False);
 
             // HUD: goal 1/10, "ДОБЫТО" gold + depth bar, 7 slots with the pick unlocked and the shovel locked.
-            Assert.That(_root.Q<Label>("goal-eyebrow").text, Is.EqualTo("ЦЕЛЬ 1/10 · ПЕРВЫЙ УДАР"));
+            Assert.That(_root.Q<Label>("goal-eyebrow").text, Is.EqualTo("ЦЕЛЬ 1/11 · ПЕРВЫЙ УДАР"));
             Assert.That(_root.Q<Label>("total-eyebrow").text, Is.EqualTo("ДОБЫТО"));
             Assert.That(_root.Q<Label>("total-goal").text, Is.EqualTo("г · глубина 0,0 м"));
             Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo("0,0"));
@@ -137,9 +148,9 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Навыки"));
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Прыжок"));
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Присесть"));
-            Assert.That(_session.BackpackCapacity, Is.EqualTo(250), "The backpack starts at 250 ore pieces.");
+            Assert.That(_session.BackpackCapacity, Is.EqualTo(80), "The backpack starts at 80 ore pieces (small on purpose).");
             Assert.That(_session.BackpackCount, Is.EqualTo(0));
-            Assert.That(_root.Q<Label>("backpack-text").text, Is.EqualTo("РЮКЗАК 0 / 250"));
+            Assert.That(_root.Q<Label>("backpack-text").text, Is.EqualTo("РЮКЗАК 0 / 80"));
         }
 
         [UnityTest]
@@ -179,6 +190,12 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.CurrentHudState.HintRows[0].Segments[0].Text, Does.Contain("переработать руду"));
             yield return PressKey(Key.E);
             Assert.That(_session.IsCrushing, Is.True, "E at the crusher starts crushing the backpack load.");
+            YardView yard = Object.FindAnyObjectByType<YardView>();
+            Assert.That(yard, Is.Not.Null);
+            yield return null;
+            Assert.That(yard.IsProgressBarVisible, Is.True, "While crushing, a big progress bar is visible on the crusher.");
+            Assert.That(_session.CrushPendingCount, Is.GreaterThan(0));
+            Assert.That(_session.CurrentHudState.HintRows[0].Segments[0].Text, Does.Contain("перерабатывает руду"));
             float crushDeadline = Time.realtimeSinceStartup + 14f;
             while (_session.IsCrushing && Time.realtimeSinceStartup < crushDeadline)
             {
@@ -191,6 +208,9 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.Coins, Is.EqualTo(_session.TotalGoldDg));
             Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo(HudFormatting.FormatGrams(_session.TotalGoldDg)));
             Assert.That(LabelTexts(_root.Q("toasts")), Does.Contain("Переработано: +" + HudFormatting.FormatGoldCompact(oreValue)));
+            Assert.That(_root.Q<Label>("ore-popup").text, Is.EqualTo("Переработано: +" + HudFormatting.FormatGoldCompact(oreValue)), "The floating feedback next to the backpack shows what the load brought.");
+            Assert.That(_session.ShippedGoldDg, Is.EqualTo(oreValue), "Crushed gold is loaded onto a truck and counts as shipped.");
+            Assert.That(yard.IsProgressBarVisible, Is.False, "The crusher progress bar hides when the drum stops.");
             Assert.That(_session.Goals.IsCompleted(GoalSystem.GoalFirstGold), Is.False.Or.True, "Goal 2 only waits for 30 g of credited gold.");
 
             // Earn enough for the shovel card (210 dg), buy it in the menu model and the slot unlocks with a toast.
@@ -322,28 +342,198 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.Goals.IsCompleted(GoalSystem.GoalCollector), Is.True, "Goal 9 (3 findings).");
             Assert.That(_session.Goals.ActiveIndex, Is.EqualTo(9));
 
-            // Goal 10: break the Heart of the mountain.
+            // Goal 10: break the Heart of the mountain -> mid-game: God visits once and restores the mountain.
             DigResult heart = _session.Strike(MountainGrid.HeartCenter, 0.7f, 60f);
             yield return null;
             Assert.That(heart.HeartBroken, Is.True, "Striking the core must break the Heart.");
-            Assert.That(_session.Goals.AllDone, Is.True, "The Heart goal completes the chain.");
-            Assert.That(_session.Goals.CompletedCount, Is.EqualTo(10));
-            Assert.That(_root.Q<Label>("goal-text").text, Is.EqualTo("Сердце горы вскрыто"));
+            Assert.That(_session.Goals.IsCompleted(GoalSystem.GoalHeart), Is.True, "The Heart goal is done.");
+            Assert.That(_session.Goals.AllDone, Is.False, "The Heart is the mid-game milestone: the finale needs three trucks.");
+            Assert.That(_session.Goals.ActiveIndex, Is.EqualTo(GoalSystem.GoalTrucks));
+            Assert.That(_root.Q<Label>("goal-eyebrow").text, Does.StartWith("ЦЕЛЬ 11/11 · ТРИ ФУРЫ"));
             Assert.That(_session.Progression.EarnedPoints, Is.GreaterThanOrEqualTo(4 + 4), "Level points plus four milestone bonus points.");
+            Assert.That(_session.HasPendingGodRestore, Is.True);
 
-            yield return new WaitForSecondsRealtime(1.0f);
-            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Final), "The final screen opens by itself after the Heart goal.");
+            yield return new WaitForSecondsRealtime(0.9f);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.God), "God appears after the Heart is broken.");
             Assert.That(Time.timeScale, Is.EqualTo(0f));
-            Assert.That(_root.Q<Label>(className: "final-title").text, Is.EqualTo("Сердце горы!"));
+            Assert.That(_root.Q<Label>(className: "god-title").text, Is.EqualTo("Бог проснулся"));
+            Assert.That(_root.Q<Label>(className: "god-text").text, Does.Contain("гора восстановлена"));
+
+            int solidAfterRestore = new MountainGrid().CountSolid();
+            yield return PressKey(Key.Enter);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None));
+            Assert.That(_session.GodRestored, Is.True, "God restores the mountain once in the mid-game.");
+            Assert.That(_session.HasPendingGodRestore, Is.False);
+            Assert.That(_session.MtGrid.CountSolid(), Is.EqualTo(solidAfterRestore), "The whole mountain is back: strata, veins, geodes, caves and the Heart.");
+            Assert.That(_session.MtGrid.HeartBroken, Is.False, "The Heart is restored too.");
+            Assert.That(_session.MtGrid.DeepestDepthMeters, Is.EqualTo(0f), "The restored mountain is untouched.");
+            Assert.That(_session.Nuggets[0].IsCollected, Is.False, "Nuggets are back inside the caves.");
+            Assert.That(_session.Artifacts[0].IsCollected, Is.True, "Collected findings stay collected.");
+            Assert.That(_session.TotalGoldDg, Is.GreaterThanOrEqualTo(10000L), "Gold and progress stay with the player.");
+            Assert.That(Time.timeScale, Is.EqualTo(1f));
+            Assert.That(_session.Walker.transform.position.x, Is.EqualTo(_session.Walker.transform.position.x));
+
+            // Goal 11: three full trucks (60 kg shipped). The last load triggers the finale cutscene: trucks leave, water arrives.
+            _session.QaAddShippedGold(GoalSystem.FinaleGoldDg - _session.ShippedGoldDg);
+            yield return null;
+            Assert.That(_session.Goals.AllDone, Is.True, "Three full trucks complete the goal chain.");
+            Assert.That(_session.Goals.CompletedCount, Is.EqualTo(GoalSystem.GoalCount));
+            Assert.That(_session.IsCutsceneActive, Is.True, "The finale cutscene plays before the epilogue.");
+            Assert.That(Time.timeScale, Is.EqualTo(1f), "The world runs during the convoy cutscene.");
+            YardView yard = Object.FindAnyObjectByType<YardView>();
+            VillageView village = Object.FindAnyObjectByType<VillageView>();
+            Assert.That(yard.IsConvoyActive, Is.True, "Three trucks leave the yard in the finale.");
+            Assert.That(village.IsGodVisible, Is.True, "God appears above the mountain for the epilogue.");
+            yield return new WaitForSecondsRealtime(3.2f);
+            Assert.That(village.HasWater, Is.True, "Water fills the village well during the finale.");
+
+            _session.FinishFinaleCutsceneImmediately();
+            yield return null;
+            Assert.That(_session.IsCutsceneActive, Is.False);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Final), "The God epilogue opens after the finale cutscene.");
+            Assert.That(Time.timeScale, Is.EqualTo(0f));
+            Assert.That(_root.Q<Label>(className: "final-title").text, Is.EqualTo("Золото ушло. Вода пришла."));
+            Assert.That(LabelTexts(_root.Q("overlay-root")), Does.Contain("СЛОВО БОГА"));
             Assert.That(LabelTexts(_root.Q("overlay-root")), Does.Contain("Находок найдено"));
             Assert.That(LabelTexts(_root.Q("overlay-root")), Does.Contain("3 из 8"));
+            Assert.That(LabelTexts(_root.Q("overlay-root")), Does.Contain("Отгружено фурами"));
 
+            // «Играть ещё» after the epilogue: God restores the mountain a second time and free play continues.
             yield return PressKey(Key.Enter);
             Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None));
             Assert.That(Time.timeScale, Is.EqualTo(1f));
             Assert.That(_session.IsMenuOpen, Is.False);
             Assert.That(_walker.IsCursorLocked, Is.True);
-            Assert.That(_root.Q<Label>("context-hint").text, Does.StartWith("Сердце горы вскрыто"));
+            Assert.That(_session.MtGrid.CountSolid(), Is.EqualTo(solidAfterRestore), "The mountain is restored again after the epilogue.");
+            Assert.That(_session.MtGrid.HeartBroken, Is.False);
+            Assert.That(village.IsGodVisible, Is.False, "God leaves after restoring the mountain.");
+            Assert.That(village.HasWater, Is.True, "The water stays in the village.");
+            Assert.That(yard.IsConvoyActive, Is.False);
+            Assert.That(_root.Q<Label>("context-hint").text, Does.StartWith("Три фуры ушли"));
+        }
+
+        [UnityTest]
+        public IEnumerator IntroCards_ShowOnNewGame_ExplainCrownsAndEndings_ThenClose()
+        {
+            // The previous test closed the intro, so start from a fresh state: clear the save and reload the scene.
+            PlayModeTestUtils.CleanPersistentState();
+            SceneManager.LoadScene("Act01_Verkhovye", LoadSceneMode.Single);
+            yield return null;
+            yield return null;
+            yield return null;
+            _session = Object.FindAnyObjectByType<GameSession>();
+            _root = Object.FindAnyObjectByType<UIDocument>().rootVisualElement;
+            _menuView = Object.FindAnyObjectByType<MenuView>();
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Intro), "A new game starts with the story cards.");
+            Assert.That(Time.timeScale, Is.EqualTo(0f));
+            Assert.That(_session.IntroSeen, Is.False);
+
+            string[] expectedTitles = { "АФРИКА. ДЕРЕВНЯ У ПОДНОЖИЯ ГОРЫ", "КОНТОРА «GOLDTON»", "КАК КОПАТЬ", "РЮКЗАК → ДРОБИЛКА → ФУРЫ", "НАВЫКИ И ВЕНЦЫ", "И ПОМНИ" };
+            for (int card = 0; card < expectedTitles.Length; card++)
+            {
+                Assert.That(LabelTexts(_root.Q("overlay-root")), Does.Contain(expectedTitles[card]), "Intro card " + (card + 1));
+                if (card == 4)
+                {
+                    string crownText = string.Join(" ", LabelTexts(_root.Q("overlay-root")));
+                    Assert.That(crownText, Does.Contain("Забойный азарт").And.Contain("Золотой глаз").And.Contain("Второе дыхание"));
+                }
+
+                yield return PressKey(Key.Enter);
+            }
+
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None), "Enter on the last card closes the intro.");
+            Assert.That(_session.IntroSeen, Is.True, "The intro is remembered in the save.");
+            Assert.That(Time.timeScale, Is.EqualTo(1f));
+            _walker = _session.Walker;
+            _walker.LockCursor();
+            yield return null;
+            Assert.That(_walker.IsCursorLocked, Is.True);
+        }
+
+        [UnityTest]
+        public IEnumerator BackpackFull_BlocksDigging_UntilCrushedAtTheYard()
+        {
+            yield return PressKey(Key.Digit2);
+            Assert.That(_session.SelectedTool, Is.EqualTo(ToolId.Pick));
+            yield return null;
+            _session.QaAddOre(_session.BackpackCapacity, 4200L);
+            yield return null;
+            Assert.That(_session.IsBackpackFull, Is.True, "80 ore pieces fill the starting backpack.");
+            Assert.That(_root.Q("backpack-row").ClassListContains("is-full"), Is.True);
+            Assert.That(_root.Q<Label>("ore-popup").text, Does.StartWith("+80 руды"), "The floating popup shows what was put into the backpack.");
+
+            // Aim at a low slope spot and hold LMB: a full backpack blocks the pickaxe completely.
+            MountainGrid grid = _session.MtGrid;
+            Assert.That(AimAtLowSlope(out Vector3 target), Is.True, "A low slope spot must exist.");
+            yield return null;
+            yield return null;
+            Assert.That(_session.CurrentHudState.IsWarning, Is.True, "A full backpack shows the warning hint.");
+            Assert.That(_session.CurrentHudState.HintRows[0].Segments[0].Text, Does.Contain("Рюкзак полон"));
+            int blocksBefore = grid.BlocksBroken;
+            InputSystem.QueueStateEvent(_mouse, new MouseState { position = new Vector2(800f, 450f) }.WithButton(InputMouseButton.Left));
+            InputSystem.Update();
+            yield return new WaitForSecondsRealtime(0.8f);
+            InputSystem.QueueStateEvent(_mouse, new MouseState { position = new Vector2(800f, 450f) });
+            InputSystem.Update();
+            yield return null;
+            Assert.That(grid.BlocksBroken, Is.EqualTo(blocksBefore), "No digging happens while the backpack is full.");
+            Assert.That(_session.BackpackCount, Is.EqualTo(_session.BackpackCapacity));
+
+            // E at the crusher melts the load, credits coins, ships the gold and empties the backpack.
+            _session.Walker.RestorePose(new Vector3(_session.CrusherPosition.x, 0.06f, _session.CrusherPosition.z + 2.2f), 180f, 0f);
+            Physics.SyncTransforms();
+            yield return null;
+            yield return null;
+            yield return PressKey(Key.E);
+            Assert.That(_session.IsCrushing, Is.True);
+            _session.FinishCrushingImmediately();
+            yield return null;
+            Assert.That(_session.BackpackCount, Is.EqualTo(0));
+            Assert.That(_session.Coins, Is.EqualTo(4200L), "Crushed ore becomes coins.");
+            Assert.That(_session.ShippedGoldDg, Is.EqualTo(4200L));
+            Assert.That(_session.IsBackpackFull, Is.False);
+            Assert.That(_root.Q("backpack-row").ClassListContains("is-full"), Is.False);
+        }
+
+        private bool AimAtLowSlope(out Vector3 target)
+        {
+            MountainGrid grid = _session.MtGrid;
+            Vector3 center = MountainGrid.MountainCenter;
+            for (float radius = 15f; radius <= 23.5f; radius += 0.5f)
+            {
+                for (int step = 0; step < 48; step++)
+                {
+                    float angle = step * (Mathf.PI * 2f / 48f);
+                    float cos = Mathf.Cos(angle);
+                    float sin = Mathf.Sin(angle);
+                    float x = center.x + (cos * radius);
+                    float z = center.z + (sin * radius);
+                    float surface = grid.GetSurfaceY(x, z);
+                    if (surface < 1.2f || surface > 3.2f)
+                    {
+                        continue;
+                    }
+
+                    Vector3 feet = new Vector3(center.x + (cos * (radius + 2.0f)), 0.06f, center.z + (sin * (radius + 2.0f)));
+                    if (Physics.CheckSphere(feet + (Vector3.up * 0.9f), 0.45f))
+                    {
+                        continue;
+                    }
+
+                    target = new Vector3(x, surface - 0.35f, z);
+                    _walker.RestorePose(feet, 0f, 0f);
+                    Vector3 cameraPosition = feet + new Vector3(0f, _session.Balance.EyeHeight, 0f);
+                    Vector3 direction = (target - cameraPosition).normalized;
+                    float yaw = Mathf.Atan2(direction.x, direction.z) * Mathf.Rad2Deg;
+                    float pitchDown = -Mathf.Asin(Mathf.Clamp(direction.y, -1f, 1f)) * Mathf.Rad2Deg;
+                    _walker.RestorePose(feet, yaw, pitchDown);
+                    Physics.SyncTransforms();
+                    return true;
+                }
+            }
+
+            target = Vector3.zero;
+            return false;
         }
 
         private static bool TryFindVoxel(MountainGrid grid, RockMaterial material, out int fx, out int fy, out int fz)
@@ -562,7 +752,7 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_root.Q("slot-item-3").ClassListContains("locked"), Is.False, "Unlocked tools stay unlocked after load.");
             Assert.That(_session.BackpackCount, Is.EqualTo(savedBackpackCount), "Unprocessed ore in the backpack survives save/load.");
             Assert.That(_session.BackpackGoldDg, Is.EqualTo(savedBackpackGold));
-            Assert.That(_root.Q<Label>("backpack-text").text, Does.StartWith("РЮКЗАК " + savedBackpackCount + " / 250"));
+            Assert.That(_root.Q<Label>("backpack-text").text, Does.StartWith("РЮКЗАК " + savedBackpackCount + " / 80"));
             Assert.That(Object.FindAnyObjectByType<YardView>(), Is.Not.Null, "The processing yard (crusher + truck) is part of the scene.");
         }
     }

@@ -766,25 +766,25 @@
 
 /* ---------- Tab: Снаряжение ---------- */
 
-.tools-strip { flex-direction: row; flex-wrap: wrap; margin-bottom: 14px; }
+.tools-strip { flex-direction: row; flex-wrap: nowrap; height: 38px; margin-bottom: 14px; }
 
 .tool-chip {
     flex-direction: row;
     align-items: center;
-    height: 36px;
-    padding-left: 8px;
-    padding-right: 13px;
-    margin-right: 9px;
-    margin-bottom: 6px;
+    flex-shrink: 0;
+    height: 34px;
+    padding-left: 7px;
+    padding-right: 9px;
+    margin-right: 6px;
     border-radius: 12px;
     background-color: rgba(242, 233, 212, 0.05);
     border-width: 1px;
     border-color: rgba(236, 226, 202, 0.12);
 }
 
-.tool-chip-icon { width: 22px; height: 22px; margin-right: 8px; -unity-background-scale-mode: scale-to-fit; }
-.tool-chip-name { font-size: 14px; -unity-font-style: bold; color: rgba(242, 233, 212, 0.85); }
-.tool-chip-level { font-size: 14px; -unity-font-style: bold; color: #e9c16c; margin-left: 4px; }
+.tool-chip-icon { width: 20px; height: 20px; margin-right: 6px; -unity-background-scale-mode: scale-to-fit; }
+.tool-chip-name { font-size: 13px; -unity-font-style: bold; color: rgba(242, 233, 212, 0.85); }
+.tool-chip-level { font-size: 13px; -unity-font-style: bold; color: #e9c16c; margin-left: 4px; }
 
 .tabs { flex-direction: row; margin-bottom: 16px; }
 
@@ -968,9 +968,9 @@
 .node-icon--stack-gold { background-image: url("Icons/ui-gold/gold-stack.png"); }
 .node-icon--stack-muted { background-image: url("Icons/ui-muted/gold-stack.png"); }
 
-.node-body { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; overflow: hidden; }
+.node-body { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; }
 .node-name { font-size: 15px; -unity-font-style: bold; color: #f2e9d4; }
-.node-effect { margin-top: 1px; font-size: 12.5px; color: rgba(242, 233, 212, 0.62); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.node-effect { margin-top: 1px; font-size: 12px; color: rgba(242, 233, 212, 0.7); white-space: normal; }
 .node.is-locked .node-name { color: rgba(242, 233, 212, 0.62); }
 .node.is-locked .node-effect { color: rgba(242, 233, 212, 0.4); }
 
@@ -1029,8 +1029,8 @@
 .skill-detail {
     flex-direction: row;
     align-items: center;
-    min-height: 104px;
-    margin-top: 16px;
+    min-height: 92px;
+    margin-top: 12px;
     padding-top: 15px;
     padding-bottom: 15px;
     padding-left: 18px;
@@ -1243,7 +1243,7 @@
 .final-inner { width: 1120px; align-items: center; padding-top: 10px; padding-bottom: 10px; }
 
 .final-eyebrow { font-size: 15px; -unity-font-style: bold; letter-spacing: 4px; color: #e9c16c; }
-.final-title { margin-top: 12px; font-size: 84px; -unity-font-style: bold; color: #f6d488; -unity-text-align: upper-center; }
+.final-title { margin-top: 12px; font-size: 64px; -unity-font-style: bold; color: #f6d488; -unity-text-align: upper-center; }
 .final-sub { margin-top: 10px; font-size: 24px; -unity-font-style: bold; color: rgba(242, 233, 212, 0.9); }
 
 .final-stats {
@@ -1298,10 +1298,11 @@
 .card-icon--coins { background-image: url("Icons/ui-gold/coins-pile.png"); }
 .card-icon--chest { background-image: url("Icons/ui-gold/locked-chest.png"); }
 .card-icon--beach { background-image: url("Icons/ui-gold/beach-bucket.png"); }
-.cards { flex-direction: row; flex-wrap: wrap; align-items: flex-start; align-content: flex-start; height: 548px; margin-top: 2px; }
+/* All three tabs share the same card grid: same container height (two rows), same card size and paddings. */
+.cards { flex-direction: row; flex-wrap: wrap; align-items: flex-start; align-content: flex-start; height: 564px; margin-top: 2px; }
 .card {
     width: 262px;
-    height: 258px;
+    height: 276px;
     margin-right: 13px;
     margin-bottom: 12px;
     padding: 12px 13px 11px 13px;
@@ -1310,28 +1311,30 @@
 .card-icon-image { width: 28px; height: 28px; }
 .card-name { font-size: 18px; -unity-font-style: bold; color: #fff6e2; }
 .card-tab { font-size: 10px; margin-top: 1px; }
-.pips { margin-top: 8px; }
+.pips { margin-top: 6px; }
 .pip { width: 7px; height: 7px; margin-right: 5px; margin-left: 1px; }
-.card-role { margin-top: 5px; font-size: 11.5px; color: #c7e8df; white-space: normal; }
-.card-level { margin-top: 7px; font-size: 11.5px; color: #e9c16c; }
-.card-effect { margin-top: 4px; font-size: 11px; color: rgba(242, 233, 212, 0.52); white-space: normal; }
-.card-next { margin-top: 5px; padding-top: 5px; font-size: 11px; color: #f3d48c; white-space: normal; }
-.card-buy { margin-top: auto; padding-top: 8px; flex-direction: row; align-items: center; justify-content: space-between; }
+/* Fixed two-line role area: every card in a row starts «Ур. N из 5» on the same baseline. */
+.card-role { margin-top: 4px; min-height: 31px; font-size: 11.5px; color: #c7e8df; white-space: normal; overflow: hidden; }
+.card-level { margin-top: 4px; font-size: 11.5px; color: #e9c16c; }
+.card-effect { margin-top: 3px; font-size: 11px; color: rgba(242, 233, 212, 0.52); white-space: normal; }
+.card-next { margin-top: 4px; padding-top: 4px; font-size: 11px; color: #f3d48c; white-space: normal; }
+.card-buy { margin-top: auto; padding-top: 6px; flex-direction: row; align-items: flex-end; justify-content: space-between; }
 .price { flex-direction: row; align-items: center; }
 .price-icon { width: 18px; height: 18px; margin-right: 5px; }
 .price-value { font-size: 15px; -unity-font-style: bold; color: #fff6e2; }
-.card-buy-col { flex-direction: column; align-items: stretch; align-items: flex-end; margin-left: 8px; }
-.price-missing { margin-top: 4px; font-size: 10.5px; color: #f0b55c; -unity-font-style: bold; -unity-text-align: middle-right; }
-.card-buy .btn {
+.card-buy-col { flex-direction: column; align-items: flex-start; flex-grow: 1; flex-shrink: 1; min-width: 0; margin-right: 6px; }
+.price-missing { margin-top: 2px; font-size: 10.5px; color: #f0b55c; -unity-font-style: bold; white-space: nowrap; }
+.card-buy .btn, .card-buy .card-btn {
     height: 32px;
-    min-width: 104px;
+    min-width: 92px;
+    flex-shrink: 0;
     margin: 0;
-    padding: 0 16px 0 16px;
+    padding: 0 14px 0 14px;
     font-size: 12.5px;
     border-radius: 10px;
     -unity-text-align: middle-center;
 }
-.card.is-max .card-buy .btn { min-width: 104px; }
+.card.is-max .card-buy .btn { min-width: 92px; }
 .modal-close {
     position: absolute;
     top: 26px;
@@ -1360,3 +1363,121 @@
 .backpack-row.is-busy .backpack-fill { background-color: #f3d48c; }
 .backpack-row.is-full .backpack-fill { background-color: #f0b55c; }
 .backpack-row.is-full .backpack-text { color: #f0b55c; }
+
+/* ==========================================================================
+   v2.5–2.6: floating ore feedback, crown cards, intro cards, God, epilogue
+   ========================================================================== */
+
+/* Floating «+N руды · +X г» right under the backpack panel. */
+.ore-popup {
+    position: absolute;
+    right: 0;
+    top: 100%;
+    margin-top: 8px;
+    padding: 6px 12px 6px 12px;
+    border-radius: 11px;
+    background-color: rgba(18, 22, 17, 0.9);
+    border-width: 1px;
+    border-color: rgba(159, 208, 200, 0.45);
+    font-size: 15px;
+    -unity-font-style: bold;
+    color: #c7e8df;
+    white-space: nowrap;
+    -unity-text-align: middle-right;
+    display: none;
+    opacity: 0;
+    transition-property: opacity, translate;
+    transition-duration: 0.18s;
+    translate: 0 6px;
+}
+.ore-popup.is-visible { opacity: 1; translate: 0 0; }
+.ore-popup.is-gold { color: #f3d48c; border-color: rgba(233, 193, 108, 0.6); font-size: 16px; }
+
+/* Crown cards on the skills screen: what Q / F / R are, how long they last and how to open them. */
+.crown-strip { flex-direction: row; align-items: stretch; margin-top: 12px; }
+.crown-card {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
+    margin-right: 10px;
+    padding: 9px 12px 9px 12px;
+    border-radius: 13px;
+    background-color: rgba(20, 24, 19, 0.55);
+    border-width: 1px;
+    border-color: rgba(236, 226, 202, 0.13);
+}
+.crown-card:last-child { margin-right: 0; }
+.crown-card.is-open { border-color: rgba(233, 193, 108, 0.55); background-color: rgba(233, 193, 108, 0.09); }
+.crown-card.is-ready { border-color: #e9c16c; background-color: rgba(233, 193, 108, 0.06); }
+.crown-card-head { flex-direction: row; align-items: center; }
+.crown-card-name { margin-left: 2px; font-size: 15px; -unity-font-style: bold; color: #f2e9d4; }
+.crown-card-status { margin-left: auto; font-size: 10.5px; -unity-font-style: bold; letter-spacing: 0.5px; color: rgba(242, 233, 212, 0.55); white-space: nowrap; }
+.crown-card.is-ready .crown-card-status, .crown-card.is-open .crown-card-status { color: #f3d48c; }
+.crown-card-effect { margin-top: 4px; font-size: 12.5px; -unity-font-style: bold; color: #f3d48c; white-space: normal; }
+.crown-card-desc { margin-top: 2px; font-size: 11.5px; color: rgba(242, 233, 212, 0.72); white-space: normal; }
+
+/* Intro story cards. */
+.intro-layer {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    align-items: center;
+    justify-content: center;
+    background-color: rgba(8, 10, 7, 0.9);
+}
+.intro-inner {
+    width: 920px;
+    align-items: center;
+    padding-top: 36px;
+    padding-bottom: 36px;
+    padding-left: 44px;
+    padding-right: 44px;
+    border-radius: 26px;
+    background-color: rgba(19, 23, 17, 0.97);
+    border-width: 1px;
+    border-color: rgba(233, 193, 108, 0.36);
+}
+.intro-index { font-size: 14px; -unity-font-style: bold; letter-spacing: 3px; color: #e9c16c; }
+.intro-title { margin-top: 16px; font-size: 42px; -unity-font-style: bold; color: #f6d488; -unity-text-align: upper-center; white-space: normal; }
+.intro-text { margin-top: 20px; font-size: 23px; color: rgba(242, 233, 212, 0.92); white-space: normal; -unity-text-align: upper-center; }
+.intro-dots { flex-direction: row; align-items: center; margin-top: 22px; }
+.intro-dot { width: 9px; height: 9px; margin-left: 5px; margin-right: 5px; border-radius: 5px; background-color: rgba(242, 233, 212, 0.22); }
+.intro-dot.is-done { background-color: rgba(233, 193, 108, 0.55); }
+.intro-dot.is-active { background-color: #f3d48c; }
+.intro-actions { flex-direction: row; align-items: center; margin-top: 26px; }
+.intro-actions .btn { margin-left: 8px; margin-right: 8px; }
+.intro-skip { opacity: 0.7; }
+.intro-hint { margin-top: 18px; font-size: 13.5px; color: rgba(242, 233, 212, 0.45); }
+
+/* God: mid-game restore screen and the epilogue block on the final screen. */
+.god-inner { width: 960px; align-items: center; padding-top: 10px; padding-bottom: 10px; }
+.god-halo {
+    width: 120px;
+    height: 120px;
+    border-radius: 60px;
+    align-items: center;
+    justify-content: center;
+    background-color: rgba(233, 193, 108, 0.14);
+    border-width: 2px;
+    border-color: #f3d48c;
+    margin-bottom: 20px;
+}
+.god-symbol { font-size: 58px; color: #f6d488; -unity-text-align: middle-center; }
+.god-title { margin-top: 14px; font-size: 64px; -unity-font-style: bold; color: #f6d488; -unity-text-align: upper-center; }
+.god-text { margin-top: 20px; margin-bottom: 26px; font-size: 22px; color: rgba(242, 233, 212, 0.92); white-space: normal; -unity-text-align: upper-center; }
+.final-epilogue {
+    width: 1000px;
+    margin-top: 20px;
+    padding: 14px 22px 14px 22px;
+    border-radius: 16px;
+    background-color: rgba(233, 193, 108, 0.08);
+    border-width: 1px;
+    border-color: rgba(233, 193, 108, 0.32);
+    align-items: center;
+}
+.final-epilogue-title { font-size: 12.5px; -unity-font-style: bold; letter-spacing: 2px; color: #e9c16c; }
+.final-epilogue-text { margin-top: 6px; font-size: 17px; color: rgba(242, 233, 212, 0.92); white-space: normal; -unity-text-align: upper-center; }
+.final-stats { margin-top: 16px; }

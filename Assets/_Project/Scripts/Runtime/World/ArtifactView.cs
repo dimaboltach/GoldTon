@@ -30,10 +30,7 @@ namespace GoldTon.World
         public void RestoreCollected(bool collected)
         {
             IsCollected = collected;
-            if (collected)
-            {
-                gameObject.SetActive(false);
-            }
+            gameObject.SetActive(!collected);
         }
 
         public bool TryCollect()

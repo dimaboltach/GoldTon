@@ -51,6 +51,13 @@ namespace GoldTon.Tests.PlayMode
             _mouse = InputSystem.AddDevice<Mouse>();
             InputSystem.Update();
             yield return null;
+            MenuView menuView = Object.FindAnyObjectByType<MenuView>();
+            if (menuView != null && menuView.CurrentScreen == MenuScreen.Intro)
+            {
+                menuView.CloseScreen();
+                yield return null;
+            }
+
             _walker.LockCursor();
             yield return null;
         }
@@ -198,7 +205,9 @@ namespace GoldTon.Tests.PlayMode
         {
             NuggetView nugget = _session.Nuggets[0];
             Vector3 nuggetPosition = nugget.transform.position;
-            PlacePlayerLookingAt(new Vector3(nuggetPosition.x, 0.06f, nuggetPosition.z - 1.7f), nuggetPosition);
+            Assert.That(nuggetPosition.y, Is.GreaterThan(0.8f), "Nuggets now hide inside the caves, not on the meadow.");
+            // Nugget 0 lies on the floor of the Heart chamber: stand on the same floor and look down at it.
+            PlacePlayerLookingAt(new Vector3(nuggetPosition.x, nuggetPosition.y - 0.3f, nuggetPosition.z - 1.6f), nuggetPosition);
             yield return null;
             yield return null;
 
@@ -266,6 +275,56 @@ namespace GoldTon.Tests.PlayMode
             QueueMouseRelease();
             yield return null;
             Assert.That(_session.PlayerTools.IsChargePending, Is.False, "Dynamite cannot be placed during cooldown.");
+        }
+
+        [UnityTest]
+        public IEnumerator Pick_RMB_RequiresFullCharge_ThenReleasesOneHeavyStrike()
+        {
+            yield return PressKey(Key.Digit2);
+            Assert.That(_session.SelectedTool, Is.EqualTo(ToolId.Pick));
+            Assert.That(AimAtLowSlope(out Vector3 target), Is.True, "A low slope spot must exist.");
+            yield return null;
+            yield return null;
+            FirstPersonViewTools viewTools = Object.FindAnyObjectByType<FirstPersonViewTools>();
+            MountainGrid grid = _session.MtGrid;
+
+            // Early release (0.25 s < 1.2 s charge): the wind-up is cancelled and nothing breaks.
+            QueueMouseButton(InputMouseButton.Right);
+            float start = Time.realtimeSinceStartup;
+            while (Time.realtimeSinceStartup - start < 0.25f)
+            {
+                yield return null;
+            }
+
+            Assert.That(_session.PlayerTools.IsChargingPick, Is.True, "Holding RMB winds the pickaxe up.");
+            Assert.That(viewTools.IsCharging, Is.True, "The first-person pickaxe leans back during the wind-up.");
+            Assert.That(_session.PlayerTools.PickChargeProgress, Is.LessThan(0.9f));
+            QueueMouseRelease();
+            yield return null;
+            yield return null;
+            Assert.That(_session.PlayerTools.IsChargingPick, Is.False);
+            Assert.That(viewTools.IsCharging, Is.False);
+            Assert.That(grid.BlocksBroken, Is.EqualTo(0), "Releasing RMB too early cancels the swing: no more RMB spam.");
+
+            // Full wind-up (ring full at 1.2 s): release performs one heavy strike with a bigger radius and power.
+            QueueMouseButton(InputMouseButton.Right);
+            float deadline = Time.realtimeSinceStartup + 3f;
+            while (_session.PlayerTools.PickChargeProgress < 0.999f && Time.realtimeSinceStartup < deadline)
+            {
+                yield return null;
+            }
+
+            Assert.That(_session.PlayerTools.PickChargeProgress, Is.EqualTo(1f).Within(0.001f), "The charge ring fills after ~1.2 s.");
+            Assert.That(_session.CurrentHudState.HintRows[0].Segments[0].Text, Does.Contain("заряд полон"));
+            Assert.That(grid.BlocksBroken, Is.EqualTo(0), "No strike happens while RMB is still held.");
+            QueueMouseRelease();
+            yield return null;
+            yield return null;
+            yield return null;
+            Assert.That(grid.BlocksBroken, Is.GreaterThan(0), "Releasing a full charge lands the heavy strike.");
+            Assert.That(_session.BackpackCount, Is.GreaterThan(0), "The heavy strike fills the backpack with ore.");
+            Assert.That(_session.PlayerTools.IsChargingPick, Is.False);
+            Assert.That(_session.PlayerTools.PickChargeProgress, Is.EqualTo(0f));
         }
     }
 }

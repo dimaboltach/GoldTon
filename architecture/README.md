@@ -98,7 +98,7 @@
   венец ветки, бонусные очки за вехи (цели 2, 6, 9, 10).
 - **Рюкзак, дробилка и двор (`YardView`, шаг «а» цикла добычи):** копание кладёт
   руду в рюкзак (`GameSession.BackpackCount/BackpackGoldDg`, вместимость
-  `PlayerProgression.BackpackCapacity` = 250 + 150 за уровень карточки «Рюкзак»)
+  `PlayerProgression.BackpackCapacity` = 80 + 40 за уровень карточки «Рюкзак», до 280)
   вместо мгновенного зачисления золота; при полном рюкзаке инструменты не бьют.
   На дворе у лагеря — дробилка (E в радиусе 3,4 м: `TryStartCrushing`, барабан
   крутится, корпус дрожит, длительность 1,2–6 с, по окончании золото
@@ -154,6 +154,7 @@
 ## Журнал персистентности
 
 - **Система:** сохранение одиночного слота (`SaveStore`/`SaveData` v4).
+- **Сюжет и финал (`VillageView`, `MenuView`, v2.6):** `MenuScreen.Intro` (6 озвученных карточек, `introSeen`), `MenuScreen.God` (одно восстановление горы в середине игры после Сердца: `CompleteGodRestore` → свежий `MountainGrid`, `RebuildWithGrid`, самородки, возврат в лагерь, `godRestored`), цель 11/11 `GoalTrucks` (60 кг отгруженного = `GameSession.ShippedGoldDg`, 20 кг на фуру), катсцена финала `StartFinaleCutscene` → `YardView.PlayFinaleConvoy()` + `VillageView.PlayWaterArrival()` + `ShowGod(true)` + доворот камеры `FirstPersonWalker.LookTowards` → `FinaleReady` → `MenuScreen.Final` (эпилог); «Играть ещё» → `ContinueAfterFinale()` (второе восстановление горы, вода остаётся). `StageAudio` играет цикл дробления, звуки отгрузки/фур и озвучку (`PlayVoice`). QA-флаги: `-qaCrowns`, `-qaWater`, `-qaGodFigure`, `-qaGod`, `-qaConvoy`, `-skipIntro`.
 - **Что хранится:** экономика (`totalGoldDg`, `coins`), прогрессия (`xp`,
   `level`, `earnedPoints`, `spentPoints`, `goldXpApplied`, 11 уровней
   апгрейдов, 15 рангов навыков), цели (индекс, 10 флагов, счётчики), гора

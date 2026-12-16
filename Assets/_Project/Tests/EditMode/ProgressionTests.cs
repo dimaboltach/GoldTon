@@ -74,7 +74,7 @@ namespace GoldTon.Tests.EditMode
             Assert.That(PlayerProgression.GetUpgradeDef(5).Name, Is.EqualTo("Резак"));
             Assert.That(PlayerProgression.GetUpgradeDef(11).Name, Is.EqualTo("Рюкзак"));
             Assert.That(PlayerProgression.GetUpgradeDef(11).TabName, Is.EqualTo("Снаряжение"));
-            Assert.That(progression.BackpackCapacity, Is.EqualTo(250), "Base backpack holds 250 ore pieces.");
+            Assert.That(progression.BackpackCapacity, Is.EqualTo(80), "Base backpack holds 80 ore pieces (small on purpose: trips to the crusher are part of the loop).");
 
             ledger.AddGold(100000L);
             Assert.That(progression.GetUpgradePrice(0), Is.EqualTo(240));
@@ -106,7 +106,7 @@ namespace GoldTon.Tests.EditMode
             Assert.That(progression.RockGoldBp, Is.EqualTo(600));
             Assert.That(progression.TotalUpgradeLevels, Is.EqualTo(8));
             Assert.That(progression.TryBuyUpgrade(11), Is.True, "Backpack card.");
-            Assert.That(progression.BackpackCapacity, Is.EqualTo(400), "Each backpack level adds 150 pieces.");
+            Assert.That(progression.BackpackCapacity, Is.EqualTo(120), "Each backpack level adds 40 pieces.");
             Assert.That(progression.GetUpgradePrice(11), Is.EqualTo(360), "Backpack card doubles in price like the others.");
             Assert.That(progression.TotalUpgradeLevels, Is.EqualTo(9));
             Assert.That(progression.TryBuyUpgrade(12), Is.False, "Unknown card index.");
@@ -223,7 +223,7 @@ namespace GoldTon.Tests.EditMode
 
             GoalView first = goals.GetCurrentGoal();
             Assert.That(first.Number, Is.EqualTo(1));
-            Assert.That(first.Total, Is.EqualTo(10));
+            Assert.That(first.Total, Is.EqualTo(11));
             Assert.That(first.Title, Is.EqualTo("Первый удар"));
 
             // Gold earned before the first strike is credited retroactively for goal 2.
@@ -265,10 +265,23 @@ namespace GoldTon.Tests.EditMode
             Assert.That(goals.GetCurrentGoal().Title, Is.EqualTo("Сердце горы"));
 
             goals.RegisterHeartBroken();
-            Assert.That(goals.AllDone, Is.True);
+            Assert.That(goals.AllDone, Is.False, "The Heart is the mid-game milestone; the finale is three full trucks.");
             Assert.That(goals.CompletedCount, Is.EqualTo(10));
+            Assert.That(goals.GetCurrentGoal().Title, Is.EqualTo("Три фуры"));
+            Assert.That(goals.GetCurrentGoal().Number, Is.EqualTo(11));
+            goals.RegisterShippedGold(GoalSystem.TruckGoldDg);
+            Assert.That(goals.AllDone, Is.False, "One truck (20 kg) is not enough.");
+            Assert.That(goals.GetCurrentGoal().Progress, Is.EqualTo(1f / 3f).Within(0.001f));
+            Assert.That(goals.FullTrucks, Is.EqualTo(1));
+            Assert.That(goals.GetCurrentGoal().ProgressText, Does.Contain("20 кг из 60 кг"));
+            goals.RegisterShippedGold(GoalSystem.FinaleGoldDg - 1L);
+            Assert.That(goals.AllDone, Is.False, "One tenth of a gram short of 60 kg is still not the finale.");
+            goals.RegisterShippedGold(GoalSystem.FinaleGoldDg);
+            Assert.That(goals.AllDone, Is.True);
+            Assert.That(goals.CompletedCount, Is.EqualTo(11));
+            Assert.That(goals.FullTrucks, Is.EqualTo(3));
             Assert.That(goals.GetCurrentGoal().AllDone, Is.True);
-            Assert.That(goals.GetCurrentGoal().ProgressText, Is.EqualTo("Сердце горы вскрыто"));
+            Assert.That(goals.GetCurrentGoal().ProgressText, Does.Contain("вода"));
         }
 
         [Test]
@@ -336,7 +349,7 @@ namespace GoldTon.Tests.EditMode
         }
 
         [Test]
-        public void SaveStore_Version5_RoundTrip_MigratesV4_RejectsOldAndFutureVersions_AndFallsBackToBackup()
+        public void SaveStore_Version6_RoundTrip_MigratesV4AndV5_RejectsOldAndFutureVersions_AndFallsBackToBackup()
         {
             string directory = Path.Combine(Application.dataPath, "..", "Temp", "GoldTonSaveTests");
             if (Directory.Exists(directory)) Directory.Delete(directory, true);
@@ -344,7 +357,7 @@ namespace GoldTon.Tests.EditMode
             try
             {
                 var store = new SaveStore(directory);
-                Assert.That(SaveStore.CurrentVersion, Is.EqualTo(5));
+                Assert.That(SaveStore.CurrentVersion, Is.EqualTo(6));
                 var data = new SaveData
                 {
                     totalGoldDg = 12345L,
@@ -363,6 +376,10 @@ namespace GoldTon.Tests.EditMode
                     mountainBlocksBroken = 42,
                     backpackCount = 37,
                     backpackGoldDg = 1234L,
+                    shippedGoldDg = 450000L,
+                    godRestored = true,
+                    finaleSeen = true,
+                    introSeen = true,
                     artifactCollected = new[] { true, false },
                     nuggetCollected = new[] { false, true },
                     playerX = 1.5f,
@@ -376,10 +393,14 @@ namespace GoldTon.Tests.EditMode
                 Assert.That(loaded.Data.upgradeLevels[0], Is.EqualTo(2));
                 Assert.That(loaded.Data.mountainData, Is.EqualTo(new byte[] { 0, 10, 2, 5, 9, 1 }));
                 Assert.That(loaded.Data.mountainOpenedCaveMask, Is.EqualTo(3));
-                Assert.That(loaded.Data.version, Is.EqualTo(5));
+                Assert.That(loaded.Data.version, Is.EqualTo(6));
                 Assert.That(loaded.Data.backpackCount, Is.EqualTo(37));
                 Assert.That(loaded.Data.backpackGoldDg, Is.EqualTo(1234L));
                 Assert.That(loaded.Data.upgradeLevels[11], Is.EqualTo(1));
+                Assert.That(loaded.Data.shippedGoldDg, Is.EqualTo(450000L));
+                Assert.That(loaded.Data.godRestored, Is.True);
+                Assert.That(loaded.Data.finaleSeen, Is.True);
+                Assert.That(loaded.Data.introSeen, Is.True);
 
                 // Backup fallback: a second save keeps the first as .bak; corrupting the primary loads the backup.
                 data.totalGoldDg = 22222L;
@@ -390,29 +411,47 @@ namespace GoldTon.Tests.EditMode
                 Assert.That(backup.UsedBackup, Is.True);
                 Assert.That(backup.Data.totalGoldDg, Is.EqualTo(12345L));
 
-                // Old river-era saves (v3) and future versions (v5) are rejected: a new game starts.
+                // Old river-era saves (v3) and future versions (v7) are rejected: a new game starts.
                 store.Save(data);
                 string json = File.ReadAllText(store.SavePath);
-                File.WriteAllText(store.SavePath, json.Replace("\"version\": 5", "\"version\": 3"));
+                File.WriteAllText(store.SavePath, json.Replace("\"version\": 6", "\"version\": 3"));
                 SaveLoadResult old = store.Load();
                 Assert.That(old.Loaded, Is.False);
                 Assert.That(old.Failed, Is.True, "A v3 save belongs to the river-era game and is rejected.");
 
                 File.Delete(store.BackupPath);
-                File.WriteAllText(store.SavePath, json.Replace("\"version\": 5", "\"version\": 6"));
+                File.WriteAllText(store.SavePath, json.Replace("\"version\": 6", "\"version\": 7"));
                 SaveLoadResult future = store.Load();
                 Assert.That(future.Loaded, Is.False);
                 Assert.That(future.Failed, Is.True);
 
-                // v4 (before the backpack) migrates to v5 with an empty backpack.
+                // v4 (before the backpack) migrates all the way to v6 with an empty backpack and an old-player intro skip.
                 File.Delete(store.BackupPath);
-                File.WriteAllText(store.SavePath, json.Replace("\"version\": 5", "\"version\": 4"));
+                File.WriteAllText(store.SavePath, json.Replace("\"version\": 6", "\"version\": 4"));
                 SaveLoadResult migrated = store.Load();
                 Assert.That(migrated.Loaded, Is.True, "A v4 save of the same mountain game keeps working.");
-                Assert.That(migrated.Data.version, Is.EqualTo(5));
+                Assert.That(migrated.Data.version, Is.EqualTo(6));
                 Assert.That(migrated.Data.backpackCount, Is.EqualTo(0));
                 Assert.That(migrated.Data.backpackGoldDg, Is.EqualTo(0L));
+                Assert.That(migrated.Data.introSeen, Is.True);
+                Assert.That(migrated.Data.shippedGoldDg, Is.EqualTo(0L));
                 Assert.That(migrated.Data.totalGoldDg, Is.EqualTo(22222L));
+
+                // v5 (backpack era, before the story) migrates to v6: keeps the backpack, skips the intro, no shipped gold.
+                File.Delete(store.BackupPath);
+                string v5Json = json.Replace("\"version\": 6", "\"version\": 5")
+                    .Replace("\"shippedGoldDg\": 450000", "\"shippedGoldDg\": 0")
+                    .Replace("\"godRestored\": true", "\"godRestored\": false")
+                    .Replace("\"finaleSeen\": true", "\"finaleSeen\": false")
+                    .Replace("\"introSeen\": true", "\"introSeen\": false");
+                File.WriteAllText(store.SavePath, v5Json);
+                SaveLoadResult v5 = store.Load();
+                Assert.That(v5.Loaded, Is.True);
+                Assert.That(v5.Data.version, Is.EqualTo(6));
+                Assert.That(v5.Data.introSeen, Is.True, "Old saves do not replay the intro.");
+                Assert.That(v5.Data.shippedGoldDg, Is.EqualTo(0L));
+                Assert.That(v5.Data.godRestored, Is.False);
+                Assert.That(v5.Data.backpackCount, Is.EqualTo(37), "The backpack survives the v5 -> v6 migration.");
             }
             finally
             {

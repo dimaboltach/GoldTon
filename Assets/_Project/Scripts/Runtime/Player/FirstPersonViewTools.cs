@@ -51,6 +51,7 @@ namespace GoldTon.Player
         private SwingStyle _swing;
         private bool _isSubscribed;
         private ToolId _selectedTool = ToolId.Hands;
+        private float _chargeProgress;
 
         /// <summary>0..1 swing pose, also used by tests.</summary>
         public float DigPose
@@ -73,6 +74,16 @@ namespace GoldTon.Player
         public GameObject[] ToolModels => _toolModels;
 
         public ToolId SelectedTool => _selectedTool;
+
+        /// <summary>0..1 wind-up of the pickaxe (RMB held); the model leans back and is yanked forward on release.</summary>
+        public float ChargeProgress
+        {
+            get => _chargeProgress;
+            set => _chargeProgress = Mathf.Clamp01(value);
+        }
+
+        /// <summary>Whether the view model is currently wound up for a heavy swing (also checked by tests).</summary>
+        public bool IsCharging => _chargeProgress > 0.01f;
 
         public void Configure(GameSession session, Transform pickPivot, GameObject[] toolModels)
         {
@@ -183,9 +194,13 @@ namespace GoldTon.Player
             float pose = Mathf.Clamp01(DigPose * _swingStrength);
             float bobX = Mathf.Cos(time * _bobSpeed * 0.5f) * _bobAmplitude * 0.5f;
             float bobY = Mathf.Sin(time * _bobSpeed) * _bobAmplitude;
-            var offset = new Vector3(bobX, bobY - (_swing.Drop * pose), _swing.Push * pose);
+            // Wind-up: the pick tilts back, rises and pulls toward the shoulder; full charge adds a slight tremble.
+            float tremble = _chargeProgress > 0.98f ? Mathf.Sin(time * 42f) * 0.006f : 0f;
+            float charge = _chargeProgress;
+            var offset = new Vector3(bobX + tremble, bobY - (_swing.Drop * pose) + (0.05f * charge), _swing.Push * pose - (0.09f * charge));
             _pickPivot.localPosition = _basePosition + offset;
-            _pickPivot.localRotation = _baseRotation * Quaternion.Euler(_swing.Pitch * pose, 0f, _swing.Roll * pose);
+            _pickPivot.localRotation = _baseRotation
+                * Quaternion.Euler((_swing.Pitch * pose) - (34f * charge), 0f, (_swing.Roll * pose) - (12f * charge));
         }
     }
 }

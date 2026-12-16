@@ -86,13 +86,15 @@ namespace GoldTon.Progression
         {
             100, 250, 500, 850, 1300, 1900, 2700, 3700, 5000, 6700, 8900, 11700, 15200, 19500, 25000, 32000, 41000, 53000, 70000
         };
-        // Base prices of the 11 cards [pick, shovel, jackhammer, dynamite, drill, cutter, hands, lamp, boots, luck, sense] (dg).
+        // Base prices of the 12 cards [pick, shovel, jackhammer, dynamite, drill, cutter, hands, lamp, boots, luck, sense, backpack] (dg).
         // Tools after the pick are unlocked by buying their card (level 1). With price growth x2.0 per level the
-        // whole set of 55 purchases costs 299 925 dg (~30 kg of gold); the big mountain (52 x 38 x 52 m) holds
+        // whole set of 60 purchases costs 305 505 dg (~30,5 kg of gold); the big mountain (52 x 38 x 52 m) holds
         // ~312 kg, but its gold is spread through tens of thousands of voxels, so earning it takes hours of digging.
         private static readonly int[] DefaultBasePrices = { 240, 210, 840, 1200, 2100, 3600, 135, 330, 240, 330, 450, 180 };
-        public const int BaseBackpackCapacity = 250;
-        public const int BackpackCapacityPerLevel = 150;
+        // The starting backpack is deliberately small (feedback 16.12.2026: a 250-piece sack let the player dig on
+        // the surface for five minutes and then haul everything at once). 80 pieces + 40 per backpack card level.
+        public const int BaseBackpackCapacity = 80;
+        public const int BackpackCapacityPerLevel = 40;
         public const float DefaultPriceGrowth = 2.0f;
 
         // Tool cards use the exact same icons as the HUD tool slots (card-icon--tool-* == icon-*.png),
@@ -123,19 +125,19 @@ namespace GoldTon.Progression
             new SkillNodeDef(1, 0, false, "Крепкий замах", "+8 % скорость и +6 % сила копания за ранг", "Скорость всех копающих инструментов +8 % и сила удара +6 % за ранг. На 5 рангах: +40 % к скорости и +30 % к силе.", "+8 % к скорости и +6 % к силе копания"),
             new SkillNodeDef(2, 0, false, "Бережная добыча", "+2 % к золоту из породы за ранг", "Золото из любой разбитой породы +2 % за ранг. На 5 рангах: +10 %.", "+2 % к золоту из породы"),
             new SkillNodeDef(3, 0, false, "Широкая жила", "+5 % к радиусу копания за ранг", "Радиус копания всех инструментов +5 % за ранг. На 5 рангах: +25 %.", "+5 % к радиусу копания"),
-            new SkillNodeDef(4, 0, true, "Забойный азарт", "Q: 8 с всё на 30 % быстрее; КД 60 с", "Активный венец ветки «Руки». Нажмите Q: на 8 секунд все инструменты работают на 30 % быстрее (перезарядка 60 с). Открывается за 4 ранга в ветке.", ""),
+            new SkillNodeDef(4, 0, true, "Забойный азарт", "Q: 8 с всё на 30 % быстрее · КД 60 с", "Активный венец ветки «Руки»: нажмите Q — на 8 секунд все инструменты работают на 30 % быстрее. Перезарядка 60 с. Открывается, когда в ветке «Руки» набрано 4 ранга, и стоит 1 очко.", ""),
             // Branch 1: Чутьё (F)
             new SkillNodeDef(5, 1, false, "Блеск", "+20 % к радиусу чутья за ранг", "Радиус чутья к рудным жилам, кристаллам и находкам +20 % за ранг. На 5 рангах: +100 %.", "+20 % к радиусу чутья"),
             new SkillNodeDef(6, 1, false, "Богатая порода", "+20 % к шансу самородка из породы за ранг", "Шанс, что из разбитой породы выпадет самородок, +20 % за ранг. На 5 рангах: +100 %.", "+20 % к шансу самородка"),
             new SkillNodeDef(7, 1, false, "Старательская смекалка", "+10 % к опыту за ранг", "Получаемый опыт +10 % за ранг. На 5 рангах: +50 %.", "+10 % к опыту"),
             new SkillNodeDef(8, 1, false, "Фарт", "+8 % к золоту самородков и кристаллов за ранг", "Золото самородков и кристаллов +8 % за ранг. На 5 рангах: +40 %.", "+8 % к золоту самородков и кристаллов"),
-            new SkillNodeDef(9, 1, true, "Золотой глаз", "F: 4 с чутьё на жилы, кристаллы и находки; КД 25 с", "Активный венец ветки «Чутьё». Нажмите F: на 4 секунды чутьё подскажет направление и расстояние до ближайших жил, кристаллов и находок (перезарядка 25 с). Открывается за 4 ранга в ветке.", ""),
+            new SkillNodeDef(9, 1, true, "Золотой глаз", "F: 4 с чутьё на жилы и кристаллы · КД 25 с", "Активный венец ветки «Чутьё»: нажмите F — на 4 секунды чутьё покажет расстояние до ближайших золотых жил, кристаллов и находок. Перезарядка 25 с. Открывается, когда в ветке «Чутьё» набрано 4 ранга, и стоит 1 очко.", ""),
             // Branch 2: Сноровка (R)
             new SkillNodeDef(10, 2, false, "Лёгкий шаг", "+3 % к скорости ходьбы за ранг", "Скорость ходьбы +3 % за ранг. На 5 рангах: +15 %.", "+3 % к скорости ходьбы"),
             new SkillNodeDef(11, 2, false, "Быстрая рука", "+10 % к скорости подбора за ранг", "Скорость подбора самородков, кристаллов и находок +10 % за ранг. На 5 рангах: +50 %.", "+10 % к скорости подбора"),
             new SkillNodeDef(12, 2, false, "Выдержка", "+8 % к длительности венцов за ранг", "Длительность активных венцов Q/F/R +8 % за ранг. На 5 рангах: +40 %.", "+8 % к длительности венцов"),
             new SkillNodeDef(13, 2, false, "Кураж", "+2 % ко всему добытому золоту за ранг", "Всё добытое золото (из породы, самородков и кристаллов) +2 % за ранг. На 5 рангах: +10 %.", "+2 % ко всему добытому золоту"),
-            new SkillNodeDef(14, 2, true, "Второе дыхание", "R: 8 с +35 % к скорости и инструментам; КД 45 с", "Активный венец ветки «Сноровка». Нажмите R: на 8 секунд скорость передвижения и работа инструментов +35 % (перезарядка 45 с). Открывается за 4 ранга в ветке.", "")
+            new SkillNodeDef(14, 2, true, "Второе дыхание", "R: 8 с +35 % к бегу и инструментам · КД 45 с", "Активный венец ветки «Сноровка»: нажмите R — на 8 секунд скорость ходьбы и работа инструментов +35 %. Перезарядка 45 с. Открывается, когда в ветке «Сноровка» набрано 4 ранга, и стоит 1 очко.", "")
         };
 
         public static readonly string[] BranchNames = { "Руки", "Чутьё", "Сноровка" };
@@ -177,7 +179,7 @@ namespace GoldTon.Progression
         public int FreePoints => _earnedPoints - _spentPoints;
         public int UpgradeMaxLevel => Math.Max(1, _balance.UpgradeMaxLevel);
 
-        /// <summary>How many ore pieces the backpack holds right now (base 250 + 150 per «Рюкзак» card level).</summary>
+        /// <summary>How many ore pieces the backpack holds right now (base 80 + 40 per «Рюкзак» card level).</summary>
         public int BackpackCapacity => BaseBackpackCapacity + (_upgradeLevels[11] * BackpackCapacityPerLevel);
         public int XpToNextLevel => IsMaxLevel ? 0 : _thresholds[_level - 1] - _xp;
         public int XpNextThreshold => IsMaxLevel ? _xp : _thresholds[_level - 1];
@@ -540,6 +542,41 @@ namespace GoldTon.Progression
         public void GrantBonusPoint()
         {
             _earnedPoints++;
+            Changed?.Invoke();
+        }
+
+        /// <summary>QA helper (-qaCrowns): opens every crown so the active skills can be tried without a long grind.</summary>
+        public void QaUnlockCrowns()
+        {
+            int[] crownIndexes = { 4, 9, 14 };
+            for (int c = 0; c < crownIndexes.Length; c++)
+            {
+                int crown = crownIndexes[c];
+                int branchStart = crown - 4;
+                while (BranchPoints(branchStart / SkillsPerBranch) < CrownRequirementForBranch(_balance))
+                {
+                    int best = branchStart;
+                    for (int i = 0; i < 4; i++)
+                    {
+                        if (_skillRanks[branchStart + i] < _skillRanks[best])
+                        {
+                            best = branchStart + i;
+                        }
+                    }
+
+                    _skillRanks[best]++;
+                    _spentPoints += PassiveRankCosts[_skillRanks[best] - 1];
+                }
+
+                if (_skillRanks[crown] == 0)
+                {
+                    _skillRanks[crown] = 1;
+                    _spentPoints++;
+                }
+            }
+
+            _earnedPoints = Math.Max(_earnedPoints, _spentPoints);
+            RecalculateBonuses();
             Changed?.Invoke();
         }
 

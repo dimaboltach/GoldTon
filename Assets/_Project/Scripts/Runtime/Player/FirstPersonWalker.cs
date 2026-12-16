@@ -34,6 +34,7 @@ namespace GoldTon.Player
         private const float AirControlAcceleration = 7f;
         private const float CrouchTransitionSpeed = 4.5f;
         private Vector3 _cameraBaseLocalPosition;
+        private Vector3 _cameraAppliedLocalPosition;
         private float _shakeRemaining;
         private float _shakeDuration;
         private float _shakeAmplitude;
@@ -52,8 +53,14 @@ namespace GoldTon.Player
         /// <summary>Current capsule height (shrinks when crouching).</summary>
         public float CurrentHeight => _characterController != null ? _characterController.height : 0f;
 
-        /// <summary>Current camera eye height above the feet.</summary>
+        /// <summary>Target camera eye height above the feet.</summary>
         public float CurrentEyeHeight => _cameraBaseLocalPosition.y;
+
+        /// <summary>Real local height of the camera transform (what the player actually sees; crouch must change it).</summary>
+        public float CameraLocalHeight => _cameraTransform != null ? _cameraTransform.localPosition.y : _cameraBaseLocalPosition.y;
+
+        /// <summary>Extra multiplier for the current action (e.g. winding up a heavy pickaxe swing).</summary>
+        public float ActionSpeedMultiplier { get; set; } = 1f;
 
         /// <summary>Horizontal velocity used for movement (kept while airborne: air momentum).</summary>
         public Vector3 HorizontalVelocity => _horizontalVelocity;
@@ -101,6 +108,7 @@ namespace GoldTon.Player
             {
                 _cameraBaseLocalPosition = new Vector3(0f, _balance.EyeHeight, 0f);
                 _cameraTransform.localPosition = _cameraBaseLocalPosition;
+                _cameraAppliedLocalPosition = _cameraBaseLocalPosition;
                 _cameraTransform.localRotation = Quaternion.identity;
                 Camera cameraComponent = _cameraTransform.GetComponent<Camera>();
                 if (cameraComponent != null)
@@ -143,6 +151,35 @@ namespace GoldTon.Player
             _shakeAmplitude = Mathf.Max(_shakeAmplitude, amplitude);
             _shakeDuration = Mathf.Max(0.01f, duration);
             _shakeRemaining = Mathf.Max(_shakeRemaining, duration);
+        }
+
+        /// <summary>Sets the view angles directly (used by the finale cutscene camera pan).</summary>
+        public void SetLookAngles(float yawDegrees, float pitchDegrees)
+        {
+            transform.rotation = Quaternion.Euler(0f, yawDegrees, 0f);
+            _pitchDegrees = Mathf.Clamp(pitchDegrees, -PitchClamp, PitchClamp);
+            if (_cameraTransform != null)
+            {
+                _cameraTransform.localRotation = Quaternion.Euler(_pitchDegrees, 0f, 0f);
+            }
+        }
+
+        /// <summary>Turns the view toward a world point at a limited angular speed (cutscenes).</summary>
+        public void LookTowards(Vector3 worldPoint, float maxDegrees)
+        {
+            Vector3 eye = _cameraTransform != null ? _cameraTransform.position : transform.position + (Vector3.up * _balance.EyeHeight);
+            Vector3 direction = worldPoint - eye;
+            if (direction.sqrMagnitude < 0.0001f)
+            {
+                return;
+            }
+
+            direction.Normalize();
+            float targetYaw = Mathf.Atan2(direction.x, direction.z) * Mathf.Rad2Deg;
+            float targetPitch = -Mathf.Asin(Mathf.Clamp(direction.y, -1f, 1f)) * Mathf.Rad2Deg;
+            float yaw = Mathf.MoveTowardsAngle(transform.eulerAngles.y, targetYaw, maxDegrees);
+            float pitch = Mathf.MoveTowards(_pitchDegrees, targetPitch, maxDegrees);
+            SetLookAngles(yaw, pitch);
         }
 
         /// <summary>Restores a saved player position and view angles (uses the CharacterController safely).</summary>
@@ -211,21 +248,23 @@ namespace GoldTon.Player
                 return;
             }
 
-            if (_shakeRemaining <= 0f)
+            Vector3 offset = Vector3.zero;
+            if (_shakeRemaining > 0f)
             {
-                return;
+                _shakeRemaining = Mathf.Max(0f, _shakeRemaining - Time.deltaTime);
+                float falloff = _shakeDuration > 0f ? _shakeRemaining / _shakeDuration : 0f;
+                offset = Random.insideUnitSphere * (_shakeAmplitude * falloff);
+                offset.z = 0f;
+                if (_shakeRemaining <= 0f)
+                {
+                    _shakeAmplitude = 0f;
+                }
             }
 
-            _shakeRemaining = Mathf.Max(0f, _shakeRemaining - Time.deltaTime);
-            float falloff = _shakeDuration > 0f ? _shakeRemaining / _shakeDuration : 0f;
-            Vector3 offset = Random.insideUnitSphere * (_shakeAmplitude * falloff);
-            offset.z = 0f;
-            _cameraTransform.localPosition = _cameraBaseLocalPosition + offset;
-            if (_shakeRemaining <= 0f)
-            {
-                _shakeAmplitude = 0f;
-                _cameraTransform.localPosition = _cameraBaseLocalPosition;
-            }
+            // The camera always follows its base height (crouch lowers it) plus any active shake. Before v2.5 this
+            // ran only while shaking, so the capsule shrank and the walk slowed down but the view never went down.
+            _cameraAppliedLocalPosition = _cameraBaseLocalPosition + offset;
+            _cameraTransform.localPosition = _cameraAppliedLocalPosition;
         }
 
         private void UpdateLook()
@@ -282,7 +321,7 @@ namespace GoldTon.Player
                 horizontal.Normalize();
             }
 
-            float speed = _balance.WalkSpeed * SpeedMultiplier * (_isCrouching ? CrouchSpeedMultiplier : 1f);
+            float speed = _balance.WalkSpeed * SpeedMultiplier * ActionSpeedMultiplier * (_isCrouching ? CrouchSpeedMultiplier : 1f);
             Vector3 desired = horizontal * speed;
             if (grounded && _verticalVelocity < 0f)
             {

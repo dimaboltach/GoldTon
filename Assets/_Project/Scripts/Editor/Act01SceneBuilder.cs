@@ -87,7 +87,7 @@ namespace GoldTon.Editor
 
             PlayerSettings.productName = "Сердце горы";
             PlayerSettings.companyName = "GoldTon";
-            PlayerSettings.bundleVersion = "2.4.0";
+            PlayerSettings.bundleVersion = "2.6.0";
 
             BalanceConfig balance = EnsureBalanceConfig();
             Dictionary<string, Material> materials = EnsureMaterials();
@@ -106,6 +106,7 @@ namespace GoldTon.Editor
             BuildCamp(environment, materials, palette);
             BuildDecor(environment, materials, palette);
             YardView yard = BuildYard(environment, materials);
+            VillageView village = BuildVillage(environment, materials);
 
             // The mountain: runtime-generated organic voxel meshes.
             var mountainObject = new GameObject("Mountain");
@@ -117,7 +118,7 @@ namespace GoldTon.Editor
             };
             mountain.Configure(rockPalette, MountainGrid.DefaultSeed);
 
-            // Pickups: 8 findings and 8 nuggets at authored positions (cave floors + slopes).
+            // Pickups: 8 findings and 8 nuggets, all hidden inside the caves and the Heart chamber (never outside).
             var layoutGrid = new MountainGrid(MountainGrid.DefaultSeed);
             Vector3[] artifactPositions = MountainLayout.GetArtifactPositions(layoutGrid);
             var artifacts = new ArtifactView[artifactPositions.Length];
@@ -150,6 +151,7 @@ namespace GoldTon.Editor
             session.ConfigureRespawn(SpawnPosition, SpawnYaw);
             session.ConfigureDynamite(dynamiteTemplate, dynamicRoot);
             session.ConfigureYard(yard, CrusherPosition);
+            session.ConfigureStory(village);
             sessionObject.AddComponent<PilotPerfProbe>();
             viewTools.Configure(session, pickPivot, toolModels);
 
@@ -338,8 +340,13 @@ namespace GoldTon.Editor
                 float radius = minRadius + ((float)rng.NextDouble() * (maxRadius - minRadius));
                 float x = MountainGrid.MountainCenter.x + (Mathf.Cos(angle) * radius);
                 float z = MountainGrid.MountainCenter.z + (Mathf.Sin(angle) * radius);
-                // Keep the camp, the spawn and the southern approach clear.
+                // Keep the camp, the spawn, the yard and the village (south-east of the camp) clear.
                 if (x > -22f && x < 6.5f && z < -15f)
+                {
+                    continue;
+                }
+
+                if (x > 7.5f && x < 27.5f && z > -33f && z < -15f)
                 {
                     continue;
                 }
@@ -364,7 +371,7 @@ namespace GoldTon.Editor
             }
         }
 
-        // ------------------------------------------------------------------ Processing yard (crusher, truck, road)
+        // ------------------------------------------------------------------ Processing yard (crusher, trucks, road)
 
         private static YardView BuildYard(Transform parent, Dictionary<string, Material> materials)
         {
@@ -390,6 +397,14 @@ namespace GoldTon.Editor
             CreateBox(head, "MotorLight", new Vector3(-1.54f, 1.16f, 0.1f), new Vector3(0.04f, 0.12f, 0.2f), materials["EmissionCyan"], false);
             CreateBox(head, "Chute", new Vector3(0f, 1.0f, 0.92f), new Vector3(0.62f, 0.08f, 0.82f), materials["IronDark"], false, Quaternion.Euler(32f, 0f, 0f));
             CreateBox(head, "Tray", new Vector3(0f, 0.66f, 1.24f), new Vector3(0.92f, 0.08f, 0.56f), materials["Steel"], false);
+            // Extra low-poly machine detail: flywheel, hazard stripes, rivets and a side ladder.
+            CreatePrimitive(head, "Flywheel", PrimitiveType.Cylinder, new Vector3(-1.0f, 1.25f, 0.62f), new Vector3(0.72f, 0.06f, 0.72f), Quaternion.Euler(90f, 0f, 0f), materials["AccentRed"], false);
+            CreateBox(head, "StripeL", new Vector3(-0.6f, 0.78f, 0.735f), new Vector3(0.42f, 0.12f, 0.055f), materials["IronDark"], false, Quaternion.Euler(0f, 0f, -22f));
+            CreateBox(head, "StripeR", new Vector3(0.6f, 0.78f, 0.735f), new Vector3(0.42f, 0.12f, 0.055f), materials["IronDark"], false, Quaternion.Euler(0f, 0f, -22f));
+            for (int r = 0; r < 4; r++)
+            {
+                CreateBox(head, "Rivet" + r, new Vector3(-0.82f + (r * 0.55f), 1.62f, 0.74f), new Vector3(0.07f, 0.07f, 0.05f), materials["Steel"], false);
+            }
 
             // Rotating toothed drum on top (spins around its own vertical axis while crushing).
             var drum = new GameObject("Drum").transform;
@@ -403,12 +418,12 @@ namespace GoldTon.Editor
                 CreateBox(drum, "Tooth" + tooth, new Vector3(Mathf.Cos(angle) * 0.46f, 0.17f, Mathf.Sin(angle) * 0.46f), new Vector3(0.15f, 0.13f, 0.15f), materials["Helmet"], false, Quaternion.Euler(0f, -angle * Mathf.Rad2Deg, 0f));
             }
 
-            // Canopy over the machine + sign board.
+            // Canopy over the machine + sign board. The posts have real colliders (feedback: you could walk through them).
             Material wood = materials["WoodDark"];
-            CreateBox(crusher.transform, "PostFL", new Vector3(-1.7f, 1.75f, 1.2f), new Vector3(0.12f, 3.5f, 0.12f), wood, false);
-            CreateBox(crusher.transform, "PostFR", new Vector3(1.7f, 1.75f, 1.2f), new Vector3(0.12f, 3.5f, 0.12f), wood, false);
-            CreateBox(crusher.transform, "PostBL", new Vector3(-1.7f, 1.75f, -1.4f), new Vector3(0.12f, 3.5f, 0.12f), wood, false);
-            CreateBox(crusher.transform, "PostBR", new Vector3(1.7f, 1.75f, -1.4f), new Vector3(0.12f, 3.5f, 0.12f), wood, false);
+            CreateBox(crusher.transform, "PostFL", new Vector3(-1.7f, 1.75f, 1.2f), new Vector3(0.12f, 3.5f, 0.12f), wood, true);
+            CreateBox(crusher.transform, "PostFR", new Vector3(1.7f, 1.75f, 1.2f), new Vector3(0.12f, 3.5f, 0.12f), wood, true);
+            CreateBox(crusher.transform, "PostBL", new Vector3(-1.7f, 1.75f, -1.4f), new Vector3(0.12f, 3.5f, 0.12f), wood, true);
+            CreateBox(crusher.transform, "PostBR", new Vector3(1.7f, 1.75f, -1.4f), new Vector3(0.12f, 3.5f, 0.12f), wood, true);
             CreateBox(crusher.transform, "Roof", new Vector3(0f, 3.56f, -0.1f), new Vector3(4.2f, 0.14f, 3.2f), materials["TentGreen"], false);
             CreateBox(crusher.transform, "Sign", new Vector3(0f, 3.08f, 0.95f), new Vector3(1.8f, 0.46f, 0.08f), materials["WoodInner"], false);
             CreateBox(crusher.transform, "SignMark", new Vector3(0f, 3.08f, 1.0f), new Vector3(0.5f, 0.16f, 0.04f), materials["AccentRed"], false);
@@ -419,16 +434,94 @@ namespace GoldTon.Editor
             BoxCollider box = colliderObject.AddComponent<BoxCollider>();
             box.size = new Vector3(2.9f, 2.4f, 2.3f);
 
-            // --- Truck (front along +X, parked facing south so the golden cargo is seen from the yard side)
+            // World-space progress bar mounted on the front of the crusher (visible from the player's side).
+            var progressBack = CreateBox(crusher.transform, "CrushProgressBack", new Vector3(0f, 2.86f, 1.42f), new Vector3(2.04f, 0.28f, 0.08f), materials["IronDark"], false);
+            progressBack.SetActive(false);
+            var progressFill = CreateBox(crusher.transform, "CrushProgressFill", new Vector3(-0.95f, 2.86f, 1.47f), new Vector3(0.001f, 0.16f, 0.06f), materials["Highlight"], false);
+            progressFill.SetActive(false);
+
+            // Dust and sparks from the hopper while crushing.
+            ParticleSystem dust = CreateParticleSystem(yard, "CrusherDust", new Vector3(CrusherPosition.x, 2.3f, CrusherPosition.z), materials["ParticleDirt"], true, false);
+            dust.transform.rotation = Quaternion.Euler(-90f, 0f, 0f);
+            var dustMain = dust.main;
+            dustMain.startLifetime = new ParticleSystem.MinMaxCurve(0.5f, 1.3f);
+            dustMain.startSpeed = new ParticleSystem.MinMaxCurve(0.7f, 2.0f);
+            dustMain.startSize = new ParticleSystem.MinMaxCurve(0.22f, 0.55f);
+            dustMain.startColor = new Color(0.78f, 0.7f, 0.56f, 0.75f);
+            dustMain.gravityModifier = 0.25f;
+            dustMain.maxParticles = 80;
+            var dustEmission = dust.emission;
+            dustEmission.rateOverTime = 24f;
+            var dustShape = dust.shape;
+            dustShape.shapeType = ParticleSystemShapeType.Cone;
+            dustShape.angle = 30f;
+            dustShape.radius = 0.45f;
+
+            ParticleSystem sparks = CreateParticleSystem(yard, "CrusherSparks", new Vector3(CrusherPosition.x, 2.1f, CrusherPosition.z + 0.5f), materials["ParticleSpark"], true, false);
+            sparks.transform.rotation = Quaternion.Euler(-70f, 0f, 0f);
+            var sparkMain = sparks.main;
+            sparkMain.startLifetime = new ParticleSystem.MinMaxCurve(0.25f, 0.55f);
+            sparkMain.startSpeed = new ParticleSystem.MinMaxCurve(1.4f, 3.8f);
+            sparkMain.startSize = new ParticleSystem.MinMaxCurve(0.05f, 0.12f);
+            sparkMain.startColor = new Color(1f, 0.84f, 0.42f, 1f);
+            sparkMain.gravityModifier = 1.2f;
+            sparkMain.maxParticles = 60;
+            var sparkEmission = sparks.emission;
+            sparkEmission.rateOverTime = 16f;
+            var sparkShape = sparks.shape;
+            sparkShape.shapeType = ParticleSystemShapeType.Cone;
+            sparkShape.angle = 34f;
+            sparkShape.radius = 0.12f;
+
+            // --- Main truck (front along +X, rotated to face south so the golden cargo is seen from the yard side)
             var truck = new GameObject("Truck");
             truck.transform.SetParent(yard, false);
             truck.transform.position = TruckParkedPosition;
             truck.transform.rotation = Quaternion.Euler(0f, 90f, 0f);
             BuildTruckModel(truck.transform, materials, out Transform cargo);
+            AddBoxCollider(truck.transform, "TruckCollider", new Vector3(0f, 1.2f, 0f), new Vector3(4.4f, 2.2f, 1.95f));
+
+            // --- Two more trucks for the finale convoy (inactive until the last three loads are ready).
+            var convoyTrucks = new Transform[2];
+            var convoyCargos = new Transform[2];
+            for (int c = 0; c < 2; c++)
+            {
+                var extra = new GameObject("ConvoyTruck" + (c + 1));
+                extra.transform.SetParent(yard, false);
+                extra.transform.position = new Vector3(TruckParkedPosition.x, 0f, TruckParkedPosition.z - 6f - (c * 5f));
+                extra.transform.rotation = Quaternion.Euler(0f, 90f, 0f);
+                BuildTruckModel(extra.transform, materials, out Transform extraCargo);
+                AddBoxCollider(extra.transform, "TruckCollider", new Vector3(0f, 1.2f, 0f), new Vector3(4.4f, 2.2f, 1.95f));
+                extra.SetActive(false);
+                convoyTrucks[c] = extra.transform;
+                convoyCargos[c] = extraCargo;
+            }
 
             YardView view = yard.gameObject.AddComponent<YardView>();
-            view.Configure(head, drum, truck.transform, cargo, TruckParkedPosition, TruckExitPosition);
+            view.Configure(
+                head,
+                drum,
+                truck.transform,
+                cargo,
+                TruckParkedPosition,
+                TruckExitPosition,
+                convoyTrucks,
+                convoyCargos,
+                progressBack.transform,
+                progressFill.transform,
+                dust,
+                sparks,
+                truck.transform);
             return view;
+        }
+
+        private static void AddBoxCollider(Transform parent, string name, Vector3 localCenter, Vector3 size)
+        {
+            var colliderObject = new GameObject(name);
+            colliderObject.transform.SetParent(parent, false);
+            colliderObject.transform.localPosition = localCenter;
+            BoxCollider box = colliderObject.AddComponent<BoxCollider>();
+            box.size = size;
         }
 
         private static void BuildTruckModel(Transform root, Dictionary<string, Material> m, out Transform cargo)
@@ -440,13 +533,19 @@ namespace GoldTon.Editor
             CreateBox(root, "SideWindowL", new Vector3(1.42f, 1.56f, 0.815f), new Vector3(0.8f, 0.42f, 0.04f), m["IronDark"], false);
             CreateBox(root, "SideWindowR", new Vector3(1.42f, 1.56f, -0.815f), new Vector3(0.8f, 0.42f, 0.04f), m["IronDark"], false);
             CreateBox(root, "Bumper", new Vector3(2.16f, 0.72f, 0f), new Vector3(0.16f, 0.24f, 1.74f), m["Steel"], false);
+            CreateBox(root, "Grille", new Vector3(2.07f, 1.18f, 0f), new Vector3(0.06f, 0.26f, 1.0f), m["IronDark"], false);
             CreateBox(root, "HeadlightL", new Vector3(2.18f, 0.98f, 0.56f), new Vector3(0.05f, 0.16f, 0.24f), m["EmissionSpark"], false);
             CreateBox(root, "HeadlightR", new Vector3(2.18f, 0.98f, -0.56f), new Vector3(0.05f, 0.16f, 0.24f), m["EmissionSpark"], false);
+            CreateBox(root, "MirrorL", new Vector3(1.95f, 1.55f, 0.95f), new Vector3(0.1f, 0.22f, 0.08f), m["IronDark"], false);
+            CreateBox(root, "MirrorR", new Vector3(1.95f, 1.55f, -0.95f), new Vector3(0.1f, 0.22f, 0.08f), m["IronDark"], false);
+            CreatePrimitive(root, "Exhaust", PrimitiveType.Cylinder, new Vector3(0.78f, 2.18f, 0.5f), new Vector3(0.14f, 0.38f, 0.14f), Quaternion.identity, m["Steel"], false);
             CreateBox(root, "BedFloor", new Vector3(-0.92f, 0.96f, 0f), new Vector3(2.5f, 0.14f, 1.72f), m["IronDark"], false);
             CreateBox(root, "BedLeft", new Vector3(-0.92f, 1.17f, 0.82f), new Vector3(2.5f, 0.38f, 0.08f), m["ColorYellow"], false);
             CreateBox(root, "BedRight", new Vector3(-0.92f, 1.17f, -0.82f), new Vector3(2.5f, 0.38f, 0.08f), m["ColorYellow"], false);
             CreateBox(root, "BedFront", new Vector3(0.31f, 1.17f, 0f), new Vector3(0.08f, 0.38f, 1.72f), m["ColorYellow"], false);
             CreateBox(root, "BedTail", new Vector3(-2.15f, 1.17f, 0f), new Vector3(0.08f, 0.38f, 1.72f), m["ColorYellow"], false);
+            CreateBox(root, "MudFlapL", new Vector3(-0.6f, 0.52f, 0.9f), new Vector3(0.5f, 0.34f, 0.04f), m["Boots"], false);
+            CreateBox(root, "MudFlapR", new Vector3(-0.6f, 0.52f, -0.9f), new Vector3(0.5f, 0.34f, 0.04f), m["Boots"], false);
             float[] wheelX = { 1.45f, -0.32f, -1.42f };
             float[] wheelZ = { 0.9f, -0.9f };
             for (int i = 0; i < wheelX.Length; i++)
@@ -454,6 +553,7 @@ namespace GoldTon.Editor
                 for (int j = 0; j < wheelZ.Length; j++)
                 {
                     CreatePrimitive(root, "Wheel", PrimitiveType.Cylinder, new Vector3(wheelX[i], 0.46f, wheelZ[j]), new Vector3(0.86f, 0.14f, 0.86f), Quaternion.Euler(90f, 0f, 0f), m["Boots"], false);
+                    CreatePrimitive(root, "Hubcap", PrimitiveType.Cylinder, new Vector3(wheelX[i], 0.46f, wheelZ[j] * 1.14f), new Vector3(0.34f, 0.03f, 0.34f), Quaternion.Euler(90f, 0f, 0f), m["Steel"], false);
                 }
             }
 
@@ -463,6 +563,149 @@ namespace GoldTon.Editor
             CreateBox(cargoRoot, "GoldPile", new Vector3(0f, 0.26f, 0f), new Vector3(2.1f, 0.52f, 1.4f), m["Gold"], false);
             CreateBox(cargoRoot, "GoldTop", new Vector3(0.08f, 0.6f, 0.04f), new Vector3(1.45f, 0.24f, 1.0f), m["Highlight"], false, Quaternion.Euler(0f, 12f, 0f));
             cargo = cargoRoot;
+        }
+
+        // ------------------------------------------------------------------ Village (story layer)
+
+        private static readonly Vector3 VillageCenter = new Vector3(17f, 0f, -24f);
+
+        private static VillageView BuildVillage(Transform parent, Dictionary<string, Material> materials)
+        {
+            var village = new GameObject("Village").transform;
+            village.SetParent(parent, false);
+            village.position = VillageCenter;
+
+            // Packed earth square, the path from the camp and a dry cracked patch around the well.
+            CreateBox(village, "VillagePad", new Vector3(0f, 0.005f, 0f), new Vector3(17f, 0.01f, 12.5f), materials["PathDirt"], false);
+            CreateBox(village, "VillagePath", new Vector3(-22.5f, 0.006f, 2.5f), new Vector3(32f, 0.012f, 2.4f), materials["PathDirt"], false, Quaternion.Euler(0f, 6f, 0f));
+
+            Material wall = materials["VillageWall"];
+            Material thatch = materials["Thatch"];
+            Material thatchDark = materials["ThatchDark"];
+            Material dark = materials["WoodDark"];
+            (float x, float z, float scale, float yaw)[] huts =
+            {
+                (-5.2f, 3.6f, 1.0f, 200f), (5.4f, 3.4f, 0.92f, 160f), (-5.6f, -3.8f, 0.95f, 225f), (5.2f, -4.0f, 1.05f, 140f), (-0.2f, -6.0f, 0.8f, 180f)
+            };
+            for (int i = 0; i < huts.Length; i++)
+            {
+                BuildHut(village, "Hut_" + i, new Vector3(huts[i].x, 0f, huts[i].z), huts[i].yaw, huts[i].scale, wall, thatch, thatchDark, dark, materials);
+            }
+
+            // The well in the middle of the village: stone base (with collider), rim blocks and the water disc.
+            var well = new GameObject("Well");
+            well.transform.SetParent(village, false);
+            well.transform.localPosition = Vector3.zero;
+            CreatePrimitive(well.transform, "WellBase", PrimitiveType.Cylinder, new Vector3(0f, 0.3f, 0f), new Vector3(2.9f, 0.3f, 2.9f), Quaternion.identity, materials["StoneDark"], true);
+            for (int b = 0; b < 8; b++)
+            {
+                float angle = b * (Mathf.PI * 0.25f);
+                float radius = 1.28f;
+                CreateBox(well.transform, "Rim" + b, new Vector3(Mathf.Cos(angle) * radius, 0.76f, Mathf.Sin(angle) * radius), new Vector3(1.0f, 0.56f, 0.5f), materials["Stone"], false, Quaternion.Euler(0f, -(angle * Mathf.Rad2Deg) + 90f, 0f));
+            }
+
+            // Two wooden posts and a crossbar over the well (with a rope hanging down).
+            CreateBox(well.transform, "WellPostL", new Vector3(-1.4f, 1.7f, 0f), new Vector3(0.14f, 2.6f, 0.14f), dark, true);
+            CreateBox(well.transform, "WellPostR", new Vector3(1.4f, 1.7f, 0f), new Vector3(0.14f, 2.6f, 0.14f), dark, true);
+            CreateBox(well.transform, "WellBeam", new Vector3(0f, 2.95f, 0f), new Vector3(3.2f, 0.13f, 0.13f), dark, false);
+            CreateBox(well.transform, "WellRope", new Vector3(0.15f, 2.05f, 0f), new Vector3(0.035f, 1.7f, 0.035f), materials["ColorTan"], false);
+            CreatePrimitive(well.transform, "WellBucket", PrimitiveType.Cylinder, new Vector3(0.15f, 1.2f, 0f), new Vector3(0.34f, 0.22f, 0.34f), Quaternion.identity, materials["Wood"], false);
+
+            GameObject water = CreatePrimitive(well.transform, "Water", PrimitiveType.Cylinder, new Vector3(0f, 0.92f, 0f), new Vector3(2.05f, 0.02f, 2.05f), Quaternion.identity, materials["Water"], false);
+            water.SetActive(false);
+
+            // Villagers around the well (dark skin, bright wraps; they hop when the water arrives).
+            (float x, float z, Material wrap)[] villagerDefs =
+            {
+                (-2.7f, 1.9f, materials["AccentRed"]), (2.9f, 1.6f, materials["ColorYellow"]),
+                (-2.4f, -2.2f, materials["TentGreen"]), (2.5f, -2.4f, materials["ColorPurple"])
+            };
+            var villagers = new Transform[villagerDefs.Length];
+            for (int i = 0; i < villagerDefs.Length; i++)
+            {
+                Vector3 position = new Vector3(villagerDefs[i].x, 0f, villagerDefs[i].z);
+                float yaw = Mathf.Atan2(-position.x, -position.z) * Mathf.Rad2Deg;
+                villagers[i] = BuildVillager(village, "Villager_" + i, position, yaw, villagerDefs[i].wrap, materials);
+            }
+
+            // God: a giant glowing low-poly figure floating high above the mountain (hidden until he intervenes).
+            Transform god = BuildGod(village, materials);
+
+            VillageView view = village.gameObject.AddComponent<VillageView>();
+            view.Configure(water.transform, god, villagers);
+            return view;
+        }
+
+        private static void BuildHut(Transform parent, string name, Vector3 localPosition, float yaw, float scale, Material wall, Material thatch, Material thatchDark, Material dark, Dictionary<string, Material> m)
+        {
+            var root = new GameObject(name);
+            root.transform.SetParent(parent, false);
+            root.transform.localPosition = localPosition;
+            root.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
+            root.transform.localScale = Vector3.one * scale;
+
+            CreateBox(root.transform, "Floor", new Vector3(0f, 0.12f, 0f), new Vector3(3.4f, 0.24f, 3.0f), m["StoneDark"], false);
+            CreateBox(root.transform, "Walls", new Vector3(0f, 1.25f, 0f), new Vector3(3.1f, 2.1f, 2.7f), wall, true);
+            // Low-poly thatched gable roof: two tilted slabs and a ridge log.
+            CreateBox(root.transform, "RoofA", new Vector3(0f, 2.62f, -0.72f), new Vector3(3.9f, 0.16f, 2.05f), thatch, false, Quaternion.Euler(-29f, 0f, 0f));
+            CreateBox(root.transform, "RoofB", new Vector3(0f, 2.62f, 0.72f), new Vector3(3.9f, 0.16f, 2.05f), thatch, false, Quaternion.Euler(29f, 0f, 0f));
+            CreatePrimitive(root.transform, "Ridge", PrimitiveType.Cylinder, new Vector3(0f, 3.12f, 0f), new Vector3(0.5f, 2.0f, 0.5f), Quaternion.Euler(0f, 0f, 90f), thatchDark, false);
+            CreateBox(root.transform, "RoofCap", new Vector3(0f, 3.42f, 0f), new Vector3(4.05f, 0.12f, 0.42f), thatchDark, false, Quaternion.Euler(0f, 0f, 0f));
+
+            // Door and shuttered window on the front (+Z) wall; a clay pot by the door.
+            CreateBox(root.transform, "Door", new Vector3(0f, 0.98f, 1.37f), new Vector3(0.84f, 1.66f, 0.07f), dark, false);
+            CreateBox(root.transform, "Window", new Vector3(0.95f, 1.48f, 1.37f), new Vector3(0.52f, 0.46f, 0.06f), m["IronDark"], false);
+            CreateBox(root.transform, "WindowBar", new Vector3(0.95f, 1.48f, 1.41f), new Vector3(0.05f, 0.5f, 0.05f), dark, false);
+            CreatePrimitive(root.transform, "Pot", PrimitiveType.Cylinder, new Vector3(-1.9f, 0.3f, 1.2f), new Vector3(0.52f, 0.3f, 0.52f), Quaternion.identity, m["RockClay"], false);
+        }
+
+        private static Transform BuildVillager(Transform parent, string name, Vector3 localPosition, float yaw, Material wrap, Dictionary<string, Material> m)
+        {
+            var root = new GameObject(name);
+            root.transform.SetParent(parent, false);
+            root.transform.localPosition = localPosition;
+            root.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
+
+            Material skin = m["SkinDark"];
+            CreateBox(root.transform, "LegL", new Vector3(-0.11f, 0.42f, 0f), new Vector3(0.15f, 0.84f, 0.17f), m["Trousers"], false);
+            CreateBox(root.transform, "LegR", new Vector3(0.11f, 0.42f, 0f), new Vector3(0.15f, 0.84f, 0.17f), m["Trousers"], false);
+            CreateBox(root.transform, "Wrap", new Vector3(0f, 1.08f, 0f), new Vector3(0.48f, 0.62f, 0.28f), wrap, false);
+            CreateBox(root.transform, "WrapSash", new Vector3(0f, 1.36f, 0.01f), new Vector3(0.5f, 0.1f, 0.3f), m["ColorYellow"], false);
+            CreateBox(root.transform, "ArmL", new Vector3(-0.31f, 1.1f, 0f), new Vector3(0.12f, 0.52f, 0.14f), skin, false, Quaternion.Euler(0f, 0f, -8f));
+            CreateBox(root.transform, "ArmR", new Vector3(0.31f, 1.1f, 0f), new Vector3(0.12f, 0.52f, 0.14f), skin, false, Quaternion.Euler(0f, 0f, 8f));
+            CreateBox(root.transform, "Head", new Vector3(0f, 1.63f, 0f), new Vector3(0.32f, 0.34f, 0.32f), skin, false);
+            CreateBox(root.transform, "HeadWrap", new Vector3(0f, 1.84f, 0f), new Vector3(0.36f, 0.12f, 0.36f), wrap, false);
+            return root.transform;
+        }
+
+        private static Transform BuildGod(Transform parent, Dictionary<string, Material> m)
+        {
+            var root = new GameObject("God");
+            root.transform.SetParent(parent, false);
+            // Giant figure hovering above the village, facing north toward the mountain and the camp.
+            root.transform.position = new Vector3(17f, 18f, -30f);
+            root.transform.rotation = Quaternion.Euler(0f, 0f, 0f);
+
+            Material robe = m["GodRobe"];
+            Material gold = m["GodGold"];
+            Material skin = m["SkinDark"];
+            CreatePrimitive(root.transform, "RobeLow", PrimitiveType.Cylinder, new Vector3(0f, 0f, 0f), new Vector3(8.5f, 4.5f, 7.5f), Quaternion.identity, robe, false);
+            CreatePrimitive(root.transform, "RobeMid", PrimitiveType.Cylinder, new Vector3(0f, 6.2f, 0f), new Vector3(5.4f, 3.2f, 5.0f), Quaternion.identity, robe, false);
+            CreateBox(root.transform, "Sash", new Vector3(0f, 4.4f, 0f), new Vector3(7.6f, 1.0f, 6.8f), gold, false);
+            CreateBox(root.transform, "Chest", new Vector3(0f, 9.1f, 0f), new Vector3(4.8f, 3.2f, 3.6f), robe, false);
+            CreateBox(root.transform, "Collar", new Vector3(0f, 11.1f, 0f), new Vector3(5.6f, 0.8f, 4.2f), gold, false);
+            CreateBox(root.transform, "ArmL", new Vector3(-4.2f, 8.4f, 0.4f), new Vector3(2.6f, 1.7f, 2.8f), robe, false, Quaternion.Euler(0f, 0f, -22f));
+            CreateBox(root.transform, "ArmR", new Vector3(4.2f, 8.4f, 0.4f), new Vector3(2.6f, 1.7f, 2.8f), robe, false, Quaternion.Euler(0f, 0f, 22f));
+            CreateBox(root.transform, "HandL", new Vector3(-5.3f, 6.9f, 0.8f), new Vector3(1.3f, 1.1f, 1.4f), skin, false);
+            CreateBox(root.transform, "HandR", new Vector3(5.3f, 6.9f, 0.8f), new Vector3(1.3f, 1.1f, 1.4f), skin, false);
+            CreateBox(root.transform, "Head", new Vector3(0f, 13.1f, 0f), new Vector3(2.8f, 3.0f, 2.8f), skin, false);
+            CreateBox(root.transform, "Eyes", new Vector3(0f, 13.5f, 1.42f), new Vector3(1.5f, 0.22f, 0.08f), m["Highlight"], false);
+            CreateBox(root.transform, "Beard", new Vector3(0f, 11.9f, 1.1f), new Vector3(2.1f, 1.7f, 0.9f), m["GodRobe"], false);
+            CreateBox(root.transform, "Halo", new Vector3(0f, 15.2f, -0.5f), new Vector3(5.0f, 0.6f, 5.0f), gold, false, Quaternion.Euler(18f, 0f, 0f));
+            CreateBox(root.transform, "HaloRingA", new Vector3(0f, 15.6f, -0.7f), new Vector3(5.8f, 0.24f, 0.5f), gold, false);
+            CreateBox(root.transform, "HaloRingB", new Vector3(0f, 15.6f, -0.7f), new Vector3(0.5f, 0.24f, 5.8f), gold, false);
+            root.SetActive(false);
+            return root.transform;
         }
 
         private static ArtifactView BuildArtifact(Transform parent, string name, int index, Vector3 position, Dictionary<string, Material> materials)
@@ -923,8 +1166,17 @@ namespace GoldTon.Editor
             AudioClip[] uiClips = LoadClips(ui + "click_001.ogg", ui + "select_001.ogg", ui + "tick_001.ogg");
             AudioClip[] boomClips = LoadClips(impact + "impactWood_medium_000.ogg", impact + "impactTin_medium_000.ogg", impact + "impactSoft_medium_000.ogg");
 
+            AudioClip[] crushClips = LoadClips(impact + "impactSoft_heavy_000.ogg", impact + "impactWood_medium_000.ogg");
+            AudioClip[] truckClips = LoadClips(impact + "impactWood_medium_000.ogg", impact + "footstep_wood_000.ogg");
+            const string voice = "Assets/_Project/Audio/Voice/";
+            AudioClip[] voiceClips = LoadClips(
+                voice + "voice_intro_0.wav", voice + "voice_intro_1.wav", voice + "voice_intro_2.wav",
+                voice + "voice_intro_3.wav", voice + "voice_intro_4.wav", voice + "voice_intro_5.wav",
+                voice + "voice_god_mid.wav", voice + "voice_finale.wav");
+
             StageAudio stageAudio = audioObject.AddComponent<StageAudio>();
             stageAudio.Configure(session, walker, ambience, music, sfx, digClips, coinClips, stepClips, uiClips, boomClips);
+            stageAudio.ConfigureExtraClips(crushClips, truckClips, voiceClips);
             return stageAudio;
         }
 
@@ -1142,7 +1394,16 @@ namespace GoldTon.Editor
             materials["AccentRed"] = CreateLitFlat("AccentRed", "#C0392B", 0f, 0.25f);
             materials["TentGreen"] = CreateLitFlat("TentGreen", "#7C8B57", 0f, 0.06f);
             materials["TentLight"] = CreateLitFlat("TentLight", "#A8B274", 0f, 0.06f);
-            materials["Hand"] = CreateLitFlat("Hand", "#DFB08F", 0f, 0.12f);
+            // The hero of the story is a Black African miner (feedback 16.12.2026): dark skin on the first-person hands,
+            // the shadow body's head and the villagers.
+            materials["Hand"] = CreateLitFlat("Hand", "#6B4630", 0f, 0.14f);
+            materials["SkinDark"] = CreateLitFlat("SkinDark", "#6B4630", 0f, 0.14f);
+            materials["VillageWall"] = CreateLitFlat("VillageWall", "#D8C39A", 0f, 0.06f);
+            materials["Thatch"] = CreateLitFlat("Thatch", "#C9A24B", 0f, 0.06f);
+            materials["ThatchDark"] = CreateLitFlat("ThatchDark", "#A37F36", 0f, 0.06f);
+            materials["Water"] = CreateLitFlat("Water", "#4FB6D9", 0.1f, 0.75f, 1f, new Color(0.08f, 0.3f, 0.42f));
+            materials["GodRobe"] = CreateLitFlat("GodRobe", "#F7EED6", 0f, 0.3f, 1f, new Color(0.35f, 0.3f, 0.2f));
+            materials["GodGold"] = CreateLitFlat("GodGold", "#FFE08A", 0.2f, 0.6f, 1f, new Color(0.95f, 0.68f, 0.2f));
 
             // Miner body and tool view models.
             materials["Jacket"] = CreateLitFlat("Jacket", "#2C4E60", 0f, 0.05f);

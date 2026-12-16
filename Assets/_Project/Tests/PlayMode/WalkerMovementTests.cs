@@ -43,6 +43,12 @@ namespace GoldTon.Tests.PlayMode
             _keyboard = InputSystem.AddDevice<Keyboard>();
             InputSystem.Update();
             yield return null;
+            MenuView menuView = Object.FindAnyObjectByType<MenuView>();
+            if (menuView != null && menuView.CurrentScreen == MenuScreen.Intro)
+            {
+                menuView.CloseScreen();
+                yield return null;
+            }
 
             _walker.LockCursor();
             // Flat open meadow south of the big mountain, facing east (+X): free path with no colliders around.
@@ -154,6 +160,7 @@ namespace GoldTon.Tests.PlayMode
         public IEnumerator Crouch_OnCtrl_LowersCameraAndSpeed_ThenStandsUp()
         {
             yield return WaitForGrounded(3f);
+            Camera camera = Object.FindAnyObjectByType<Camera>();
             float standEye = _walker.CurrentEyeHeight;
             float standHeight = _walker.CurrentHeight;
             Assert.That(_walker.IsCrouching, Is.False);
@@ -169,7 +176,9 @@ namespace GoldTon.Tests.PlayMode
             }
 
             Assert.That(_walker.IsCrouching, Is.True, "Holding Ctrl must crouch.");
-            Assert.That(_walker.CurrentEyeHeight, Is.LessThan(standEye - 0.45f), "The camera drops when crouching.");
+            Assert.That(_walker.CurrentEyeHeight, Is.LessThan(standEye - 0.45f), "The target eye height drops when crouching.");
+            Assert.That(_walker.CameraLocalHeight, Is.LessThan(standEye - 0.45f), "The actual camera transform drops when crouching (the player really crouches).");
+            Assert.That(Mathf.Abs(camera.transform.localPosition.y - _walker.CameraLocalHeight), Is.LessThan(0.001f), "The camera object follows the crouch height every frame.");
             Assert.That(_walker.CurrentHeight, Is.LessThan(standHeight - 0.5f), "The capsule shrinks when crouching.");
 
             // Walking while crouched is slower.
@@ -197,7 +206,8 @@ namespace GoldTon.Tests.PlayMode
             }
 
             Assert.That(_walker.IsCrouching, Is.False, "Releasing Ctrl stands the player up.");
-            Assert.That(_walker.CurrentEyeHeight, Is.GreaterThan(standEye - 0.05f), "Camera returns to full height.");
+            Assert.That(_walker.CurrentEyeHeight, Is.GreaterThan(standEye - 0.05f), "Target eye height returns to full height.");
+            Assert.That(_walker.CameraLocalHeight, Is.GreaterThan(standEye - 0.05f), "The camera itself returns to full height.");
             Assert.That(_walker.CurrentHeight, Is.GreaterThan(standHeight - 0.05f));
         }
 

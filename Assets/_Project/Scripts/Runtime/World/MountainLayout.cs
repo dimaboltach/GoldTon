@@ -3,47 +3,39 @@ using UnityEngine;
 namespace GoldTon.World
 {
     /// <summary>
-    /// Authored positions of the 8 findings (artifacts) and 8 gold nuggets of the mountain.
-    /// Cave floors are derived from the cave layout of <see cref="MountainGrid"/>, so they follow the caves when the
-    /// mountain grows.
+    /// Authored positions of the 8 findings (artifacts) and 8 gold nuggets of the mountain. All of them are hidden
+    /// inside the caves and the Heart chamber; cave floors are derived from the cave layout of <see cref="MountainGrid"/>,
+    /// so they follow the caves when the mountain grows.
     /// </summary>
     public static class MountainLayout
     {
         public const int ArtifactCount = 8;
         public const int NuggetCount = 8;
 
-        // Five findings on the floors of the hidden caves (two in the heart chamber, one in each other cave).
+        // Every finding and every nugget lies INSIDE the mountain, on the floors of the hidden caves and the Heart
+        // chamber (feedback 16.12.2026: pickups must not lie openly on the meadow or the slopes). Offsets are
+        // horizontal metres from the cave centre; the floor height is derived from the cave sphere.
         private static readonly (int CaveIndex, float Dx, float Dz)[] CaveArtifacts =
         {
             (4, -1.7f, 0.2f),
             (4, 1.6f, -0.4f),
+            (4, 0.1f, 1.9f),
             (1, 0.6f, -0.2f),
+            (1, -1.1f, 0.6f),
             (2, -0.5f, 0.3f),
+            (2, 1.2f, -0.9f),
             (3, 0.4f, -0.3f)
-        };
-
-        // Three findings lie openly on the mountain slopes (x, z); their height follows the original surface.
-        private static readonly Vector2[] SurfaceArtifactXZ =
-        {
-            new Vector2(15.0f, 4.0f),
-            new Vector2(-14.0f, 14.0f),
-            new Vector2(1.0f, 25.0f)
-        };
-
-        // Three nuggets on the meadow around the foot of the mountain, five inside the caves.
-        private static readonly Vector2[] MeadowNuggetXZ =
-        {
-            new Vector2(-9.5f, -17.5f),
-            new Vector2(7.5f, -18.0f),
-            new Vector2(27.0f, 5.5f)
         };
 
         private static readonly (int CaveIndex, float Dx, float Dz)[] CaveNuggets =
         {
             (4, -0.9f, 0.7f),
             (4, 0.9f, -0.6f),
+            (4, -0.4f, -1.6f),
             (1, 1.0f, -0.6f),
+            (1, -0.9f, -0.8f),
             (2, -0.8f, 0.5f),
+            (2, 0.6f, 1.3f),
             (3, 0.6f, 0.4f)
         };
 
@@ -99,32 +91,18 @@ namespace GoldTon.World
                 positions[i] = CaveFloorPosition(grid, c.CaveIndex, c.Dx, c.Dz);
             }
 
-            for (int i = 0; i < SurfaceArtifactXZ.Length; i++)
-            {
-                Vector2 xz = SurfaceArtifactXZ[i];
-                float surfaceY = grid != null ? grid.GetSurfaceY(xz.x, xz.y) : 2f;
-                positions[CaveArtifacts.Length + i] = new Vector3(xz.x, Mathf.Max(0.4f, surfaceY + 0.35f), xz.y);
-            }
-
             return positions;
         }
 
         public static Vector3[] GetNuggetPositions(MountainGrid grid)
         {
             var positions = new Vector3[NuggetCount];
-            int index = 0;
-            for (int i = 0; i < MeadowNuggetXZ.Length; i++)
-            {
-                Vector2 xz = MeadowNuggetXZ[i];
-                positions[index++] = new Vector3(xz.x, 0.22f, xz.y);
-            }
-
             for (int i = 0; i < CaveNuggets.Length; i++)
             {
                 var c = CaveNuggets[i];
                 Vector3 floor = CaveFloorPosition(grid, c.CaveIndex, c.Dx, c.Dz);
                 floor.y -= 0.05f;
-                positions[index++] = floor;
+                positions[i] = floor;
             }
 
             return positions;

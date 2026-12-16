@@ -31,8 +31,12 @@ namespace GoldTon
         public const float DynamiteFuseSeconds = 1.8f;
         public const float DynamiteBaseCooldownSeconds = 10f;
         public const float HeavySwingCycleMultiplier = 1.8f;
-        public const float HeavySwingRadiusMultiplier = 1.5f;
-        public const float HeavySwingPowerMultiplier = 1.35f;
+        public const float HeavySwingRadiusMultiplier = 1.55f;
+        public const float HeavySwingPowerMultiplier = 1.45f;
+        /// <summary>Pickaxe heavy swing (RMB): hold for this long until the ring is full, then release to strike.</summary>
+        public const float PickChargeSeconds = 1.2f;
+        /// <summary>Movement multiplier while winding up a heavy swing.</summary>
+        public const float ChargeWalkMultiplier = 0.6f;
 
         private static readonly string[] ToolNames =
         {

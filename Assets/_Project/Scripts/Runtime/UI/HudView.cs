@@ -42,6 +42,11 @@ namespace GoldTon.UI
         private VisualElement _backpackRow;
         private Label _backpackText;
         private VisualElement _backpackFill;
+        private Label _orePopup;
+        private int _orePopupPieces;
+        private long _orePopupGoldDg;
+        private float _orePopupLastTime = -10f;
+        private int _orePopupGeneration;
         private VisualElement _ringMount;
         private ProgressRingElement _ring;
         private VisualElement _crosshairDot;
@@ -116,6 +121,7 @@ namespace GoldTon.UI
             _backpackRow = _root.Q<VisualElement>("backpack-row");
             _backpackText = _root.Q<Label>("backpack-text");
             _backpackFill = _root.Q<VisualElement>("backpack-fill");
+            _orePopup = _root.Q<Label>("ore-popup");
             _ringMount = _root.Q<VisualElement>("ring-mount");
             _crosshairDot = _root.Q<VisualElement>("crosshair-dot");
             _crosshairHand = _root.Q<VisualElement>("crosshair-hand");
@@ -135,6 +141,7 @@ namespace GoldTon.UI
             }
 
             if (_crosshairHand != null) _crosshairHand.style.display = DisplayStyle.None;
+            if (_orePopup != null) _orePopup.style.display = DisplayStyle.None;
             if (_washLabel != null) _washLabel.style.display = DisplayStyle.None;
             if (_hintCard != null) _hintCard.style.display = DisplayStyle.None;
             if (_contextHint != null) _contextHint.style.display = DisplayStyle.None;
@@ -241,6 +248,8 @@ namespace GoldTon.UI
             _session.EffectsChanged += OnEffectsChanged;
             _session.ToolUnlockChanged += OnToolUnlockChanged;
             _session.BackpackChanged += OnBackpackChanged;
+            _session.OreGained += OnOreGained;
+            _session.CrushCompleted += OnCrushCompleted;
             _isSubscribed = true;
         }
 
@@ -261,6 +270,8 @@ namespace GoldTon.UI
             _session.EffectsChanged -= OnEffectsChanged;
             _session.ToolUnlockChanged -= OnToolUnlockChanged;
             _session.BackpackChanged -= OnBackpackChanged;
+            _session.OreGained -= OnOreGained;
+            _session.CrushCompleted -= OnCrushCompleted;
             _isSubscribed = false;
         }
 
@@ -308,6 +319,67 @@ namespace GoldTon.UI
         private void OnBackpackChanged()
         {
             RefreshBackpack();
+        }
+
+        /// <summary>Floating feedback next to the backpack: what exactly the last strike put into it.</summary>
+        private void OnOreGained(int pieces, long goldDg)
+        {
+            if (!_isBound || pieces <= 0)
+            {
+                return;
+            }
+
+            float now = Time.unscaledTime;
+            if (now - _orePopupLastTime > 0.55f)
+            {
+                _orePopupPieces = 0;
+                _orePopupGoldDg = 0L;
+            }
+
+            _orePopupPieces += pieces;
+            _orePopupGoldDg += goldDg;
+            _orePopupLastTime = now;
+            ShowOrePopup($"+{_orePopupPieces} руды · +{HudFormatting.FormatGoldCompact(_orePopupGoldDg)}", false, 1600);
+        }
+
+        private void OnCrushCompleted(int pieces, long goldDg)
+        {
+            if (!_isBound || goldDg <= 0L)
+            {
+                return;
+            }
+
+            _orePopupPieces = 0;
+            _orePopupGoldDg = 0L;
+            ShowOrePopup($"Переработано: +{HudFormatting.FormatGoldCompact(goldDg)}", true, 2000);
+        }
+
+        private void ShowOrePopup(string text, bool gold, int hideAfterMs)
+        {
+            if (_orePopup == null)
+            {
+                return;
+            }
+
+            _orePopup.text = text;
+            _orePopup.EnableInClassList("is-gold", gold);
+            _orePopup.AddToClassList("is-visible");
+            _orePopup.style.display = DisplayStyle.Flex;
+            int generation = ++_orePopupGeneration;
+            _orePopup.schedule.Execute(() =>
+            {
+                if (generation == _orePopupGeneration && _orePopup != null)
+                {
+                    _orePopup.RemoveFromClassList("is-visible");
+                }
+            }).StartingIn(hideAfterMs);
+            _orePopup.schedule.Execute(() =>
+            {
+                if (generation == _orePopupGeneration && _orePopup != null)
+                {
+                    _orePopup.style.display = DisplayStyle.None;
+                }
+            }).StartingIn(hideAfterMs + 260);
         }
 
         private void RefreshBackpack()
@@ -460,7 +532,7 @@ namespace GoldTon.UI
             {
                 if (view.AllDone)
                 {
-                    text = $"Сердце горы вскрыто · находок: {_session.CountArtifactsFound()} из {World.MountainLayout.ArtifactCount}";
+                    text = $"Три фуры ушли · вода пришла в деревню · находок: {_session.CountArtifactsFound()} из {World.MountainLayout.ArtifactCount}";
                     accent = true;
                 }
                 else
@@ -468,7 +540,7 @@ namespace GoldTon.UI
                     switch (goals.ActiveIndex)
                     {
                         case GoalSystem.GoalBlocks:
-                            text = "Возьмите кирку (2) и бейте по породе: ЛКМ — удар, ПКМ — тяжёлый замах";
+                            text = "Возьмите кирку (2) и бейте по породе: ЛКМ — удар, ПКМ — замах (держите до кольца и отпустите)";
                             break;
                         case GoalSystem.GoalFirstGold:
                             text = "Ищите золотые вкрапления и жилы — они дают больше золота";
@@ -480,7 +552,7 @@ namespace GoldTon.UI
                             text = "Пещеры спрятаны внутри горы — копайте вглубь";
                             break;
                         case GoalSystem.GoalArtifact:
-                            text = "Старательские жетоны блестят золотом — подберите рукой (1)";
+                            text = "Старательские жетоны блестят в пещерах — подберите рукой (1)";
                             break;
                         case GoalSystem.GoalDepth:
                             text = "Копайте вглубь: каждый метр глубины приближает к Сердцу горы";
@@ -489,10 +561,15 @@ namespace GoldTon.UI
                             text = "Чем глубже порода, тем богаче жилы и кристаллы";
                             break;
                         case GoalSystem.GoalCrystals:
-                            text = "Кристаллы растут друзами в породе — разбейте пять";
+                            text = "Кристаллы растут друзами глубоко в породе — разбейте пять";
                             break;
                         case GoalSystem.GoalCollector:
-                            text = "Находки разбросаны по пещерам и склонам горы";
+                            text = "Находки спрятаны в пещерах внутри горы";
+                            break;
+                        case GoalSystem.GoalTrucks:
+                            text = "Отнесите руду к дробилке у лагеря (E): три полные фуры — 60 кг";
+
+                            accent = true;
                             break;
                         default:
                             text = "Сердце горы — в самой глубине по центру";

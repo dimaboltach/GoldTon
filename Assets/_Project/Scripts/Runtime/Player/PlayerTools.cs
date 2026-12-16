@@ -11,7 +11,7 @@ namespace GoldTon.Player
 {
     /// <summary>
     /// Gameplay input of the mountain game: tool slots 1-7, crown keys Q/F/R, hand pickups, digging tools
-    /// (pick / shovel / jackhammer / drill / cutter; RMB heavy swing for the pick) and dynamite charges.
+    /// (pick / shovel / jackhammer / drill / cutter; RMB hold-and-release heavy swing for the pick) and dynamite charges.
     /// Tick is driven by GameSession; HUD state is pushed as an event only when it changes.
     /// </summary>
     public sealed class PlayerTools : MonoBehaviour
@@ -102,6 +102,8 @@ namespace GoldTon.Player
         private float _pickupProgressSeconds;
         private bool _isInitialized;
         private bool _nearCrusher;
+        private bool _chargingPick;
+        private float _pickCharge;
 
         public bool IsChargePending => _pendingFuse > 0f;
 
@@ -178,7 +180,12 @@ namespace GoldTon.Player
 
             UpdateDynamiteTimers(deltaTime);
 
-            if (_session.IsMenuOpen)
+            if (_walker != null)
+            {
+                _walker.ActionSpeedMultiplier = 1f;
+            }
+
+            if (_session.IsMenuOpen || _session.IsCutsceneActive)
             {
                 ResetTransient();
                 ReportIdle();
@@ -257,7 +264,9 @@ namespace GoldTon.Player
             {
                 _draft.IsRing = true;
                 _draft.RingProgress = _session.CrushProgress;
-                _draft.SetSimpleRow(new HudHintRow(HudHintSegment.PlainText("Дробилка перерабатывает руду…")));
+                int pending = Mathf.Max(1, _session.CrushPendingCount);
+                int processed = Mathf.Clamp(pending - _session.BackpackCount, 0, pending);
+                _draft.SetSimpleRow(new HudHintRow(HudHintSegment.PlainText($"Дробилка перерабатывает руду… {processed} / {pending} шт.")));
             }
             else if (_session.BackpackCount > 0)
             {
@@ -449,72 +458,134 @@ namespace GoldTon.Player
             _pickupProgressSeconds = 0f;
             _draft.ClearHint();
             _draft.IsHand = false;
+            _draft.IsRing = false;
+            if (_walker != null)
+            {
+                _walker.ActionSpeedMultiplier = 1f;
+            }
+
+            if (tool != ToolId.Pick)
+            {
+                CancelPickCharge();
+            }
 
             if (_session.IsBackpackFull)
             {
+                CancelPickCharge();
                 _cycleTimer = 0f;
-                _draft.IsRing = false;
                 _draft.SetWarningRow(_session.IsCrushing ? "Рюкзак полон — руда уже перерабатывается" : MessageBackpackFull);
                 return;
             }
 
             if (!aim.HitsMountain)
             {
+                CancelPickCharge();
                 _cycleTimer = 0f;
-                _draft.IsRing = false;
                 return;
             }
 
-            bool heavy = tool == ToolId.Pick && _secondaryAction.IsPressed();
-            bool holding = tool == ToolId.Pick
-                ? (_primaryAction.IsPressed() || _secondaryAction.IsPressed())
-                : _primaryAction.IsPressed();
-
-            switch (tool)
+            // Pickaxe RMB heavy swing (feedback 16.12.2026): no more spam. Hold RMB to wind up — the pick leans back,
+            // the ring by the crosshair fills and walking slows down. Release on a full ring for one heavy strike
+            // (+radius, +power, bigger swing); release early and the swing is simply cancelled.
+            bool chargingRow = false;
+            if (tool == ToolId.Pick)
             {
-                case ToolId.Pick:
-                    _draft.SetSimpleRow(new HudHintRow(HudHintSegment.KeyText("ЛКМ", "удар"), HudHintSegment.Separator("·"), HudHintSegment.KeyText("ПКМ", "тяжёлый замах")));
-                    break;
-                case ToolId.Shovel:
-                    _draft.SetSimpleRow(new HudHintRow(HudHintSegment.KeyText("ЛКМ", "копать")));
-                    break;
-                case ToolId.Jackhammer:
-                    _draft.SetSimpleRow(new HudHintRow(HudHintSegment.KeyText("ЛКМ", "долбить")));
-                    break;
-                case ToolId.Drill:
-                    _draft.SetSimpleRow(new HudHintRow(HudHintSegment.KeyText("ЛКМ", "бурить")));
-                    break;
-                case ToolId.Cutter:
-                    _draft.SetSimpleRow(new HudHintRow(HudHintSegment.KeyText("ЛКМ", "резать")));
-                    break;
+                if (_secondaryAction.IsPressed())
+                {
+                    _chargingPick = true;
+                    _pickCharge = Mathf.Min(ToolCatalog.PickChargeSeconds, _pickCharge + deltaTime);
+                    _cycleTimer = 0f;
+                    if (_viewTools != null)
+                    {
+                        _viewTools.ChargeProgress = PickChargeProgress;
+                    }
+
+                    if (_walker != null)
+                    {
+                        _walker.ActionSpeedMultiplier = ToolCatalog.ChargeWalkMultiplier;
+                    }
+
+                    _draft.IsRing = true;
+                    _draft.RingProgress = PickChargeProgress;
+                    bool full = _pickCharge >= ToolCatalog.PickChargeSeconds - 0.02f;
+                    _draft.SetSimpleRow(new HudHintRow(HudHintSegment.KeyText("ПКМ", full ? "заряд полон — отпустите: тяжёлый удар" : "замах… держите до полного кольца")));
+                    chargingRow = true;
+                }
+                else if (_chargingPick)
+                {
+                    bool full = _pickCharge >= ToolCatalog.PickChargeSeconds - 0.02f;
+                    CancelPickCharge();
+                    _cycleTimer = 0f;
+                    if (full)
+                    {
+                        PerformPickStrike(aim, true);
+                    }
+
+                    return;
+                }
             }
 
-            // Tool role hint: warn when the selected tool cannot break the aimed rock or is a poor fit, praise a great fit.
-            RockMaterial aimed = AimedMaterial(aim);
-            if (aimed != RockMaterial.Air)
+            if (!chargingRow)
+            {
+                switch (tool)
+                {
+                    case ToolId.Pick:
+                        _draft.SetSimpleRow(new HudHintRow(HudHintSegment.KeyText("ЛКМ", "удар"), HudHintSegment.Separator("·"), HudHintSegment.KeyText("ПКМ", "замах")));
+                        break;
+                    case ToolId.Shovel:
+                        _draft.SetSimpleRow(new HudHintRow(HudHintSegment.KeyText("ЛКМ", "копать")));
+                        break;
+                    case ToolId.Jackhammer:
+                        _draft.SetSimpleRow(new HudHintRow(HudHintSegment.KeyText("ЛКМ", "долбить")));
+                        break;
+                    case ToolId.Drill:
+                        _draft.SetSimpleRow(new HudHintRow(HudHintSegment.KeyText("ЛКМ", "бурить")));
+                        break;
+                    case ToolId.Cutter:
+                        _draft.SetSimpleRow(new HudHintRow(HudHintSegment.KeyText("ЛКМ", "резать")));
+                        break;
+                }
+            }
+
+            // Tool role hint: warn when the selected tool cannot break the aimed rock at this depth or is a poor fit.
+            // Deeper strata are tougher (MountainGrid.EffectiveHardness), so a starting pickaxe stops taking deep granite.
+            if (TryAimedRock(aim, out RockMaterial aimed, out int vx, out int vy, out int vz))
             {
                 int effectivenessBp = ToolCatalog.EffectivenessBp(tool, aimed);
                 string rockName = RockCatalog.NameOf((int)aimed);
-                float hintPower = _session.GetToolPower(tool) * (heavy ? ToolCatalog.HeavySwingPowerMultiplier : 1f);
-                float hardness = Mathf.Max(0.2f, RockCatalog.Get(aimed).Hardness);
+                float depth = _session.MtGrid != null ? _session.MtGrid.GetVoxelDepthMeters(vx, vy, vz) : 0f;
+                float hardness = MountainGrid.EffectiveHardness(aimed, depth);
+                float hintPower = _session.GetToolPower(tool) * ((tool == ToolId.Pick && _pickCharge >= ToolCatalog.PickChargeSeconds - 0.02f) ? ToolCatalog.HeavySwingPowerMultiplier : 1f);
                 float factor = hintPower * (effectivenessBp / 10000f) / hardness;
                 if (factor < ToolCatalog.MinPowerToBreak)
                 {
                     ToolId best = ToolCatalog.BestToolFor(aimed);
-                    _draft.Rows.Add(new HudHintRow(HudHintSegment.PlainText($"«{rockName}»: {ToolCatalog.ToolName(tool)} не берёт — нужен {ToolCatalog.ToolName(best)}")));
+                    if (tool == ToolId.Pick)
+                    {
+                        _draft.Rows.Add(new HudHintRow(HudHintSegment.PlainText($"«{rockName}»: кирка не берёт — улучшите кирку (Tab) или возьмите {ToolCatalog.ToolName(best)}")));
+                    }
+                    else
+                    {
+                        _draft.Rows.Add(new HudHintRow(HudHintSegment.PlainText($"«{rockName}»: {ToolCatalog.ToolName(tool)} не берёт — нужен {ToolCatalog.ToolName(best)}")));
+                    }
                 }
                 else if (effectivenessBp < ToolCatalog.PoorFitThresholdBp)
                 {
                     ToolId best = ToolCatalog.BestToolFor(aimed);
                     _draft.Rows.Add(new HudHintRow(HudHintSegment.PlainText($"«{rockName}»: {ToolCatalog.ToolName(tool)} плохо берёт — нужен {ToolCatalog.ToolName(best)}")));
                 }
-                else if (effectivenessBp >= 15000 && heavy == false)
+                else if (effectivenessBp >= 15000 && !chargingRow && !_draft.IsRing)
                 {
                     _draft.Rows.Add(new HudHintRow(HudHintSegment.PlainText($"«{rockName}» · {ToolCatalog.ToolName(tool)} — самое то")));
                 }
             }
 
-            if (!holding)
+            if (chargingRow)
+            {
+                return;
+            }
+
+            if (!_primaryAction.IsPressed())
             {
                 _cycleTimer = 0f;
                 _draft.IsRing = false;
@@ -522,11 +593,6 @@ namespace GoldTon.Player
             }
 
             float cycle = _session.GetToolCycleSeconds(tool);
-            if (heavy)
-            {
-                cycle *= ToolCatalog.HeavySwingCycleMultiplier;
-            }
-
             if (cycle <= 0f)
             {
                 return;
@@ -541,6 +607,28 @@ namespace GoldTon.Player
             }
 
             _cycleTimer = 0f;
+            PerformPickStrike(aim, false);
+        }
+
+        /// <summary>0..1 fill of the pickaxe RMB wind-up ring (also used by tests and the HUD).</summary>
+        public float PickChargeProgress => Mathf.Clamp01(_pickCharge / ToolCatalog.PickChargeSeconds);
+
+        /// <summary>True while RMB is held and the pickaxe is being wound up for a heavy swing.</summary>
+        public bool IsChargingPick => _chargingPick;
+
+        private void CancelPickCharge()
+        {
+            _chargingPick = false;
+            _pickCharge = 0f;
+            if (_viewTools != null)
+            {
+                _viewTools.ChargeProgress = 0f;
+            }
+        }
+
+        private void PerformPickStrike(AimInfo aim, bool heavy)
+        {
+            ToolId tool = _session.SelectedTool;
             float radius = _session.GetToolRadius(tool) * (heavy ? ToolCatalog.HeavySwingRadiusMultiplier : 1f);
             float power = _session.GetToolPower(tool) * (heavy ? ToolCatalog.HeavySwingPowerMultiplier : 1f);
             Vector3 center = StrikeCenter(aim, radius);
@@ -550,29 +638,31 @@ namespace GoldTon.Player
                 _session.NotifyToolFirstUse(tool);
                 if (_viewTools != null)
                 {
-                    _viewTools.TriggerSwing(heavy ? 1.45f : (tool == ToolId.Jackhammer || tool == ToolId.Drill || tool == ToolId.Cutter ? 0.85f : 1f));
+                    _viewTools.TriggerSwing(heavy ? 1.7f : (tool == ToolId.Jackhammer || tool == ToolId.Drill || tool == ToolId.Cutter ? 0.85f : 1f));
                 }
             }
         }
 
-        /// <summary>Rock type just under the crosshair (used for the tool role hint).</summary>
-        private RockMaterial AimedMaterial(AimInfo aim)
+        /// <summary>Rock voxel just under the crosshair (used for the tool role hint and depth-aware hardness).</summary>
+        private bool TryAimedRock(AimInfo aim, out RockMaterial material, out int x, out int y, out int z)
         {
+            material = RockMaterial.Air;
+            x = y = z = 0;
             MountainGrid grid = _session.MtGrid;
             if (grid == null || !aim.HitsMountain)
             {
-                return RockMaterial.Air;
+                return false;
             }
 
-            MountainGrid.WorldToVoxel(aim.HitPoint - (aim.HitNormal * 0.2f), out int x, out int y, out int z);
-            RockMaterial material = grid.GetMaterial(x, y, z);
+            MountainGrid.WorldToVoxel(aim.HitPoint - (aim.HitNormal * 0.2f), out x, out y, out z);
+            material = grid.GetMaterial(x, y, z);
             if (material == RockMaterial.Air)
             {
                 MountainGrid.WorldToVoxel(aim.HitPoint + (aim.HitNormal * 0.1f), out x, out y, out z);
                 material = grid.GetMaterial(x, y, z);
             }
 
-            return material;
+            return material != RockMaterial.Air;
         }
 
         private void TickDynamite(AimInfo aim, float deltaTime)
@@ -662,6 +752,12 @@ namespace GoldTon.Player
             _cycleTimer = 0f;
             _pickupTarget = null;
             _pickupProgressSeconds = 0f;
+            CancelPickCharge();
+            if (_walker != null)
+            {
+                _walker.ActionSpeedMultiplier = 1f;
+            }
+
             _draft.Reset();
         }
 
