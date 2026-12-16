@@ -12,8 +12,10 @@ namespace GoldTon.Economy
         [SerializeField] private long _goalGoldDg = 10000;
 
         [Header("Movement (GDD 13.2)")]
-        [SerializeField] private float _walkSpeed = 3.2f;
-        [SerializeField] private float _waterWalkSpeed = 2.4f;
+        // +30 % character speed (feedback 16.12.2026): 3.2 -> 4.16 m/s on land, 2.4 -> 3.12 m/s in water; jumping added.
+        [SerializeField] private float _walkSpeed = 4.16f;
+        [SerializeField] private float _waterWalkSpeed = 3.12f;
+        [SerializeField] private float _jumpHeightMeters = 0.75f;
         [SerializeField] private float _eyeHeight = 1.65f;
         [SerializeField] private float _fieldOfView = 75f;
 
@@ -107,6 +109,7 @@ namespace GoldTon.Economy
         public long GoalGoldDg => _goalGoldDg;
         public float WalkSpeed => _walkSpeed;
         public float WaterWalkSpeed => _waterWalkSpeed;
+        public float JumpHeightMeters => _jumpHeightMeters;
         public float EyeHeight => _eyeHeight;
         public float FieldOfView => _fieldOfView;
         public float PanPortionKg => _panPortionKg;

@@ -80,12 +80,15 @@ project-specific instruction wins; call out the override when it matters.
   alt-tab, 30-мин сессия) — за человеком.
 - **Открытые вопросы к человеку:** Approval 2 (HUD/меню в Unity vs HTML);
   подтвердить правки GDD v1.2 (ПКМ лотка возвращает порцию в исходную ячейку;
-  `Tab`/`K`/`B` не ставят мир на паузу — пауза только в `Esc`-меню и на финале,
-  по отзыву 16.12.2026); решение по визуалу на 1 000 г (сейчас только финальный
+  `Tab`/`K`/`B` не ставят мир на паузу — пауза только в `Esc`-меню и на финале;
+  скорость персонажа 4,16/3,12 м/с и прыжок на `Space` вместо «без прыжка», по
+  отзывам 16.12.2026); решение по визуалу на 1 000 г (сейчас только финальный
   экран + «Играть ещё») и по дальнейшей графике/виду залежей.
 - Карточка желоба показывает прогресс из загруженного: `Готово X г из Y г ·
   загрузок промыто: A/B` (`SluiceCycle.LoadedGoldDg/WashedGoldDg/
-  WashedLoadsInTrough`). EditMode 49/49, PlayMode 23/23.
+  WashedLoadsInTrough`). Прыжок и +30 % скорости: `FirstPersonWalker`
+  (`_jumpAction` Space, `BalanceConfig.JumpHeightMeters = 0,75`), подсказка
+  `SPACE Прыжок` в HUD. EditMode 49/49, PlayMode 25/25.
 - Закрывая этап, обновить `gamedesign/DEVELOPMENT_PLAN.md` и этот раздел.
 
 ## Architecture Boundaries

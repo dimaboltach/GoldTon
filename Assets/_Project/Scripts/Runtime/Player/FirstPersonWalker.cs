@@ -21,8 +21,11 @@ namespace GoldTon.Player
         private CharacterController _characterController;
         private InputAction _moveAction;
         private InputAction _lookAction;
+        private InputAction _jumpAction;
         private float _pitchDegrees;
         private float _verticalVelocity;
+        private float _jumpSpeed = 5.2f;
+        private bool _jumpRequested;
         private bool _isInitialized;
         private bool _isCursorLocked;
 
@@ -99,11 +102,26 @@ namespace GoldTon.Player
                 .With("Right", "<Keyboard>/rightArrow");
 
             _lookAction = new InputAction("Look", InputActionType.Value, "<Mouse>/delta", expectedControlType: "Vector2");
+            _jumpAction = new InputAction("Jump", InputActionType.Button, "<Keyboard>/space");
+            _jumpAction.performed += OnJumpPerformed;
+
+            // v = sqrt(2 * g * h): jump apex equals BalanceConfig.JumpHeightMeters.
+            _jumpSpeed = Mathf.Sqrt(2f * Mathf.Abs(_gravity) * Mathf.Max(0.05f, _balance.JumpHeightMeters));
 
             _moveAction.Enable();
             _lookAction.Enable();
+            _jumpAction.Enable();
             _isInitialized = true;
             LockCursor();
+        }
+
+        private void OnJumpPerformed(InputAction.CallbackContext context)
+        {
+            // Jump only during active gameplay (not while a menu with a free cursor is open).
+            if (_isInitialized && _isCursorLocked)
+            {
+                _jumpRequested = true;
+            }
         }
 
         public float PitchDegrees => _pitchDegrees;
@@ -155,6 +173,7 @@ namespace GoldTon.Player
         {
             if (!_isInitialized || !IsCursorLocked)
             {
+                _jumpRequested = false;
                 return;
             }
 
@@ -198,12 +217,29 @@ namespace GoldTon.Player
                 speed *= 1f - (baseSlowdown * (1f - reduction));
             }
 
-            if (_characterController.isGrounded && _verticalVelocity < 0f)
+            bool grounded = _characterController.isGrounded;
+            if (grounded && _verticalVelocity < 0f)
             {
                 _verticalVelocity = -2f;
             }
-            else
+
+            if (_jumpRequested)
             {
+                if (grounded)
+                {
+                    _verticalVelocity = _jumpSpeed;
+                }
+
+                _jumpRequested = false;
+            }
+
+            if (!grounded)
+            {
+                _verticalVelocity += _gravity * Time.deltaTime;
+            }
+            else if (_verticalVelocity > 0f)
+            {
+                // Just jumped this frame: gravity starts on the next frames.
                 _verticalVelocity += _gravity * Time.deltaTime;
             }
 
@@ -217,6 +253,7 @@ namespace GoldTon.Player
             {
                 _moveAction?.Enable();
                 _lookAction?.Enable();
+                _jumpAction?.Enable();
             }
         }
 
@@ -224,10 +261,17 @@ namespace GoldTon.Player
         {
             _moveAction?.Disable();
             _lookAction?.Disable();
+            _jumpAction?.Disable();
         }
 
         private void OnDestroy()
         {
+            if (_jumpAction != null)
+            {
+                _jumpAction.performed -= OnJumpPerformed;
+                _jumpAction.Dispose();
+            }
+
             _lookAction?.Dispose();
             _moveAction?.Dispose();
         }

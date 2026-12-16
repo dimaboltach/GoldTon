@@ -541,3 +541,21 @@ Feature Readiness:
   только в `Esc`). Release (`Builds/Release/GoldTon.exe`) и Pilot пересобраны;
   Release запущен (2560×1440 fullscreen), лог без ошибок, скриншот
   `Artifacts/screenshots/release-inventory-running.png`.
+
+### 16.12.2026 · Этап 3 — скорость персонажа +30 % и прыжок (Space)
+
+- **Скорость:** `BalanceConfig.WalkSpeed` 3,2 → **4,16 м/с**, `WaterWalkSpeed`
+  2,4 → **3,12 м/с** (тот же +30 %, замедление в воде −25 % сохранено); значения
+  обновлены в `BalanceConfig.asset`; бонусы «Лёгкого шага»/«Второго дыхания»
+  умножаются поверх.
+- **Прыжок:** `Space` (Input System action `<Keyboard>/space>` с колбэком
+  `performed`, только при захваченном курсоре) — `FirstPersonWalker`:
+  `JumpHeightMeters = 0,75 м` в `BalanceConfig`, начальная скорость
+  `sqrt(2·g·h)` при `isGrounded`, далее обычная гравитация; в воздухе повторное
+  нажатие игнорируется. В подсказки клавиш HUD добавлена строка `SPACE Прыжок`.
+- **Проверка:** EditMode **49/49**, PlayMode **25/25** (+`WalkerMovementTests`:
+  замер скорости ~4,2 м/с удержанием W и прыжок с апексом 0,45–1,2 м и
+  приземлением). Release и Pilot пересобраны, Release запущен (2560×1440,
+  лог без ошибок), скриншот `Artifacts/screenshots/release-hints.png`.
+- **Кандидат в GDD v1.2:** скорость 4,16/3,12 м/с (вместо 3,2/2,4) и прыжок по
+  `Space` (в GDD 13.2 было «без прыжка»); `Tab`/`K`/`B` без паузы мира.

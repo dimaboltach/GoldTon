@@ -104,6 +104,8 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Убрать"));
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("ESC"));
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Меню"));
+            Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("SPACE"));
+            Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Прыжок"));
             Assert.That(_root.Q<Label>("context-hint").text, Is.EqualTo("WASD — идти · ЛКМ — подобрать самородок"));
 
             // Nugget: +2,5 г, +20 XP, goal progress, a reward toast and an XP toast.

@@ -13,8 +13,9 @@ MonoBehaviour:
   m_Name: BalanceConfig
   m_EditorClassIdentifier: Game.Runtime::GoldTon.Economy.BalanceConfig
   _goalGoldDg: 10000
-  _walkSpeed: 3.2
-  _waterWalkSpeed: 2.4
+  _walkSpeed: 4.16
+  _waterWalkSpeed: 3.12
+  _jumpHeightMeters: 0.75
   _eyeHeight: 1.65
   _fieldOfView: 75
   _panPortionKg: 3

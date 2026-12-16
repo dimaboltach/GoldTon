@@ -177,8 +177,9 @@ namespace GoldTon.Tests.EditMode
             BalanceConfig balance = AssetDatabase.LoadAssetAtPath<BalanceConfig>(BalancePath);
             Assert.That(balance, Is.Not.Null, "BalanceConfig.asset is missing.");
             Assert.That(balance.GoalGoldDg, Is.EqualTo(10000));
-            Assert.That(balance.WalkSpeed, Is.EqualTo(3.2f));
-            Assert.That(balance.WaterWalkSpeed, Is.EqualTo(2.4f));
+            Assert.That(balance.WalkSpeed, Is.EqualTo(4.16f));
+            Assert.That(balance.WaterWalkSpeed, Is.EqualTo(3.12f));
+            Assert.That(balance.JumpHeightMeters, Is.EqualTo(0.75f));
             Assert.That(balance.EyeHeight, Is.EqualTo(1.65f));
             Assert.That(balance.FieldOfView, Is.InRange(70f, 80f));
             Assert.That(balance.PanPortionKg, Is.EqualTo(3f));

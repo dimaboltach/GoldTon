@@ -1,0 +1,130 @@
+using System.Collections;
+using GoldTon.Player;
+using GoldTon.UI;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
+using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
+
+namespace GoldTon.Tests.PlayMode
+{
+    /// <summary>
+    /// First-person movement checks: +30 % walk speed (4.16 m/s instead of 3.2 m/s) and Space jump
+    /// (~0.75 m apex, lands back on the ground). Driven through the real Input System devices.
+    /// </summary>
+    public sealed class WalkerMovementTests
+    {
+        private GameSession _session;
+        private FirstPersonWalker _walker;
+        private Keyboard _keyboard;
+        private InputSettings.BackgroundBehavior _previousBackgroundBehavior;
+        private InputSettings.UpdateMode _previousUpdateMode;
+        private InputSettings.EditorInputBehaviorInPlayMode _previousEditorBehavior;
+
+        [UnitySetUp]
+        public IEnumerator SetUp()
+        {
+            PlayModeTestUtils.CleanPersistentState();
+            _previousBackgroundBehavior = InputSystem.settings.backgroundBehavior;
+            _previousUpdateMode = InputSystem.settings.updateMode;
+            _previousEditorBehavior = InputSystem.settings.editorInputBehaviorInPlayMode;
+            InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+            InputSystem.settings.updateMode = InputSettings.UpdateMode.ProcessEventsManually;
+            InputSystem.settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+
+            SceneManager.LoadScene("Act01_Verkhovye", LoadSceneMode.Single);
+            yield return null;
+            yield return null;
+
+            _session = Object.FindAnyObjectByType<GameSession>();
+            _walker = _session.Walker;
+            _keyboard = InputSystem.AddDevice<Keyboard>();
+            InputSystem.Update();
+            yield return null;
+
+            _walker.LockCursor();
+            // Flat open ground on the south bank, facing +Z, about 2.5 m of free path before the west deposit.
+            _walker.RestorePose(new Vector3(-4.0f, 0.05f, -4.8f), 0f, 0f);
+            Physics.SyncTransforms();
+            // Let the CharacterController settle on the ground so the next frame is grounded and can jump.
+            for (int i = 0; i < 20; i++)
+            {
+                yield return null;
+            }
+        }
+
+        [UnityTearDown]
+        public IEnumerator TearDown()
+        {
+            Time.timeScale = 1f;
+            if (_keyboard != null && _keyboard.added)
+            {
+                InputSystem.RemoveDevice(_keyboard);
+            }
+
+            InputSystem.Update();
+            InputSystem.settings.updateMode = _previousUpdateMode;
+            InputSystem.settings.backgroundBehavior = _previousBackgroundBehavior;
+            InputSystem.settings.editorInputBehaviorInPlayMode = _previousEditorBehavior;
+            _walker?.UnlockCursor();
+            PlayModeTestUtils.CleanPersistentState();
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator WalkSpeed_IsThirtyPercentFaster()
+        {
+            Assert.That(_session.Balance.WalkSpeed, Is.EqualTo(4.16f).Within(0.001f), "3.2 m/s * 1.3 = 4.16 m/s.");
+            Assert.That(_session.Balance.WaterWalkSpeed, Is.EqualTo(3.12f).Within(0.001f), "Water speed is scaled by the same +30 %.");
+
+            Vector3 start = _walker.transform.position;
+            InputSystem.QueueStateEvent(_keyboard, new KeyboardState(Key.W));
+            InputSystem.Update();
+            yield return null;
+            float time0 = Time.realtimeSinceStartup;
+            while (Time.realtimeSinceStartup - time0 < 0.45f)
+            {
+                yield return null;
+            }
+
+            float elapsed = Time.realtimeSinceStartup - time0;
+            InputSystem.QueueStateEvent(_keyboard, new KeyboardState());
+            InputSystem.Update();
+            yield return null;
+
+            Vector3 end = _walker.transform.position;
+            float moved = Vector2.Distance(new Vector2(start.x, start.z), new Vector2(end.x, end.z));
+            float measuredSpeed = moved / Mathf.Max(0.01f, elapsed);
+            Assert.That(moved, Is.GreaterThan(1.4f), "Holding W for 0.45 s at 4.16 m/s should move about 1.8 m.");
+            Assert.That(measuredSpeed, Is.InRange(3.7f, 5.0f), $"Measured walking speed {measuredSpeed:0.00} m/s (old 3.2 m/s would be ~3.3 m/s).");
+        }
+
+        [UnityTest]
+        public IEnumerator Space_JumpsToAboutApex_AndLandsBack()
+        {
+            Assert.That(_session.Balance.JumpHeightMeters, Is.EqualTo(0.75f));
+            float groundY = _walker.transform.position.y;
+
+            InputSystem.QueueStateEvent(_keyboard, new KeyboardState(Key.Space));
+            InputSystem.Update();
+            yield return null;
+            InputSystem.QueueStateEvent(_keyboard, new KeyboardState());
+            InputSystem.Update();
+
+            float maxY = groundY;
+            float time0 = Time.realtimeSinceStartup;
+            while (Time.realtimeSinceStartup - time0 < 0.95f)
+            {
+                maxY = Mathf.Max(maxY, _walker.transform.position.y);
+                yield return null;
+            }
+
+            float apex = maxY - groundY;
+            Assert.That(apex, Is.GreaterThan(0.45f), "Space must make the character jump (expected apex around 0.75 m).");
+            Assert.That(apex, Is.LessThan(1.2f));
+            Assert.That(Mathf.Abs(_walker.transform.position.y - groundY), Is.LessThan(0.12f), "The character must land back on the ground.");
+        }
+    }
+}
