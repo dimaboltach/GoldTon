@@ -4,10 +4,53 @@ using System.Text;
 namespace GoldTon.UI
 {
     /// <summary>
-    /// Display formatting for integer gold values: tenths of a gram use a comma, thousands use spaces.
+    /// Display formatting for the economy: gold is shown in kilograms (the player never sees awkward grams),
+    /// money is shown in coins with grouped thousands. Internal amounts: gold in dg (10 dg = 1 g, 10 000 dg = 1 kg),
+    /// money in whole coins (1 kg of gold = 1 000 coins).
     /// </summary>
     public static class HudFormatting
     {
+        public const double DgPerKilogram = 10000.0;
+
+        /// <summary>Gold in kilograms with the unit: "0,030 кг", "0,274 кг", "1,00 кг", "30,6 кг".</summary>
+        public static string FormatGoldKg(long goldDg)
+        {
+            return FormatGoldKgNumber(goldDg) + " кг";
+        }
+
+        /// <summary>Gold in kilograms without the unit (for big HUD numbers that print "кг" separately).</summary>
+        public static string FormatGoldKgNumber(long goldDg)
+        {
+            if (goldDg <= 0L)
+            {
+                return "0,000";
+            }
+
+            double kg = goldDg / DgPerKilogram;
+            string format = kg >= 10.0 ? "0.0" : (kg >= 1.0 ? "0.00" : "0.000");
+            string text = kg.ToString(format, CultureInfo.InvariantCulture).Replace('.', ',');
+            // Very tiny amounts (a single ore chip) still show a positive value instead of 0,000.
+            if (text == "0,000")
+            {
+                text = "0,001";
+            }
+
+            return text;
+        }
+
+        /// <summary>Money (coins) with grouped thousands: "0", "24", "1 234", "30 566".</summary>
+        public static string FormatMoney(long coins)
+        {
+            return FormatInteger(coins);
+        }
+
+        /// <summary>Legacy alias: gold compact display is now always kilograms.</summary>
+        public static string FormatGoldCompact(long goldDg)
+        {
+            return FormatGoldKg(goldDg);
+        }
+
+        /// <summary>Legacy decimal-grams formatter kept for old tests and logs ("273,8").</summary>
         public static string FormatGrams(long goldDg)
         {
             bool isNegative = goldDg < 0;
@@ -26,28 +69,10 @@ namespace GoldTon.UI
             return builder.ToString();
         }
 
-        /// <summary>
-        /// Compact gold display with units: grams below 1 kg ("24 г", "168,8 г"), kilograms from 1 kg ("1,2 кг", "30 кг").
-        /// Internal amounts stay in tenths of a gram (dg); this is display only.
-        /// </summary>
-        public static string FormatGoldCompact(long goldDg)
+        public static string FormatMeters(double meters)
         {
-            bool isNegative = goldDg < 0;
-            long absolute = isNegative ? -goldDg : goldDg;
-            string sign = isNegative ? "-" : string.Empty;
-            long wholeGrams = absolute / 10L;
-            long fraction = absolute % 10L;
-            if (wholeGrams < 1000L)
-            {
-                string number = fraction == 0L
-                    ? wholeGrams.ToString(CultureInfo.InvariantCulture)
-                    : wholeGrams.ToString(CultureInfo.InvariantCulture) + "," + fraction.ToString(CultureInfo.InvariantCulture);
-                return sign + number + " г";
-            }
-
-            double kilograms = absolute / 10000.0;
-            string format = kilograms >= 10.0 ? "0.#" : "0.##";
-            return sign + kilograms.ToString(format, CultureInfo.InvariantCulture).Replace('.', ',') + " кг";
+            int tenths = (int)System.Math.Round(System.Math.Max(0.0, meters) * 10.0);
+            return $"{tenths / 10},{tenths % 10}";
         }
 
         public static string FormatInteger(long value)

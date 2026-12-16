@@ -37,6 +37,13 @@ namespace GoldTon
         public const float PickChargeSeconds = 1.2f;
         /// <summary>Movement multiplier while winding up a heavy swing.</summary>
         public const float ChargeWalkMultiplier = 0.6f;
+        /// <summary>Heavy swing cooldown after it lands (feedback 16.12.2026): 3 s at the start, shortened by upgrades.</summary>
+        public const float HeavyCooldownBaseSeconds = 3.0f;
+        /// <summary>Each pickaxe card level shortens the heavy cooldown by this many seconds.</summary>
+        public const float HeavyCooldownPerPickLevel = 0.25f;
+        /// <summary>Each rank of the «Крепкий замах» skill shortens the heavy cooldown by this many seconds.</summary>
+        public const float HeavyCooldownPerSwingRank = 0.1f;
+        public const float HeavyCooldownMinSeconds = 1.2f;
 
         private static readonly string[] ToolNames =
         {

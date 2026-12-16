@@ -51,6 +51,23 @@ namespace GoldTon.Economy
         }
 
         /// <summary>
+        /// The company buys gold from the miner: 1 kg of gold (10 000 dg) = 1 000 coins, i.e. 1 coin per 10 dg.
+        /// Gold itself is tracked in kilograms; coins are the money the player spends on upgrades.
+        /// </summary>
+        public const long MoneyCoinDg = 10L;
+
+        /// <summary>Money paid for the given amount of gold (dg), rounded half up.</summary>
+        public static long GoldToMoney(long goldDg)
+        {
+            if (goldDg <= 0L)
+            {
+                return 0L;
+            }
+
+            return (goldDg + (MoneyCoinDg / 2L)) / MoneyCoinDg;
+        }
+
+        /// <summary>
         /// xpFromGold = floor(totalGoldDg / 10).
         /// </summary>
         public static int CalculateXpFromGold(long totalGoldDg)

@@ -62,6 +62,13 @@ namespace GoldTon
         private bool _qaAllTools;
         private bool _qaApplied;
         private float _qaConvoyCountdown;
+        private bool _introFilmActive;
+        private float _introFilmTime;
+        private const float IntroFilmSeconds = 6.5f;
+        private int _tutorialStep;
+        private bool _finaleVillagePhaseStarted;
+        private const float FinaleVillageSwitchSeconds = 3.8f;
+        private const float FinaleCutsceneSeconds = 9.0f;
         private int _backpackCount;
         private long _backpackGoldDg;
         private bool _crushActive;
@@ -113,6 +120,9 @@ namespace GoldTon
         /// <summary>Raised when a crusher batch is done: pieces crushed and gold (dg) credited to the wallet.</summary>
         public event Action<int, long> CrushCompleted;
         public event Action GodRestoreRequested;
+        public event Action IntroFilmStarted;
+        public event Action IntroFilmFinished;
+        public event Action TutorialChanged;
         public event Action FinaleCutsceneStarted;
         public event Action FinaleReady;
         public event Action MountainRestored;
@@ -130,6 +140,7 @@ namespace GoldTon
         public void CancelModes() { }
         public bool TryEnterBuildMode() => false;
         public FirstPersonWalker Walker => _walker;
+        public Camera PlayerCamera => _playerCamera;
         public PlayerTools PlayerTools => _playerTools;
         public MountainView Mountain => _mountain;
         public MountainGrid MtGrid => _grid;
@@ -163,6 +174,14 @@ namespace GoldTon
         public bool FinaleSeen => _finaleSeen;
         public bool IntroSeen => _introSeen;
         public bool IsCutsceneActive => _finaleCutsceneActive;
+        /// <summary>Intro film (dry village with sad villagers) is playing on the cinematic camera.</summary>
+        public bool IntroFilmActive => _introFilmActive;
+        /// <summary>Any film on the cinematic camera is playing (intro film, finale village shot or its QA preview): the HUD hides.</summary>
+        public bool IsFilmPlaying => _introFilmActive || (_finaleCutsceneActive && _finaleVillagePhaseStarted) || (_village != null && _village.IsPreviewActive);
+        public float IntroFilmProgress => _introFilmActive ? Mathf.Clamp01(_introFilmTime / IntroFilmSeconds) : 1f;
+        /// <summary>Step of the small coach-mark tip (0 pick controls, 1 backpack, 2 keys, 3 money, 4 all done).</summary>
+        public int TutorialStep => _tutorialStep;
+        public bool HasTutorialTip => _tutorialStep >= 0 && _tutorialStep < 4;
         public bool HasPendingGodRestore => _pendingGodRestore;
         public float FinaleCutsceneProgress => _finaleCutsceneActive && _finaleCutsceneTotal > 0f ? 1f - Mathf.Clamp01(_finaleCutsceneRemaining / _finaleCutsceneTotal) : 0f;
 
@@ -306,6 +325,15 @@ namespace GoldTon
             }
 
             return ToolCatalog.BaseRadius(tool) * (1f + (_progression.GetToolRadiusBp(tool) / 10000f));
+        }
+
+        /// <summary>Cooldown after a heavy pickaxe strike: 3.0 s at start, -0.25 s per pickaxe upgrade, -0.1 s per «Крепкий замах» rank.</summary>
+        public float GetHeavyCooldownSeconds()
+        {
+            float seconds = ToolCatalog.HeavyCooldownBaseSeconds
+                - (_progression.GetUpgradeLevel(0) * ToolCatalog.HeavyCooldownPerPickLevel)
+                - (_progression.GetSkillRank(1) * ToolCatalog.HeavyCooldownPerSwingRank);
+            return Mathf.Max(ToolCatalog.HeavyCooldownMinSeconds, seconds);
         }
 
         public float GetDynamiteCooldownSeconds()
@@ -477,7 +505,7 @@ namespace GoldTon
                     long credited = EconomyRules.CalculateCreditedDg(nuggetDg, _progression.NuggetCrystalGoldBp, false);
                     CreditGoldInternal(credited);
                     GrantXp(_balance.XpPerNugget);
-                    ToastRequested?.Invoke($"Самородок +{HudFormatting.FormatGrams(credited)} г", ToastKind.Gold);
+                    ToastRequested?.Invoke($"Самородок +{HudFormatting.FormatGoldKg(credited)} → +{HudFormatting.FormatMoney(EconomyRules.GoldToMoney(credited))} мон.", ToastKind.Gold);
                 }
             }
 
@@ -564,10 +592,11 @@ namespace GoldTon
 
             if (crushedGold > 0L)
             {
+                // The crusher sells the gold: the gold total and the trucks' load grow in kilograms, the wallet in coins.
                 CreditGoldInternal(crushedGold);
                 _shippedGoldDg += crushedGold;
                 _goals.RegisterShippedGold(_shippedGoldDg);
-                ToastRequested?.Invoke($"Переработано: +{HudFormatting.FormatGoldCompact(crushedGold)}", ToastKind.Gold);
+                ToastRequested?.Invoke($"Переработано: +{HudFormatting.FormatGoldKg(crushedGold)} → +{HudFormatting.FormatMoney(EconomyRules.GoldToMoney(crushedGold))} мон.", ToastKind.Gold);
             }
 
             CrushCompleted?.Invoke(crushedPieces, crushedGold);
@@ -591,7 +620,7 @@ namespace GoldTon
             _godRestored = true;
             _pendingGodRestore = false;
             _yard?.ResetConvoy();
-            _village?.ShowGod(false);
+            _village?.EndCinematic();
             ToastRequested?.Invoke("Бог снова собрал гору — копай дальше", ToastKind.Gold);
             SaveNow(false);
         }
@@ -631,6 +660,59 @@ namespace GoldTon
             }
 
             _introSeen = true;
+            SaveNow(false);
+        }
+
+        // ------------------------------------------------------------------ Intro film & coach-mark tips
+
+        private void BeginIntroFilm()
+        {
+            _introSeen = false;
+            _tutorialStep = 0;
+            if (_village == null || _playerCamera == null)
+            {
+                _introSeen = true;
+                return;
+            }
+
+            _introFilmActive = true;
+            _introFilmTime = 0f;
+            CancelModes();
+            NotifyMenuOpen(true);
+            _walker?.UnlockCursor();
+            _village.BeginIntroShot(_playerCamera);
+            IntroFilmStarted?.Invoke();
+        }
+
+        /// <summary>Called when the intro film ends or is skipped: returns the camera to the player and shows the first tip.</summary>
+        public void FinishIntroFilm()
+        {
+            if (!_introFilmActive && _introSeen)
+            {
+                return;
+            }
+
+            _introFilmActive = false;
+            _introFilmTime = 0f;
+            _village?.EndCinematic();
+            _introSeen = true;
+            NotifyMenuOpen(false);
+            _walker?.LockCursor();
+            IntroFilmFinished?.Invoke();
+            TutorialChanged?.Invoke();
+            SaveNow(false);
+        }
+
+        /// <summary>Dismisses the current small coach-mark tip (ENTER / SPACE / «Понятно»).</summary>
+        public void DismissTutorialTip()
+        {
+            if (_tutorialStep < 0 || _tutorialStep >= 4)
+            {
+                return;
+            }
+
+            _tutorialStep++;
+            TutorialChanged?.Invoke();
             SaveNow(false);
         }
 
@@ -702,14 +784,13 @@ namespace GoldTon
             }
 
             _finaleCutsceneActive = true;
-            _finaleCutsceneTotal = 5.5f;
+            _finaleCutsceneTotal = FinaleCutsceneSeconds;
             _finaleCutsceneRemaining = _finaleCutsceneTotal;
+            _finaleVillagePhaseStarted = false;
             CancelModes();
             NotifyMenuOpen(true);
             _walker?.UnlockCursor();
             _yard?.PlayFinaleConvoy();
-            _village?.PlayWaterArrival();
-            _village?.ShowGod(true);
             FinaleCutsceneStarted?.Invoke();
         }
 
@@ -718,6 +799,13 @@ namespace GoldTon
         {
             if (_finaleCutsceneActive)
             {
+                if (!_finaleVillagePhaseStarted)
+                {
+                    _finaleVillagePhaseStarted = true;
+                    _village?.BeginFinaleShot(_playerCamera);
+                }
+
+                _village?.SetWaterInstant();
                 _finaleCutsceneRemaining = 0f;
                 CompleteFinaleCutscene();
             }
@@ -737,6 +825,11 @@ namespace GoldTon
             }
 
             _finaleSeen = true;
+            if (_finaleVillagePhaseStarted)
+            {
+                _village?.SetWaterInstant();
+            }
+
             FinaleReady?.Invoke();
             SaveNow(false);
         }
@@ -771,7 +864,7 @@ namespace GoldTon
             long credited = EconomyRules.CalculateCreditedDg(nugget.GoldDg, _progression.NuggetCrystalGoldBp, false);
             CreditGoldInternal(credited);
             GrantXp(_balance.XpPerNugget);
-            ToastRequested?.Invoke($"Самородок +{HudFormatting.FormatGrams(credited)} г", ToastKind.Gold);
+            ToastRequested?.Invoke($"Самородок +{HudFormatting.FormatGoldKg(credited)} → +{HudFormatting.FormatMoney(EconomyRules.GoldToMoney(credited))} мон.", ToastKind.Gold);
             _fx?.PlayGold(nugget.transform.position);
             return true;
         }
@@ -809,6 +902,7 @@ namespace GoldTon
 
         // ------------------------------------------------------------------ Gold / XP
 
+        /// <summary>Credits gold that is sold on the spot: the gold total grows in kg, the wallet in coins (1 kg = 1 000).</summary>
         public void CreditGold(long goldDg)
         {
             if (goldDg <= 0L)
@@ -819,6 +913,18 @@ namespace GoldTon
             CreditGoldInternal(goldDg);
         }
 
+        /// <summary>Adds money (coins) directly without any gold: used by QA/tests to simulate a purchase budget.</summary>
+        public void CreditMoney(long coins)
+        {
+            if (coins <= 0L || _ledger == null)
+            {
+                return;
+            }
+
+            _ledger.AddMoney(coins);
+            GoldChanged?.Invoke(_ledger.TotalGoldDg, _ledger.Coins);
+        }
+
         private void CreditGoldInternal(long goldDg)
         {
             if (goldDg <= 0L || _ledger == null)
@@ -826,7 +932,7 @@ namespace GoldTon
                 return;
             }
 
-            _ledger.AddGold(goldDg);
+            _ledger.AddGoldSold(goldDg);
             _progression.AddGoldXp(_ledger.TotalGoldDg);
             _goals.RegisterTotalGold(_ledger.TotalGoldDg);
             GoldChanged?.Invoke(_ledger.TotalGoldDg, _ledger.Coins);
@@ -1030,7 +1136,8 @@ namespace GoldTon
                 shippedGoldDg = _shippedGoldDg,
                 godRestored = _godRestored,
                 finaleSeen = _finaleSeen || _finaleCutsceneActive,
-                introSeen = _introSeen
+                introSeen = _introSeen || _introFilmActive,
+                tutorialStep = _tutorialStep
             };
 
             data.artifactCollected = new bool[_artifacts.Length];
@@ -1168,17 +1275,15 @@ namespace GoldTon
             _godRestored = data.godRestored;
             _finaleSeen = data.finaleSeen;
             _introSeen = data.introSeen;
+            _tutorialStep = Mathf.Clamp(data.tutorialStep, 0, 4);
+            if (_finaleSeen)
+            {
+                _tutorialStep = 4;
+            }
             _finaleCutsceneActive = false;
             _finaleCutsceneRemaining = 0f;
             _finaleCutsceneTotal = 0f;
             _pendingGodRestore = _goals.IsCompleted(GoalSystem.GoalHeart) && !_godRestored;
-            if (_finaleSeen || _goals.IsCompleted(GoalSystem.GoalTrucks))
-            {
-                // Post-game free play: the village already has its water and God is gone.
-                _village?.SetWaterInstant();
-                _village?.ShowGod(false);
-            }
-
             BackpackChanged?.Invoke();
 
             _activeSkills.ResetTransient();
@@ -1266,10 +1371,33 @@ namespace GoldTon
                 _playerTools.Tick(0f);
             }
 
-            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-qaConvoy") >= 0)
+            string[] args = Environment.GetCommandLineArgs();
+            bool qaVillageFilm = Array.IndexOf(args, "-qaVillageFilm") >= 0 || Array.IndexOf(args, "-qaWater") >= 0 || Array.IndexOf(args, "-qaGodFigure") >= 0;
+            if (Array.IndexOf(args, "-qaConvoy") >= 0)
             {
                 // QA: preview the finale cutscene after a short delay (gives screenshot tooling time to focus the window).
                 _qaConvoyCountdown = 5f;
+            }
+            else if (qaVillageFilm)
+            {
+                _introSeen = true;
+                _tutorialStep = 4;
+                _village?.PreviewFinaleShot(30f, _playerCamera);
+                TutorialChanged?.Invoke();
+            }
+            else if (Array.IndexOf(args, "-qaFilmIntro") >= 0)
+            {
+                // QA: force the intro film even when the save already knows it.
+                BeginIntroFilm();
+            }
+            else if (Array.IndexOf(args, "-skipIntro") >= 0 || Array.IndexOf(args, "-finalScreen") >= 0 || Array.IndexOf(args, "-qaGod") >= 0)
+            {
+                _introSeen = true;
+                _tutorialStep = 4;
+            }
+            else if (!_introSeen)
+            {
+                BeginIntroFilm();
             }
 
             GoldChanged?.Invoke(TotalGoldDg, Coins);
@@ -1316,16 +1444,6 @@ namespace GoldTon
                 ProgressChanged?.Invoke();
             }
 
-            if (Array.IndexOf(args, "-qaWater") >= 0 || Array.IndexOf(args, "-qaGodFigure") >= 0)
-            {
-                _village?.SetWaterInstant();
-            }
-
-            if (Array.IndexOf(args, "-qaGodFigure") >= 0)
-            {
-                _village?.ShowGod(true);
-            }
-
             if (_walker == null)
             {
                 return;
@@ -1360,8 +1478,21 @@ namespace GoldTon
                 _qaConvoyCountdown -= Time.unscaledDeltaTime;
                 if (_qaConvoyCountdown <= 0f)
                 {
+                    // QA: jump straight to the last two full trucks + cutscene.
                     _finaleCutsceneActive = false;
+                    _pendingGodRestore = false;
+                    _godRestored = true;
+                    _shippedGoldDg = GoalSystem.FinaleGoldDg;
                     StartFinaleCutscene();
+                }
+            }
+
+            if (_introFilmActive)
+            {
+                _introFilmTime += Time.unscaledDeltaTime;
+                if (_introFilmTime >= IntroFilmSeconds)
+                {
+                    FinishIntroFilm();
                 }
             }
 
@@ -1372,15 +1503,21 @@ namespace GoldTon
                 if (_finaleCutsceneActive)
                 {
                     _finaleCutsceneRemaining -= dt;
-                    if (_walker != null)
+                    float elapsed = _finaleCutsceneTotal - _finaleCutsceneRemaining;
+                    if (!_finaleVillagePhaseStarted && elapsed >= FinaleVillageSwitchSeconds)
                     {
-                        // Cutscene camera: first watch the three trucks roll away down the road, then pan up to God
-                        // above the village as the water rises in the well.
-                        float t = 1f - Mathf.Clamp01(_finaleCutsceneRemaining / Mathf.Max(0.01f, _finaleCutsceneTotal));
-                        Vector3 lookTarget = t < 0.4f
-                            ? new Vector3(0.6f, 1.4f, -37f)
-                            : (_village != null ? _village.GodWorldPosition : new Vector3(17f, 20f, -30f));
-                        _walker.LookTowards(lookTarget, 70f * dt);
+                        // Phase 2: the film cuts from the leaving convoy to the village — water rises in the well,
+                        // villagers jump and God glows above the roofs.
+                        _finaleVillagePhaseStarted = true;
+                        _village?.BeginFinaleShot(_playerCamera);
+                        EffectsChanged?.Invoke();
+                        ToastRequested?.Invoke("Вода вернулась в деревню", ToastKind.Default);
+                    }
+
+                    if (!_finaleVillagePhaseStarted && _walker != null)
+                    {
+                        // Phase 1: watch the three loaded trucks roll away down the road and vanish behind the hillock.
+                        _walker.LookTowards(new Vector3(0.6f, 1.4f, -39f), 70f * dt);
                     }
 
                     if (_finaleCutsceneRemaining <= 0f)

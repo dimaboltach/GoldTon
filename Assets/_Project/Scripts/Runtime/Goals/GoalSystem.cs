@@ -62,6 +62,21 @@ namespace GoldTon.Goals
             "Три фуры"
         };
 
+        private static readonly string[] Descriptions =
+        {
+            "Разбейте первый кусок породы киркой (ЛКМ).",
+            "Продайте руду в дробилке на 0,03 кг золота — получите первые деньги.",
+            "Найдите и разбейте золотую жилу.",
+            "Вскройте любую пещеру внутри горы.",
+            "Найдите в пещере старательский жетон и подберите его руками (1).",
+            "Окопайтесь на 5 м вглубь.",
+            "Добудьте и продайте 1,00 кг золота.",
+            "Разбейте 5 кристаллов в глубине породы.",
+            "Соберите 3 находки-жетона.",
+            "Вскройте Сердце горы в самом центре. Бог вмешается один раз.",
+            "Отправьте три полные фуры — 60 кг отгруженного золота."
+        };
+
         private readonly BalanceConfig _balance;
         private readonly bool[] _completed = new bool[GoalCount];
         private int _activeIndex;
@@ -159,6 +174,8 @@ namespace GoldTon.Goals
         }
 
         public static string GetTitle(int index) => Titles[index];
+
+        public static string GetDescription(int index) => index >= 0 && index < Descriptions.Length ? Descriptions[index] : string.Empty;
 
         public void RegisterBlocks(int totalBlocks)
         {
@@ -303,7 +320,7 @@ namespace GoldTon.Goals
                 case GoalBlocks:
                     return new GoalView(1, GoalCount, Titles[0], 0f, "Разбейте первый кусок породы (ЛКМ)", false);
                 case GoalFirstGold:
-                    return new GoalView(2, GoalCount, Titles[1], Clamp01((float)_totalGoldDg / 300f), $"{FormatGrams(_totalGoldDg)} / 30 г", false);
+                    return new GoalView(2, GoalCount, Titles[1], Clamp01((float)_totalGoldDg / 300f), $"{GoldTon.UI.HudFormatting.FormatGoldKg(_totalGoldDg)} / 0,03 кг", false);
                 case GoalVein:
                     return new GoalView(3, GoalCount, Titles[2], 0f, "Найдите и разбейте золотую жилу — она блестит золотыми вкраплениями", false);
                 case GoalCave:
@@ -313,7 +330,7 @@ namespace GoldTon.Goals
                 case GoalDepth:
                     return new GoalView(6, GoalCount, Titles[5], Clamp01(_depthMeters / 5f), $"глубина {FormatMeters(_depthMeters)} / 5,0 м", false);
                 case GoalKilogram:
-                    return new GoalView(7, GoalCount, Titles[6], Clamp01((float)_totalGoldDg / 10000f), $"{FormatGrams(_totalGoldDg)} / 1 000 г", false);
+                    return new GoalView(7, GoalCount, Titles[6], Clamp01((float)_totalGoldDg / 10000f), $"{GoldTon.UI.HudFormatting.FormatGoldKg(_totalGoldDg)} / 1,00 кг", false);
                 case GoalCrystals:
                     return new GoalView(8, GoalCount, Titles[7], Clamp01((float)_crystalVoxels / 5f), $"{Math.Min(_crystalVoxels, 5)} / 5 кристаллов", false);
                 case GoalCollector:
@@ -322,7 +339,7 @@ namespace GoldTon.Goals
                     return new GoalView(10, GoalCount, Titles[9], 0f, "Докопайтесь до Сердца горы в самой глубине по центру", false);
                 default:
                     return new GoalView(11, GoalCount, Titles[10], Clamp01((float)_shippedGoldDg / FinaleGoldDg),
-                        $"отгружено {GoldTon.UI.HudFormatting.FormatGoldCompact(_shippedGoldDg)} из 60 кг · фур: {Math.Min(FinaleTrucks, (int)(_shippedGoldDg / TruckGoldDg))} / {FinaleTrucks}", false);
+                        $"отгружено {GoldTon.UI.HudFormatting.FormatGoldKg(_shippedGoldDg)} из 60 кг · фур: {Math.Min(FinaleTrucks, (int)(_shippedGoldDg / TruckGoldDg))} / {FinaleTrucks}", false);
             }
         }
 

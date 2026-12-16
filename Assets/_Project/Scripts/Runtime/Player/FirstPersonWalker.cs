@@ -50,6 +50,20 @@ namespace GoldTon.Player
 
         public bool IsCrouching => _isCrouching;
 
+        /// <summary>0 = standing, 1 = fully crouched (used by the shadow body so the shadow crouches too).</summary>
+        public float CrouchAmount
+        {
+            get
+            {
+                if (_characterController == null || _standHeight <= _crouchHeight + 0.001f)
+                {
+                    return 0f;
+                }
+
+                return Mathf.Clamp01((_standHeight - _characterController.height) / (_standHeight - _crouchHeight));
+            }
+        }
+
         /// <summary>Current capsule height (shrinks when crouching).</summary>
         public float CurrentHeight => _characterController != null ? _characterController.height : 0f;
 

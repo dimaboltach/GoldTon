@@ -24,6 +24,7 @@ namespace GoldTon.Player
         private Vector3 _lastPosition;
         private float _phase;
         private float _amplitude;
+        private float _crouch;
         private bool _hasLast;
 
         public Transform BodyRoot => _bodyRoot;
@@ -96,6 +97,12 @@ namespace GoldTon.Player
                 Vector3 local = _bodyRoot.localPosition;
                 local.y = bob;
                 _bodyRoot.localPosition = local;
+
+                // Crouch (feedback 16.12.2026): the view and the hands lowered with the camera, but the body kept
+                // standing, so the shadow stayed tall. Squash the shadow body around the feet in sync with the capsule.
+                float crouchTarget = _walker != null ? _walker.CrouchAmount : 0f;
+                _crouch = Mathf.MoveTowards(_crouch, crouchTarget, dt * 7f);
+                _bodyRoot.localScale = new Vector3(Mathf.Lerp(1f, 1.08f, _crouch), Mathf.Lerp(1f, 0.68f, _crouch), Mathf.Lerp(1f, 1.08f, _crouch));
             }
         }
     }

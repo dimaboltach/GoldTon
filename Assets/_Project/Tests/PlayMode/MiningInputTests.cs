@@ -46,7 +46,7 @@ namespace GoldTon.Tests.PlayMode
 
             _session = Object.FindAnyObjectByType<GameSession>();
             _walker = _session.Walker;
-            _camera = Object.FindAnyObjectByType<Camera>();
+            _camera = _session.PlayerCamera;
             _keyboard = InputSystem.AddDevice<Keyboard>();
             _mouse = InputSystem.AddDevice<Mouse>();
             InputSystem.Update();
@@ -325,6 +325,51 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.BackpackCount, Is.GreaterThan(0), "The heavy strike fills the backpack with ore.");
             Assert.That(_session.PlayerTools.IsChargingPick, Is.False);
             Assert.That(_session.PlayerTools.PickChargeProgress, Is.EqualTo(0f));
+
+            // Heavy swing cooldown (feedback 16.12.2026): 3 s at the start, so two heavy hits cannot be spammed back to back.
+            Assert.That(_session.PlayerTools.HeavyCooldownRemaining, Is.GreaterThan(2.8f), "A fresh heavy strike starts a ~3 s cooldown.");
+            int blocksAfterFirstHeavy = grid.BlocksBroken;
+            QueueMouseButton(InputMouseButton.Right);
+            yield return null;
+            yield return null;
+            yield return null;
+            Assert.That(_session.PlayerTools.IsChargingPick, Is.False, "RMB does not start a new wind-up during the cooldown.");
+            Assert.That(viewTools.IsCharging, Is.False);
+            Assert.That(_session.CurrentHudState.HintRows[0].Segments[0].Text, Does.Contain("Тяжёлый замах перезаряжается"));
+            QueueMouseRelease();
+            yield return null;
+            yield return null;
+            Assert.That(grid.BlocksBroken, Is.EqualTo(blocksAfterFirstHeavy), "No heavy strike happens during the cooldown.");
+
+            // Cooldown is shortened by pickaxe upgrades: level 1 of the pickaxe card costs 24 coins and removes 0.25 s.
+            _session.CreditMoney(100L);
+            Assert.That(_session.Progression.TryBuyUpgrade(0), Is.True);
+            Assert.That(_session.GetHeavyCooldownSeconds(), Is.EqualTo(2.75f).Within(0.001f), "Pickaxe level 1 shortens the heavy cooldown by 0.25 s.");
+
+            // Fast-forward the remaining cooldown (timeScale 4) and confirm a second heavy swing works.
+            Time.timeScale = 4f;
+            float cooldownDeadline = Time.realtimeSinceStartup + 3f;
+            while (_session.PlayerTools.HeavyCooldownRemaining > 0f && Time.realtimeSinceStartup < cooldownDeadline)
+            {
+                yield return null;
+            }
+
+            Time.timeScale = 1f;
+            yield return null;
+            Assert.That(_session.PlayerTools.HeavyCooldownRemaining, Is.EqualTo(0f), "The cooldown runs out by itself.");
+            QueueMouseButton(InputMouseButton.Right);
+            float secondDeadline = Time.realtimeSinceStartup + 3f;
+            while (_session.PlayerTools.PickChargeProgress < 0.999f && Time.realtimeSinceStartup < secondDeadline)
+            {
+                yield return null;
+            }
+
+            Assert.That(_session.PlayerTools.IsChargingPick, Is.True, "After the cooldown the pickaxe can be wound up again.");
+            QueueMouseRelease();
+            yield return null;
+            yield return null;
+            yield return null;
+            Assert.That(grid.BlocksBroken, Is.GreaterThan(blocksAfterFirstHeavy), "The second heavy strike lands after the cooldown.");
         }
     }
 }

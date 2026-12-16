@@ -19,7 +19,7 @@ namespace GoldTon.Save
     /// </summary>
     public sealed class SaveStore
     {
-        public const int CurrentVersion = 6;
+        public const int CurrentVersion = 7;
         public const int MinimumMigratableVersion = 4;
         public const string SaveFileName = "save_v1.json";
         public const string BackupFileName = "save_v1.bak.json";
@@ -131,8 +131,9 @@ namespace GoldTon.Save
                 // The «Сердце горы» world starts at v4; older river-era saves (v1-v3) describe a different game
                 // and are rejected (a new game starts with a notice).
                 //   v4 -> v5 adds an empty backpack (ore now turns into coins only at the crusher);
-                //   v5 -> v6 adds shipped gold, the God restore flag and the intro/finale flags (intro skipped for
-                //            old saves — those players already know the controls).
+                //   v5 -> v6 adds shipped gold, the God restore flag and the intro/finale flags;
+                //   v6 -> v7 separates money from gold (coins are re-based from dg to coins: /10) and adds the
+                //            tutorial step; old saves skip the coach tips and the intro film.
                 if (data.version == 4)
                 {
                     data.backpackCount = 0;
@@ -147,6 +148,13 @@ namespace GoldTon.Save
                     data.finaleSeen = false;
                     data.introSeen = true;
                     data.version = 6;
+                }
+
+                if (data.version == 6)
+                {
+                    data.coins = data.coins / 10L;
+                    data.tutorialStep = 4;
+                    data.version = 7;
                 }
                 else if (data.version != CurrentVersion)
                 {

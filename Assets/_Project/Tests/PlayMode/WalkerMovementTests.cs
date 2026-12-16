@@ -160,7 +160,7 @@ namespace GoldTon.Tests.PlayMode
         public IEnumerator Crouch_OnCtrl_LowersCameraAndSpeed_ThenStandsUp()
         {
             yield return WaitForGrounded(3f);
-            Camera camera = Object.FindAnyObjectByType<Camera>();
+            Camera camera = _session.PlayerCamera;
             float standEye = _walker.CurrentEyeHeight;
             float standHeight = _walker.CurrentHeight;
             Assert.That(_walker.IsCrouching, Is.False);
@@ -180,6 +180,9 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_walker.CameraLocalHeight, Is.LessThan(standEye - 0.45f), "The actual camera transform drops when crouching (the player really crouches).");
             Assert.That(Mathf.Abs(camera.transform.localPosition.y - _walker.CameraLocalHeight), Is.LessThan(0.001f), "The camera object follows the crouch height every frame.");
             Assert.That(_walker.CurrentHeight, Is.LessThan(standHeight - 0.5f), "The capsule shrinks when crouching.");
+            FirstPersonBody shadowBody = Object.FindAnyObjectByType<FirstPersonBody>();
+            Assert.That(shadowBody, Is.Not.Null);
+            Assert.That(shadowBody.BodyRoot.localScale.y, Is.LessThan(0.82f), "The shadow body crouches together with the camera and hands (its shadow lowers too).");
 
             // Walking while crouched is slower.
             Vector3 crouchStart = _walker.transform.position;
@@ -209,6 +212,7 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_walker.CurrentEyeHeight, Is.GreaterThan(standEye - 0.05f), "Target eye height returns to full height.");
             Assert.That(_walker.CameraLocalHeight, Is.GreaterThan(standEye - 0.05f), "The camera itself returns to full height.");
             Assert.That(_walker.CurrentHeight, Is.GreaterThan(standHeight - 0.05f));
+            Assert.That(shadowBody.BodyRoot.localScale.y, Is.GreaterThan(0.96f), "The shadow body stands back up.");
         }
 
         [UnityTest]

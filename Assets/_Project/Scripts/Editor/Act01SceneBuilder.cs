@@ -46,7 +46,8 @@ namespace GoldTon.Editor
             100, 250, 500, 850, 1300, 1900, 2700, 3700, 5000, 6700, 8900, 11700, 15200, 19500, 25000, 32000, 41000, 53000, 70000
         };
 
-        private static readonly int[] UpgradeBasePrices = { 240, 210, 840, 1200, 2100, 3600, 135, 330, 240, 330, 450, 180 };
+        // Money coins (1 kg of gold = 1 000 coins), not grams of gold.
+        private static readonly int[] UpgradeBasePrices = { 24, 21, 84, 120, 210, 360, 14, 33, 24, 33, 45, 18 };
 
         // The big mountain (base radius 23 m around (0, 0, 8)) leaves the old small-world layout inside its foot,
         // so the camp, trees, boulders, decorations and the spawn are scaled around the mountain centre.
@@ -297,13 +298,52 @@ namespace GoldTon.Editor
                 AddTrunkCollider(decor, "Tree_" + i, basePosition, treeHeight);
             }
 
+            // Dense forest ring around the mountain (feedback 16.12.2026: «очень мало деревьев»): 48 extra low-poly
+            // trees of mixed species and heights, keeping the camp, the yard, the road, the village film set and the
+            // southern approach clear. The southern trees stand on the outer edge and frame the road.
+            string[] forestModels = { "tree_tall", "tree_oak", "tree_default_fall", "tree_oak_fall", "tree_default", "tree_simple_fall", "tree_detailed", "tree_oak_fall" };
+            var forestRng = new System.Random(77123);
+            int placedForest = 0;
+            int forestAttempts = 0;
+            while (placedForest < 48 && forestAttempts < 1400)
+            {
+                forestAttempts++;
+                float angle = (float)(forestRng.NextDouble() * Math.PI * 2.0);
+                float radius = 27.0f + ((float)forestRng.NextDouble() * 12.5f);
+                float x = MountainGrid.MountainCenter.x + (Mathf.Cos(angle) * radius);
+                float z = MountainGrid.MountainCenter.z + (Mathf.Sin(angle) * radius * 0.86f);
+                if (Mathf.Abs(x) > 38.4f || z < -34.5f || z > 52.2f)
+                {
+                    continue;
+                }
+
+                // Camp + yard + southern approach / village film set (south-east of the camp) stay open.
+                if (x > -24f && x < 9.5f && z < -13f)
+                {
+                    continue;
+                }
+
+                if (x > 4.5f && x < 31f && z > -36f && z < -4f)
+                {
+                    continue;
+                }
+
+                float height = 5.4f + ((float)forestRng.NextDouble() * 3.6f);
+                float yaw = (float)(forestRng.NextDouble() * 360.0);
+                string model = forestModels[placedForest % forestModels.Length];
+                var basePosition = new Vector3(x, 0f, z);
+                PlaceModel(decor, KenneyModelFolder + model + ".fbx", "ForestTree_" + placedForest, basePosition, height, yaw, palette, fallback);
+                AddTrunkCollider(decor, "ForestTree_" + placedForest, basePosition, height);
+                placedForest++;
+            }
+
             // Processing yard (crusher + truck + road): keep scatter away from the yard pad east of the camp.
             // (see PlaceRingScatter below)
 
             // Big boulders and logs at the foot of the mountain.
             (float x, float z, string model, float h, float yaw)[] rocks =
             {
-                (-14.6f, 7.5f, "rock_largeC", 1.7f, 30f), (13.8f, 13.5f, "rock_largeE", 1.9f, 120f), (10.5f, -4.6f, "rock_largeA", 1.4f, 75f),
+                (-14.6f, 7.5f, "rock_largeC", 1.7f, 30f), (13.8f, 13.5f, "rock_largeE", 1.9f, 120f), (13.0f, 2.6f, "rock_largeA", 1.4f, 75f),
                 (-9.2f, 0.4f, "rock_largeE", 1.35f, 200f), (-12.2f, 15.8f, "rock_largeA", 1.5f, 310f), (15.4f, 0.5f, "rock_largeC", 1.6f, 250f)
             };
             for (int i = 0; i < rocks.Length; i++)
@@ -312,7 +352,7 @@ namespace GoldTon.Editor
                 PlaceModel(decor, KenneyModelFolder + r.model + ".fbx", "Boulder_" + i, WorldPos(r.x, r.z), r.h * 1.7f, r.yaw, palette, fallback, true, true);
             }
 
-            PlaceModel(decor, KenneyModelFolder + "log_large.fbx", "Log_A", WorldPos(11.6f, -7.2f), 0.75f, 24f, palette, fallback, true, true);
+            PlaceModel(decor, KenneyModelFolder + "log_large.fbx", "Log_A", WorldPos(-9.8f, -11.0f), 0.75f, 24f, palette, fallback, true, true);
             PlaceModel(decor, KenneyModelFolder + "stump_old.fbx", "Stump_A", WorldPos(-11.8f, -4.0f), 0.95f, 60f, palette, fallback, true, true);
 
             // Grass, bushes, flowers and pebbles in a ring around the mountain (outside the playable foot, inside the boundary).
@@ -346,7 +386,7 @@ namespace GoldTon.Editor
                     continue;
                 }
 
-                if (x > 7.5f && x < 27.5f && z > -33f && z < -15f)
+                if (x > 4.5f && x < 31f && z > -36f && z < -4f)
                 {
                     continue;
                 }
@@ -378,9 +418,28 @@ namespace GoldTon.Editor
             var yard = new GameObject("Yard").transform;
             yard.SetParent(parent, false);
 
-            // Dirt pad around the crusher + road heading south where trucks leave.
-            CreateBox(yard, "YardPad", new Vector3(-2.4f, 0.005f, -28.5f), new Vector3(15.5f, 0.01f, 7.6f), materials["PathDirt"], false);
-            CreateBox(yard, "YardRoad", new Vector3(0.6f, 0.006f, -37f), new Vector3(4.8f, 0.012f, 10f), materials["PathDirt"], false);
+            // Wide dirt pad around the crusher + a proper road heading south: the truck leaves forward, curves around
+            // the hillock, disappears behind it and comes back forward along the east turnaround lane.
+            CreateBox(yard, "YardPad", new Vector3(-1.6f, 0.005f, -28.5f), new Vector3(18.5f, 0.01f, 8.0f), materials["PathDirt"], false);
+            CreateBox(yard, "YardTurnPad", new Vector3(4.4f, 0.0065f, -28.6f), new Vector3(11.5f, 0.012f, 7.2f), materials["PathDirt"], false);
+            CreateBox(yard, "YardRoad", new Vector3(0.5f, 0.006f, -41.0f), new Vector3(16.2f, 0.012f, 27.0f), materials["PathDirt"], false);
+
+            // Grassy hillock with trees that hides the far turn of the road (trucks vanish behind it).
+            CreatePrimitive(yard, "HillockA", PrimitiveType.Sphere, new Vector3(0f, -0.2f, -47.5f), new Vector3(10.5f, 9.0f, 9.0f), Quaternion.identity, materials["GroundGrass"], false);
+            CreatePrimitive(yard, "HillockB", PrimitiveType.Sphere, new Vector3(4.4f, -0.4f, -49.0f), new Vector3(7.0f, 6.0f, 6.5f), Quaternion.identity, materials["LeafGreen"], false);
+            PlaceModel(yard, KenneyModelFolder + "tree_oak.fbx", "HillTree_A", new Vector3(0.2f, 3.6f, -47.4f), 5.4f, 40f, BuildPalette(materials), materials["DefaultMat"]);
+            PlaceModel(yard, KenneyModelFolder + "tree_tall.fbx", "HillTree_B", new Vector3(-2.4f, 2.2f, -46.6f), 5.8f, 150f, BuildPalette(materials), materials["DefaultMat"]);
+            PlaceModel(yard, KenneyModelFolder + "tree_oak_fall.fbx", "HillTree_C", new Vector3(3.6f, 2.0f, -47.8f), 4.8f, 260f, BuildPalette(materials), materials["DefaultMat"]);
+
+            // Roadside marker posts with warm lanterns along both sides of the road.
+            for (int p = 0; p < 6; p++)
+            {
+                float pz = -34.5f - (p * 3.4f);
+                CreateBox(yard, "RoadPostL_" + p, new Vector3(-7.4f, 0.65f, pz), new Vector3(0.14f, 1.3f, 0.14f), materials["WoodDark"], false);
+                CreateBox(yard, "RoadLampL_" + p, new Vector3(-7.4f, 1.36f, pz), new Vector3(0.22f, 0.22f, 0.22f), materials["EmissionSpark"], false);
+                CreateBox(yard, "RoadPostR_" + p, new Vector3(8.2f, 0.65f, pz + 1.2f), new Vector3(0.14f, 1.3f, 0.14f), materials["WoodDark"], false);
+                CreateBox(yard, "RoadLampR_" + p, new Vector3(8.2f, 1.36f, pz + 1.2f), new Vector3(0.22f, 0.22f, 0.22f), materials["EmissionSpark"], false);
+            }
 
             // --- Crusher machine
             var crusher = new GameObject("Crusher");
@@ -546,6 +605,24 @@ namespace GoldTon.Editor
             CreateBox(root, "BedTail", new Vector3(-2.15f, 1.17f, 0f), new Vector3(0.08f, 0.38f, 1.72f), m["ColorYellow"], false);
             CreateBox(root, "MudFlapL", new Vector3(-0.6f, 0.52f, 0.9f), new Vector3(0.5f, 0.34f, 0.04f), m["Boots"], false);
             CreateBox(root, "MudFlapR", new Vector3(-0.6f, 0.52f, -0.9f), new Vector3(0.5f, 0.34f, 0.04f), m["Boots"], false);
+            // More truck detail (feedback: «саму машину тоже проработаннее сделать»).
+            CreateBox(root, "RoofLightL", new Vector3(1.72f, 2.13f, 0.38f), new Vector3(0.12f, 0.12f, 0.24f), m["EmissionSpark"], false);
+            CreateBox(root, "RoofLightR", new Vector3(1.72f, 2.13f, -0.38f), new Vector3(0.12f, 0.12f, 0.24f), m["EmissionSpark"], false);
+            CreateBox(root, "RoofVisor", new Vector3(1.92f, 2.12f, 0f), new Vector3(0.28f, 0.05f, 1.42f), m["IronDark"], false, Quaternion.Euler(0f, 0f, -18f));
+            CreateBox(root, "CabStepL", new Vector3(1.45f, 0.42f, 0.92f), new Vector3(0.72f, 0.07f, 0.18f), m["Steel"], false);
+            CreateBox(root, "CabStepR", new Vector3(1.45f, 0.42f, -0.92f), new Vector3(0.72f, 0.07f, 0.18f), m["Steel"], false);
+            CreateBox(root, "FuelTank", new Vector3(0.52f, 0.5f, -0.82f), new Vector3(0.78f, 0.42f, 0.34f), m["Steel"], false);
+            CreateBox(root, "AirTank", new Vector3(0.52f, 0.5f, 0.82f), new Vector3(0.62f, 0.32f, 0.3f), m["IronDark"], false);
+            CreateBox(root, "TailLightL", new Vector3(-2.2f, 0.92f, 0.62f), new Vector3(0.05f, 0.14f, 0.22f), m["AccentRed"], false);
+            CreateBox(root, "TailLightR", new Vector3(-2.2f, 0.92f, -0.62f), new Vector3(0.05f, 0.14f, 0.22f), m["AccentRed"], false);
+            CreateBox(root, "ExhaustGuard", new Vector3(0.78f, 1.9f, 0.5f), new Vector3(0.22f, 0.34f, 0.22f), m["IronDark"], false);
+            for (int s = 0; s < 4; s++)
+            {
+                float sx = -1.85f + (s * 0.62f);
+                CreateBox(root, "StakeL" + s, new Vector3(sx, 1.46f, 0.84f), new Vector3(0.08f, 0.34f, 0.07f), m["IronDark"], false);
+                CreateBox(root, "StakeR" + s, new Vector3(sx, 1.46f, -0.84f), new Vector3(0.08f, 0.34f, 0.07f), m["IronDark"], false);
+            }
+            CreateBox(root, "GoldCrest", new Vector3(-0.3f, 1.46f, 0f), new Vector3(0.9f, 0.3f, 0.8f), m["Gold"], false, Quaternion.Euler(0f, 18f, 0f));
             float[] wheelX = { 1.45f, -0.32f, -1.42f };
             float[] wheelZ = { 0.9f, -0.9f };
             for (int i = 0; i < wheelX.Length; i++)
@@ -575,9 +652,14 @@ namespace GoldTon.Editor
             village.SetParent(parent, false);
             village.position = VillageCenter;
 
+            // Everything visible lives under "Stage": the stage is hidden during gameplay and shown only by the
+            // cinematic camera (intro film and the finale film).
+            var stage = new GameObject("Stage").transform;
+            stage.SetParent(village, false);
+
             // Packed earth square, the path from the camp and a dry cracked patch around the well.
-            CreateBox(village, "VillagePad", new Vector3(0f, 0.005f, 0f), new Vector3(17f, 0.01f, 12.5f), materials["PathDirt"], false);
-            CreateBox(village, "VillagePath", new Vector3(-22.5f, 0.006f, 2.5f), new Vector3(32f, 0.012f, 2.4f), materials["PathDirt"], false, Quaternion.Euler(0f, 6f, 0f));
+            CreateBox(stage, "VillagePad", new Vector3(0f, 0.005f, 0f), new Vector3(17f, 0.01f, 12.5f), materials["PathDirt"], false);
+            CreateBox(stage, "VillagePath", new Vector3(-22.5f, 0.006f, 2.5f), new Vector3(32f, 0.012f, 2.4f), materials["PathDirt"], false, Quaternion.Euler(0f, 6f, 0f));
 
             Material wall = materials["VillageWall"];
             Material thatch = materials["Thatch"];
@@ -589,12 +671,12 @@ namespace GoldTon.Editor
             };
             for (int i = 0; i < huts.Length; i++)
             {
-                BuildHut(village, "Hut_" + i, new Vector3(huts[i].x, 0f, huts[i].z), huts[i].yaw, huts[i].scale, wall, thatch, thatchDark, dark, materials);
+                BuildHut(stage, "Hut_" + i, new Vector3(huts[i].x, 0f, huts[i].z), huts[i].yaw, huts[i].scale, wall, thatch, thatchDark, dark, materials);
             }
 
             // The well in the middle of the village: stone base (with collider), rim blocks and the water disc.
             var well = new GameObject("Well");
-            well.transform.SetParent(village, false);
+            well.transform.SetParent(stage, false);
             well.transform.localPosition = Vector3.zero;
             CreatePrimitive(well.transform, "WellBase", PrimitiveType.Cylinder, new Vector3(0f, 0.3f, 0f), new Vector3(2.9f, 0.3f, 2.9f), Quaternion.identity, materials["StoneDark"], true);
             for (int b = 0; b < 8; b++)
@@ -614,25 +696,37 @@ namespace GoldTon.Editor
             GameObject water = CreatePrimitive(well.transform, "Water", PrimitiveType.Cylinder, new Vector3(0f, 0.92f, 0f), new Vector3(2.05f, 0.02f, 2.05f), Quaternion.identity, materials["Water"], false);
             water.SetActive(false);
 
-            // Villagers around the well (dark skin, bright wraps; they hop when the water arrives).
-            (float x, float z, Material wrap)[] villagerDefs =
+            // Villagers around the well (dark skin, bright wraps, faces with eyes; they hop when the water arrives).
+            (float x, float z, Material wrap, float yawOffset)[] villagerDefs =
             {
-                (-2.7f, 1.9f, materials["AccentRed"]), (2.9f, 1.6f, materials["ColorYellow"]),
-                (-2.4f, -2.2f, materials["TentGreen"]), (2.5f, -2.4f, materials["ColorPurple"])
+                (-2.7f, 1.9f, materials["AccentRed"], 0f), (2.9f, 1.6f, materials["ColorYellow"], 0f),
+                (-2.4f, -2.2f, materials["TentGreen"], 0f), (2.5f, -2.4f, materials["ColorPurple"], 0f)
             };
             var villagers = new Transform[villagerDefs.Length];
             for (int i = 0; i < villagerDefs.Length; i++)
             {
                 Vector3 position = new Vector3(villagerDefs[i].x, 0f, villagerDefs[i].z);
-                float yaw = Mathf.Atan2(-position.x, -position.z) * Mathf.Rad2Deg;
-                villagers[i] = BuildVillager(village, "Villager_" + i, position, yaw, villagerDefs[i].wrap, materials);
+                float yaw = Mathf.Atan2(-position.x, -position.z) * Mathf.Rad2Deg + villagerDefs[i].yawOffset;
+                villagers[i] = BuildVillager(stage, "Villager_" + i, position, yaw, villagerDefs[i].wrap, materials);
             }
 
-            // God: a giant glowing low-poly figure floating high above the mountain (hidden until he intervenes).
-            Transform god = BuildGod(village, materials);
+            // God: a giant glowing low-poly figure floating above the roofs (hidden until the finale film).
+            Transform god = BuildGod(stage, materials);
+
+            // Dedicated cinematic camera: disabled during gameplay, enabled only for the films.
+            var cameraObject = new GameObject("CinematicCamera");
+            cameraObject.transform.SetParent(village, false);
+            cameraObject.transform.position = VillageCenter + new Vector3(-7f, 3f, 10f);
+            Camera cinematic = cameraObject.AddComponent<Camera>();
+            cinematic.enabled = false;
+            cinematic.clearFlags = CameraClearFlags.Skybox;
+            cinematic.backgroundColor = new Color(0.615f, 0.698f, 0.749f, 1f);
+            cinematic.fieldOfView = 50f;
+            cinematic.nearClipPlane = 0.1f;
+            cinematic.farClipPlane = 260f;
 
             VillageView view = village.gameObject.AddComponent<VillageView>();
-            view.Configure(water.transform, god, villagers);
+            view.Configure(stage, water.transform, god, villagers, cinematic);
             return view;
         }
 
@@ -667,14 +761,40 @@ namespace GoldTon.Editor
             root.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
 
             Material skin = m["SkinDark"];
+            Material eyeWhite = m["EyeWhite"];
+            Material pupil = m["Boots"];
+            Material hair = m["BarePole"];
+            // Legs + feet.
             CreateBox(root.transform, "LegL", new Vector3(-0.11f, 0.42f, 0f), new Vector3(0.15f, 0.84f, 0.17f), m["Trousers"], false);
             CreateBox(root.transform, "LegR", new Vector3(0.11f, 0.42f, 0f), new Vector3(0.15f, 0.84f, 0.17f), m["Trousers"], false);
+            CreateBox(root.transform, "FootL", new Vector3(-0.11f, 0.05f, 0.05f), new Vector3(0.17f, 0.1f, 0.27f), m["Boots"], false);
+            CreateBox(root.transform, "FootR", new Vector3(0.11f, 0.05f, 0.05f), new Vector3(0.17f, 0.1f, 0.27f), m["Boots"], false);
+            // Bright wrap, sash and bead necklace.
             CreateBox(root.transform, "Wrap", new Vector3(0f, 1.08f, 0f), new Vector3(0.48f, 0.62f, 0.28f), wrap, false);
-            CreateBox(root.transform, "WrapSash", new Vector3(0f, 1.36f, 0.01f), new Vector3(0.5f, 0.1f, 0.3f), m["ColorYellow"], false);
-            CreateBox(root.transform, "ArmL", new Vector3(-0.31f, 1.1f, 0f), new Vector3(0.12f, 0.52f, 0.14f), skin, false, Quaternion.Euler(0f, 0f, -8f));
-            CreateBox(root.transform, "ArmR", new Vector3(0.31f, 1.1f, 0f), new Vector3(0.12f, 0.52f, 0.14f), skin, false, Quaternion.Euler(0f, 0f, 8f));
-            CreateBox(root.transform, "Head", new Vector3(0f, 1.63f, 0f), new Vector3(0.32f, 0.34f, 0.32f), skin, false);
-            CreateBox(root.transform, "HeadWrap", new Vector3(0f, 1.84f, 0f), new Vector3(0.36f, 0.12f, 0.36f), wrap, false);
+            CreateBox(root.transform, "WrapSash", new Vector3(0f, 1.33f, 0.01f), new Vector3(0.5f, 0.1f, 0.3f), m["ColorYellow"], false);
+            CreateBox(root.transform, "WrapHem", new Vector3(0f, 0.8f, 0.01f), new Vector3(0.5f, 0.06f, 0.3f), m["WoodDark"], false);
+            CreateBox(root.transform, "Necklace", new Vector3(0f, 1.4f, 0.145f), new Vector3(0.3f, 0.05f, 0.04f), m["Highlight"], false);
+            // Arms with elbows and hands.
+            CreateBox(root.transform, "ArmL", new Vector3(-0.31f, 1.12f, 0f), new Vector3(0.12f, 0.46f, 0.14f), skin, false, Quaternion.Euler(0f, 0f, -8f));
+            CreateBox(root.transform, "ArmR", new Vector3(0.31f, 1.12f, 0f), new Vector3(0.12f, 0.46f, 0.14f), skin, false, Quaternion.Euler(0f, 0f, 8f));
+            CreateBox(root.transform, "HandL", new Vector3(-0.345f, 0.85f, 0.02f), new Vector3(0.11f, 0.12f, 0.13f), skin, false);
+            CreateBox(root.transform, "HandR", new Vector3(0.345f, 0.85f, 0.02f), new Vector3(0.11f, 0.12f, 0.13f), skin, false);
+            // Head with ears, hair, eyes (whites + pupils + brows), nose and mouth (feedback: «у них даже глаз нет»).
+            CreateBox(root.transform, "Head", new Vector3(0f, 1.66f, 0f), new Vector3(0.36f, 0.38f, 0.34f), skin, false);
+            CreateBox(root.transform, "EarL", new Vector3(-0.195f, 1.66f, 0f), new Vector3(0.05f, 0.11f, 0.08f), skin, false);
+            CreateBox(root.transform, "EarR", new Vector3(0.195f, 1.66f, 0f), new Vector3(0.05f, 0.11f, 0.08f), skin, false);
+            CreateBox(root.transform, "Hair", new Vector3(0f, 1.855f, -0.01f), new Vector3(0.38f, 0.1f, 0.36f), hair, false);
+            CreateBox(root.transform, "EyeWhiteL", new Vector3(-0.085f, 1.69f, 0.172f), new Vector3(0.094f, 0.07f, 0.02f), eyeWhite, false);
+            CreateBox(root.transform, "EyeWhiteR", new Vector3(0.085f, 1.69f, 0.172f), new Vector3(0.094f, 0.07f, 0.02f), eyeWhite, false);
+            CreateBox(root.transform, "PupilL", new Vector3(-0.08f, 1.69f, 0.184f), new Vector3(0.046f, 0.06f, 0.015f), pupil, false);
+            CreateBox(root.transform, "PupilR", new Vector3(0.08f, 1.69f, 0.184f), new Vector3(0.046f, 0.06f, 0.015f), pupil, false);
+            CreateBox(root.transform, "BrowL", new Vector3(-0.085f, 1.745f, 0.172f), new Vector3(0.1f, 0.028f, 0.02f), pupil, false, Quaternion.Euler(0f, 0f, 8f));
+            CreateBox(root.transform, "BrowR", new Vector3(0.085f, 1.745f, 0.172f), new Vector3(0.1f, 0.028f, 0.02f), pupil, false, Quaternion.Euler(0f, 0f, -8f));
+            CreateBox(root.transform, "Nose", new Vector3(0f, 1.635f, 0.185f), new Vector3(0.07f, 0.09f, 0.06f), skin, false);
+            CreateBox(root.transform, "Mouth", new Vector3(0f, 1.545f, 0.172f), new Vector3(0.14f, 0.035f, 0.02f), pupil, false);
+            // Colourful head wrap.
+            CreateBox(root.transform, "HeadWrap", new Vector3(0f, 1.9f, 0f), new Vector3(0.4f, 0.11f, 0.4f), wrap, false);
+            CreateBox(root.transform, "HeadWrapKnot", new Vector3(0.2f, 1.88f, -0.08f), new Vector3(0.1f, 0.14f, 0.1f), wrap, false, Quaternion.Euler(0f, 0f, -20f));
             return root.transform;
         }
 
@@ -683,8 +803,9 @@ namespace GoldTon.Editor
             var root = new GameObject("God");
             root.transform.SetParent(parent, false);
             // Giant figure hovering above the village, facing north toward the mountain and the camp.
-            root.transform.position = new Vector3(17f, 18f, -30f);
+            root.transform.position = new Vector3(17f, 12.5f, -35f);
             root.transform.rotation = Quaternion.Euler(0f, 0f, 0f);
+            root.transform.localScale = Vector3.one * 0.7f;
 
             Material robe = m["GodRobe"];
             Material gold = m["GodGold"];
@@ -958,10 +1079,11 @@ namespace GoldTon.Editor
         private static GameObject BuildPickViewModel(Transform pivot, Dictionary<string, Material> m, int layer)
         {
             // Quaternius «Pickaxe Wood» (CC0, poly.pizza): wooden handle + curved stone head, 384 verts, original atlas.
-            // Yaw is chosen relative to the shoulder pivot so the pickaxe crescent lies across the screen (both horns visible).
-            GameObject root = NewModelRoot(pivot, "Pick", new Vector3(0.01f, -0.27f, 0.08f), new Vector3(0f, -10f, -12f));
+            // Held like a pickaxe in a first-person miner game (feedback 16.12.2026: «копаем деревяшкой»): the handle
+            // comes from the bottom-right, the head leans forward-left into the view and leads the strike, not the shaft.
+            GameObject root = NewModelRoot(pivot, "Pick", new Vector3(0.05f, -0.36f, 0.02f), new Vector3(30f, -6f, 32f));
             var palette = new Dictionary<string, Material> { { "Atlas", m["PickaxeWoodMat"] } };
-            InstantiateLocalModel(root.transform, QuaterniusModelFolder + "PickaxeWood.obj", "PickaxeWood_Visual", 0.66f, palette, m["PickaxeWoodMat"], layer);
+            InstantiateLocalModel(root.transform, QuaterniusModelFolder + "PickaxeWood.obj", "PickaxeWood_Visual", 0.64f, palette, m["PickaxeWoodMat"], layer);
             return FinishModel(root, layer);
         }
 
@@ -1168,15 +1290,10 @@ namespace GoldTon.Editor
 
             AudioClip[] crushClips = LoadClips(impact + "impactSoft_heavy_000.ogg", impact + "impactWood_medium_000.ogg");
             AudioClip[] truckClips = LoadClips(impact + "impactWood_medium_000.ogg", impact + "footstep_wood_000.ogg");
-            const string voice = "Assets/_Project/Audio/Voice/";
-            AudioClip[] voiceClips = LoadClips(
-                voice + "voice_intro_0.wav", voice + "voice_intro_1.wav", voice + "voice_intro_2.wav",
-                voice + "voice_intro_3.wav", voice + "voice_intro_4.wav", voice + "voice_intro_5.wav",
-                voice + "voice_god_mid.wav", voice + "voice_finale.wav");
 
             StageAudio stageAudio = audioObject.AddComponent<StageAudio>();
             stageAudio.Configure(session, walker, ambience, music, sfx, digClips, coinClips, stepClips, uiClips, boomClips);
-            stageAudio.ConfigureExtraClips(crushClips, truckClips, voiceClips);
+            stageAudio.ConfigureExtraClips(crushClips, truckClips);
             return stageAudio;
         }
 
@@ -1402,6 +1519,8 @@ namespace GoldTon.Editor
             materials["Thatch"] = CreateLitFlat("Thatch", "#C9A24B", 0f, 0.06f);
             materials["ThatchDark"] = CreateLitFlat("ThatchDark", "#A37F36", 0f, 0.06f);
             materials["Water"] = CreateLitFlat("Water", "#4FB6D9", 0.1f, 0.75f, 1f, new Color(0.08f, 0.3f, 0.42f));
+            materials["EyeWhite"] = CreateLitFlat("EyeWhite", "#F4EFE6", 0f, 0.25f);
+            materials["BarePole"] = CreateLitFlat("BarePole", "#1E1712", 0f, 0.08f);
             materials["GodRobe"] = CreateLitFlat("GodRobe", "#F7EED6", 0f, 0.3f, 1f, new Color(0.35f, 0.3f, 0.2f));
             materials["GodGold"] = CreateLitFlat("GodGold", "#FFE08A", 0.2f, 0.6f, 1f, new Color(0.95f, 0.68f, 0.2f));
 

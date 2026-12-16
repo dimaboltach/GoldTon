@@ -3,8 +3,9 @@ using System;
 namespace GoldTon.Economy
 {
     /// <summary>
-    /// Tracks mined gold in tenths of a gram (dg), the cumulative "Намыто" counter and the spendable coin balance.
-    /// Auto-sale: 1 g = 10 dg = 10 coins, so 1 dg = 1 coin. Spending coins never reduces the mined total.
+    /// Tracks mined gold in tenths of a gram (dg, shown to the player in kilograms) and the money balance in coins.
+    /// Gold and money are separate: the player is paid coins for the gold sold to the company (1 kg = 1 000 coins,
+    /// i.e. 1 coin per 10 dg). Upgrades cost coins; spending coins never reduces the mined gold total.
     /// </summary>
     public sealed class GoldLedger
     {
@@ -13,13 +14,11 @@ namespace GoldTon.Economy
         public long TotalGoldDg { get; private set; }
 
         /// <summary>
-        /// Spendable coins: credited by mined gold, reduced only by purchases.
+        /// Spendable money (coins): credited when gold is sold, reduced only by purchases.
         /// </summary>
         public long Coins => _coins;
 
-        /// <summary>
-        /// Adds mined gold (auto-sold into coins) and returns the new cumulative total in dg.
-        /// </summary>
+        /// <summary>Adds mined gold to the cumulative total without paying any money.</summary>
         public long AddGold(long goldDg)
         {
             if (goldDg < 0)
@@ -27,14 +26,32 @@ namespace GoldTon.Economy
                 throw new ArgumentOutOfRangeException(nameof(goldDg), "Gold amount must not be negative.");
             }
 
-            if (goldDg == 0)
+            TotalGoldDg += goldDg;
+            return TotalGoldDg;
+        }
+
+        /// <summary>Adds sold gold and pays the money equivalent into the wallet.</summary>
+        public long AddGoldSold(long goldDg)
+        {
+            if (goldDg < 0)
             {
-                return TotalGoldDg;
+                throw new ArgumentOutOfRangeException(nameof(goldDg), "Gold amount must not be negative.");
             }
 
             TotalGoldDg += goldDg;
-            _coins += goldDg;
+            _coins += EconomyRules.GoldToMoney(goldDg);
             return TotalGoldDg;
+        }
+
+        /// <summary>Adds money directly (QA, tests, bonuses).</summary>
+        public void AddMoney(long coins)
+        {
+            if (coins < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(coins), "Money amount must not be negative.");
+            }
+
+            _coins += coins;
         }
 
         public bool CanAfford(long priceCoins)

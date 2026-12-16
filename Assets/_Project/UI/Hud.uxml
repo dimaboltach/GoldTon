@@ -14,7 +14,7 @@
             <ui:Label name="total-eyebrow" text="ДОБЫТО" class="total-eyebrow" picking-mode="Ignore" />
             <ui:VisualElement name="total-line" class="total-line" picking-mode="Ignore">
                 <ui:Label name="total-value" text="0,0" class="total-value" picking-mode="Ignore" />
-                <ui:Label name="total-goal" text="г · глубина 0,0 м" class="total-goal" picking-mode="Ignore" />
+                <ui:Label name="total-goal" text="кг · глубина 0,0 м" class="total-goal" picking-mode="Ignore" />
             </ui:VisualElement>
             <ui:VisualElement name="total-track" class="total-track" picking-mode="Ignore">
                 <ui:VisualElement name="total-fill" class="total-fill" picking-mode="Ignore" />
@@ -29,7 +29,7 @@
                     <ui:VisualElement name="coin-icon" class="coin-icon" picking-mode="Ignore" />
                 </ui:VisualElement>
                 <ui:VisualElement name="coins-column" class="coins-column" picking-mode="Ignore">
-                    <ui:Label name="coins-caption" text="золото" class="coins-caption" picking-mode="Ignore" />
+                    <ui:Label name="coins-caption" text="деньги" class="coins-caption" picking-mode="Ignore" />
                     <ui:Label name="coins-value" text="0" class="coins-value" picking-mode="Ignore" />
                 </ui:VisualElement>
             </ui:VisualElement>
@@ -72,6 +72,16 @@
 
         <!-- Bottom-right: key hints (two columns) -->
         <ui:VisualElement name="key-hints" class="key-hints" picking-mode="Ignore" />
+
+        <!-- Small coach-mark tip with an arrow pointing at the HUD element it explains -->
+        <ui:VisualElement name="coach-tip" class="coach-tip" picking-mode="Ignore">
+            <ui:Label name="coach-arrow" text="▼" class="coach-arrow" picking-mode="Ignore" />
+            <ui:Label name="coach-text" text="" class="coach-text" picking-mode="Ignore" />
+            <ui:VisualElement name="coach-hint" class="coach-hint" picking-mode="Ignore">
+                <ui:Label text="ENTER" class="keycap keycap--dark coach-keycap" picking-mode="Ignore" />
+                <ui:Label text="Понятно" class="coach-hint-text" picking-mode="Ignore" />
+            </ui:VisualElement>
+        </ui:VisualElement>
     </ui:VisualElement>
 
     <!-- Full-screen menu overlays: Tab / K / B / Esc / final -->

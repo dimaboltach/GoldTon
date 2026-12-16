@@ -1,5 +1,6 @@
 using System;
 using System.Text;
+using GoldTon.Economy;
 using GoldTon.Goals;
 using GoldTon.Progression;
 using UnityEngine;
@@ -27,6 +28,7 @@ namespace GoldTon.UI
 
         private UIDocument _document;
         private VisualElement _root;
+        private VisualElement _hudRoot;
 
         private VisualElement _goalFill;
         private Label _goalEyebrow;
@@ -43,6 +45,10 @@ namespace GoldTon.UI
         private Label _backpackText;
         private VisualElement _backpackFill;
         private Label _orePopup;
+        private VisualElement _coachTip;
+        private Label _coachArrow;
+        private Label _coachText;
+        private string _coachPlacementClass;
         private int _orePopupPieces;
         private long _orePopupGoldDg;
         private float _orePopupLastTime = -10f;
@@ -95,6 +101,7 @@ namespace GoldTon.UI
                 return;
             }
 
+            _hudRoot = _root.Q<VisualElement>("hud-root");
             BindElements();
             Subscribe();
             RefreshAllFromSession();
@@ -122,6 +129,9 @@ namespace GoldTon.UI
             _backpackText = _root.Q<Label>("backpack-text");
             _backpackFill = _root.Q<VisualElement>("backpack-fill");
             _orePopup = _root.Q<Label>("ore-popup");
+            _coachTip = _root.Q<VisualElement>("coach-tip");
+            _coachArrow = _root.Q<Label>("coach-arrow");
+            _coachText = _root.Q<Label>("coach-text");
             _ringMount = _root.Q<VisualElement>("ring-mount");
             _crosshairDot = _root.Q<VisualElement>("crosshair-dot");
             _crosshairHand = _root.Q<VisualElement>("crosshair-hand");
@@ -142,6 +152,7 @@ namespace GoldTon.UI
 
             if (_crosshairHand != null) _crosshairHand.style.display = DisplayStyle.None;
             if (_orePopup != null) _orePopup.style.display = DisplayStyle.None;
+            if (_coachTip != null) _coachTip.style.display = DisplayStyle.None;
             if (_washLabel != null) _washLabel.style.display = DisplayStyle.None;
             if (_hintCard != null) _hintCard.style.display = DisplayStyle.None;
             if (_contextHint != null) _contextHint.style.display = DisplayStyle.None;
@@ -210,8 +221,8 @@ namespace GoldTon.UI
             }
 
             _keyHintsContainer.Clear();
-            _keyHintsContainer.Add(BuildKeyColumn(new[] { new[] { "TAB", "Снаряжение" }, new[] { "K", "Навыки" }, new[] { "Q", "Азарт" }, new[] { "ESC", "Меню" } }));
-            _keyHintsContainer.Add(BuildKeyColumn(new[] { new[] { "F", "Глаз" }, new[] { "R", "Дыхание" }, new[] { "SPACE", "Прыжок" }, new[] { "CTRL", "Присесть" } }));
+            _keyHintsContainer.Add(BuildKeyColumn(new[] { new[] { "TAB", "Снаряжение" }, new[] { "K", "Навыки" }, new[] { "J", "Задания" }, new[] { "H", "Справочник" }, new[] { "ESC", "Меню" } }));
+            _keyHintsContainer.Add(BuildKeyColumn(new[] { new[] { "Q", "Азарт" }, new[] { "F", "Глаз" }, new[] { "R", "Дыхание" }, new[] { "SPACE", "Прыжок" }, new[] { "CTRL", "Присесть" } }));
         }
 
         private static VisualElement BuildKeyColumn(string[][] rows)
@@ -250,6 +261,9 @@ namespace GoldTon.UI
             _session.BackpackChanged += OnBackpackChanged;
             _session.OreGained += OnOreGained;
             _session.CrushCompleted += OnCrushCompleted;
+            _session.TutorialChanged += OnTutorialChanged;
+            _session.IntroFilmStarted += OnIntroFilmStateChanged;
+            _session.IntroFilmFinished += OnIntroFilmStateChanged;
             _isSubscribed = true;
         }
 
@@ -272,6 +286,9 @@ namespace GoldTon.UI
             _session.BackpackChanged -= OnBackpackChanged;
             _session.OreGained -= OnOreGained;
             _session.CrushCompleted -= OnCrushCompleted;
+            _session.TutorialChanged -= OnTutorialChanged;
+            _session.IntroFilmStarted -= OnIntroFilmStateChanged;
+            _session.IntroFilmFinished -= OnIntroFilmStateChanged;
             _isSubscribed = false;
         }
 
@@ -288,6 +305,7 @@ namespace GoldTon.UI
 
         private void OnEffectsChanged()
         {
+            RefreshHudVisibility();
             RefreshContextHint();
         }
 
@@ -312,8 +330,90 @@ namespace GoldTon.UI
             OnGoldChanged(_session.TotalGoldDg, _session.Coins);
             RefreshSlots(_session.SelectedTool);
             RefreshBackpack();
+            RefreshHudVisibility();
+            RefreshTutorialTip();
             OnHudStateChanged(_session.CurrentHudState ?? HudState.Idle);
             OnProgressChanged();
+        }
+
+        private void OnTutorialChanged()
+        {
+            RefreshTutorialTip();
+        }
+
+        private void OnIntroFilmStateChanged()
+        {
+            // During the intro film the HUD is hidden completely: only the film, one short caption and the skip button.
+            RefreshHudVisibility();
+            RefreshTutorialTip();
+        }
+
+        private void RefreshHudVisibility()
+        {
+            if (_hudRoot != null && _session != null)
+            {
+                _hudRoot.style.display = _session.IsFilmPlaying ? DisplayStyle.None : DisplayStyle.Flex;
+            }
+        }
+
+        /// <summary>
+        /// Small coach-mark tip with an arrow pointing at the HUD element it explains (feedback 16.12.2026:
+        /// instead of big story cards — a tiny modal anchored to the thing it is about).
+        /// </summary>
+        private void RefreshTutorialTip()
+        {
+            if (_coachTip == null || _coachText == null || _session == null)
+            {
+                return;
+            }
+
+            if (_session.IntroFilmActive || !_session.HasTutorialTip)
+            {
+                _coachTip.style.display = DisplayStyle.None;
+                return;
+            }
+
+            string placement;
+            string arrow;
+            string text;
+            switch (_session.TutorialStep)
+            {
+                case 0:
+                    placement = "coach-tip--pick";
+                    arrow = "▼";
+                    text = "Кирка (2): ЛКМ — удар. ПКМ — держи до кольца и отпусти: тяжёлый удар.";
+                    break;
+                case 1:
+                    placement = "coach-tip--backpack";
+                    arrow = "▲";
+                    text = "Руда копится в рюкзаке. Полон — неси к дробилке у лагеря (E).";
+                    break;
+                case 2:
+                    placement = "coach-tip--keys";
+                    arrow = "▼";
+                    text = "K — навыки и венцы. J — задания. H — справочник.";
+                    break;
+                default:
+                    placement = "coach-tip--money";
+                    arrow = "▲";
+                    text = "Золото ушло на север — тебе деньги. Покупки — Tab.";
+                    break;
+            }
+
+            if (_coachPlacementClass != placement)
+            {
+                if (!string.IsNullOrEmpty(_coachPlacementClass))
+                {
+                    _coachTip.RemoveFromClassList(_coachPlacementClass);
+                }
+
+                _coachPlacementClass = placement;
+                _coachTip.AddToClassList(placement);
+            }
+
+            _coachArrow.text = arrow;
+            _coachText.text = text;
+            _coachTip.style.display = DisplayStyle.Flex;
         }
 
         private void OnBackpackChanged()
@@ -351,7 +451,7 @@ namespace GoldTon.UI
 
             _orePopupPieces = 0;
             _orePopupGoldDg = 0L;
-            ShowOrePopup($"Переработано: +{HudFormatting.FormatGoldCompact(goldDg)}", true, 2000);
+            ShowOrePopup($"Продано: +{HudFormatting.FormatGoldKg(goldDg)} → +{HudFormatting.FormatMoney(EconomyRules.GoldToMoney(goldDg))} мон.", true, 2200);
         }
 
         private void ShowOrePopup(string text, bool gold, int hideAfterMs)
@@ -416,10 +516,10 @@ namespace GoldTon.UI
                 return;
             }
 
-            _totalValue.text = HudFormatting.FormatGrams(totalGoldDg);
+            _totalValue.text = HudFormatting.FormatGoldKgNumber(totalGoldDg);
             if (_coinsValue != null)
             {
-                _coinsValue.text = HudFormatting.FormatGoldCompact(coins);
+                _coinsValue.text = HudFormatting.FormatMoney(coins);
             }
         }
 
@@ -435,7 +535,7 @@ namespace GoldTon.UI
             float percent = Mathf.Clamp01((float)meters / target) * 100f;
             if (_totalGoal != null)
             {
-                _totalGoal.text = $"г · глубина {FormatMeters(meters)} м";
+                _totalGoal.text = $"кг · глубина {FormatMeters(meters)} м";
             }
 
             if (_totalFill != null)
@@ -475,10 +575,10 @@ namespace GoldTon.UI
                 }
             }
 
-            _totalValue.text = HudFormatting.FormatGrams(_session.TotalGoldDg);
+            _totalValue.text = HudFormatting.FormatGoldKgNumber(_session.TotalGoldDg);
             if (_coinsValue != null)
             {
-                _coinsValue.text = HudFormatting.FormatGoldCompact(_session.Coins);
+                _coinsValue.text = HudFormatting.FormatMoney(_session.Coins);
             }
 
             RefreshTotalBlock();

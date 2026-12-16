@@ -68,11 +68,7 @@ Kenney Nature Kit (вариант «всё из одного пака», `GoldTo
   `icon-nugget.png` нарисованы скриптами PIL в самом проекте (не сторонние
   ассеты, атрибуция не требуется). Иконки `icon-pan/ejector/monitor.png`
   прежней игры удалены.
-- Озвучка сюжетных карточек и Бога: `Assets/_Project/Audio/Voice/voice_intro_0..5.wav`,
-  `voice_god_mid.wav`, `voice_finale.wav` — синтезированы локально в Windows
-  (System.Speech / Microsoft Irina Desktop, ru-RU) по текстам игры; сторонних
-  аудиофайлов и голосовых актёров нет, атрибуция не требуется.
-- Иконка рюкзака `icon-backpack.png` (128×128) нарисована скриптом PIL в проекте;
+- Иконки `icon-backpack.png` и обновлённая `icon-pick.png` (кирка с двусторонним изогнутым остриём вместо прежнего топора/крюка, 128×128) нарисованы скриптами PIL в проекте;
   материалы `Materials/Stage1/GodGold.mat`, `GodRobe.mat`, `VillageWall.mat`,
   `Thatch.mat`, `ThatchDark.mat`, `Water.mat`, `SkinDark.mat` создаются
   `Act01SceneBuilder` на URP/Lit (плоские лоу-поли цвета).

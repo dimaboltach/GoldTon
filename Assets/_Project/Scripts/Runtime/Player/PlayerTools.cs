@@ -104,6 +104,8 @@ namespace GoldTon.Player
         private bool _nearCrusher;
         private bool _chargingPick;
         private float _pickCharge;
+        private float _heavyCooldown;
+        private float _heavyCooldownTotal;
 
         public bool IsChargePending => _pendingFuse > 0f;
 
@@ -490,6 +492,17 @@ namespace GoldTon.Player
             bool chargingRow = false;
             if (tool == ToolId.Pick)
             {
+                if (_secondaryAction.IsPressed() && _heavyCooldown > 0f)
+                {
+                    // Heavy swing cooldown: the ring refills and the timer shows how long until the next wind-up.
+                    CancelPickCharge();
+                    _cycleTimer = 0f;
+                    _draft.IsRing = true;
+                    _draft.RingProgress = HeavyCooldownProgress;
+                    _draft.SetSimpleRow(new HudHintRow(HudHintSegment.PlainText($"Тяжёлый замах перезаряжается: {Mathf.CeilToInt(_heavyCooldown)} с")));
+                    return;
+                }
+
                 if (_secondaryAction.IsPressed())
                 {
                     _chargingPick = true;
@@ -531,6 +544,11 @@ namespace GoldTon.Player
                 {
                     case ToolId.Pick:
                         _draft.SetSimpleRow(new HudHintRow(HudHintSegment.KeyText("ЛКМ", "удар"), HudHintSegment.Separator("·"), HudHintSegment.KeyText("ПКМ", "замах")));
+                        if (_heavyCooldown > 0f)
+                        {
+                            _draft.Rows.Add(new HudHintRow(HudHintSegment.PlainText($"Тяжёлый замах перезаряжается: {Mathf.CeilToInt(_heavyCooldown)} с")));
+                        }
+
                         break;
                     case ToolId.Shovel:
                         _draft.SetSimpleRow(new HudHintRow(HudHintSegment.KeyText("ЛКМ", "копать")));
@@ -616,6 +634,11 @@ namespace GoldTon.Player
         /// <summary>True while RMB is held and the pickaxe is being wound up for a heavy swing.</summary>
         public bool IsChargingPick => _chargingPick;
 
+        /// <summary>Seconds left until the next heavy pickaxe swing is allowed.</summary>
+        public float HeavyCooldownRemaining => _heavyCooldown;
+
+        public float HeavyCooldownProgress => _heavyCooldownTotal > 0f ? 1f - Mathf.Clamp01(_heavyCooldown / _heavyCooldownTotal) : 1f;
+
         private void CancelPickCharge()
         {
             _chargingPick = false;
@@ -633,6 +656,13 @@ namespace GoldTon.Player
             float power = _session.GetToolPower(tool) * (heavy ? ToolCatalog.HeavySwingPowerMultiplier : 1f);
             Vector3 center = StrikeCenter(aim, radius);
             DigResult result = _session.Strike(center, radius, power, tool, heavy);
+            if (heavy)
+            {
+                // The heavy swing starts its cooldown whether or not the rock broke (a miss still swings the pick).
+                _heavyCooldownTotal = Mathf.Max(0.1f, _session.GetHeavyCooldownSeconds());
+                _heavyCooldown = _heavyCooldownTotal;
+            }
+
             if (result.AnyChange)
             {
                 _session.NotifyToolFirstUse(tool);
@@ -723,6 +753,11 @@ namespace GoldTon.Player
             if (_dynamiteCooldown > 0f)
             {
                 _dynamiteCooldown = Mathf.Max(0f, _dynamiteCooldown - deltaTime);
+            }
+
+            if (_heavyCooldown > 0f)
+            {
+                _heavyCooldown = Mathf.Max(0f, _heavyCooldown - deltaTime);
             }
 
             if (_pendingFuse > 0f)

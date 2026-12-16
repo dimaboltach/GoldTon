@@ -1481,3 +1481,128 @@
 .final-epilogue-title { font-size: 12.5px; -unity-font-style: bold; letter-spacing: 2px; color: #e9c16c; }
 .final-epilogue-text { margin-top: 6px; font-size: 17px; color: rgba(242, 233, 212, 0.92); white-space: normal; -unity-text-align: upper-center; }
 .final-stats { margin-top: 16px; }
+
+/* ==========================================================================
+   v2.7: coach-mark tips, intro/finale film, quests journal, almanac
+   ========================================================================== */
+
+/* Small coach-mark tip with an arrow pointing at the HUD element it explains. */
+.coach-tip {
+    position: absolute;
+    flex-direction: column;
+    align-items: center;
+    width: 360px;
+    padding: 11px 16px 10px 16px;
+    border-radius: 14px;
+    background-color: rgba(18, 22, 17, 0.95);
+    border-width: 1px;
+    border-color: rgba(233, 193, 108, 0.55);
+    display: none;
+}
+.coach-tip--pick { left: 50%; margin-left: -235px; bottom: 184px; }
+.coach-tip--keys { right: 36px; bottom: 246px; }
+.coach-tip--backpack, .coach-tip--money { right: 36px; top: 252px; }
+.coach-arrow {
+    position: absolute;
+    left: 50%;
+    margin-left: -12px;
+    width: 24px;
+    height: 22px;
+    bottom: -21px;
+    font-size: 19px;
+    color: #f3d48c;
+    -unity-text-align: middle-center;
+}
+.coach-tip--backpack .coach-arrow, .coach-tip--money .coach-arrow { bottom: auto; top: -21px; }
+.coach-text { font-size: 15px; -unity-font-style: bold; color: #f2e9d4; white-space: normal; -unity-text-align: middle-center; }
+.coach-hint { flex-direction: row; align-items: center; margin-top: 8px; }
+.coach-keycap { height: 22px; font-size: 11px; margin-right: 8px; padding-left: 6px; padding-right: 6px; }
+.coach-hint-text { font-size: 12px; -unity-font-style: bold; color: rgba(242, 233, 212, 0.6); }
+
+/* Intro / finale film overlay: letterbox bars, one short caption, a small skip button. */
+.film-layer { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+.film-letterbox { position: absolute; left: 0; right: 0; height: 104px; background-color: rgba(6, 8, 6, 0.96); }
+.film-letterbox--top { top: 0; }
+.film-letterbox--bottom { bottom: 0; }
+.film-caption { position: absolute; left: 0; right: 0; bottom: 136px; align-items: center; padding-left: 180px; padding-right: 180px; }
+.film-eyebrow { font-size: 13px; -unity-font-style: bold; letter-spacing: 3px; color: #e9c16c; text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8); }
+.film-text { margin-top: 8px; font-size: 27px; -unity-font-style: bold; color: #f6ecd6; -unity-text-align: upper-center; white-space: normal; text-shadow: 0 2px 12px rgba(0, 0, 0, 0.95); }
+.film-skip { position: absolute; right: 36px; bottom: 126px; opacity: 0.85; }
+
+/* J: Quests journal */
+.win-quests { width: 1060px; }
+.quest-scroll { height: 690px; }
+.quest-list { flex-direction: column; padding-right: 8px; }
+.quest-row {
+    flex-direction: row;
+    align-items: center;
+    padding: 10px 14px 10px 14px;
+    margin-bottom: 8px;
+    border-radius: 14px;
+    background-color: rgba(242, 233, 212, 0.045);
+    border-width: 1px;
+    border-color: rgba(236, 226, 202, 0.12);
+}
+.quest-row.is-active { border-color: #e9c16c; background-color: rgba(233, 193, 108, 0.1); }
+.quest-row.is-locked { opacity: 0.55; }
+.quest-badge {
+    width: 34px;
+    height: 34px;
+    border-radius: 17px;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    background-color: rgba(20, 24, 19, 0.72);
+    border-width: 1px;
+    border-color: rgba(236, 226, 202, 0.2);
+}
+.quest-row.is-done .quest-badge { background-color: rgba(233, 193, 108, 0.25); border-color: #e9c16c; }
+.quest-row.is-active .quest-badge { border-color: #f3d48c; }
+.quest-badge-text { font-size: 15px; -unity-font-style: bold; color: #f3d48c; -unity-text-align: middle-center; }
+.quest-body { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; margin-left: 12px; margin-right: 12px; }
+.quest-title { font-size: 17px; -unity-font-style: bold; color: #f2e9d4; }
+.quest-row.is-locked .quest-title { color: rgba(242, 233, 212, 0.72); }
+.quest-desc { margin-top: 2px; font-size: 13px; color: rgba(242, 233, 212, 0.66); white-space: normal; }
+.quest-progress { margin-top: 6px; }
+.quest-track { height: 6px; border-radius: 3px; background-color: rgba(243, 233, 211, 0.18); overflow: hidden; }
+.quest-fill { height: 100%; border-radius: 3px; background-color: #e9c16c; }
+.quest-progress-text { margin-top: 4px; font-size: 12.5px; -unity-font-style: bold; color: #f3d48c; }
+.quest-status { font-size: 12px; -unity-font-style: bold; letter-spacing: 0.6px; color: rgba(242, 233, 212, 0.58); margin-left: 8px; flex-shrink: 0; }
+.quest-row.is-active .quest-status { color: #f3d48c; }
+.quest-row.is-done .quest-status { color: #c7e8df; }
+
+/* H: Almanac (справочник) */
+.win-almanac { width: 1340px; }
+.almanac-scroll { height: 690px; margin-top: 2px; }
+.almanac-content { flex-direction: row; flex-wrap: wrap; align-content: flex-start; padding-right: 16px; }
+.almanac-card {
+    width: 604px;
+    flex-direction: row;
+    align-items: flex-start;
+    margin-right: 12px;
+    margin-bottom: 10px;
+    padding: 12px 14px 12px 14px;
+    border-radius: 14px;
+    background-color: rgba(242, 233, 212, 0.045);
+    border-width: 1px;
+    border-color: rgba(236, 226, 202, 0.13);
+}
+.almanac-card.is-wide { width: 1240px; }
+.almanac-card .card-icon { width: 46px; height: 46px; border-radius: 12px; margin-right: 12px; flex-shrink: 0; }
+.almanac-card .card-icon-image { width: 30px; height: 30px; }
+.almanac-body { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; }
+.almanac-title { font-size: 19px; -unity-font-style: bold; color: #fff6e2; }
+.almanac-sub { margin-top: 3px; font-size: 12.5px; -unity-font-style: bold; color: #e9c16c; white-space: normal; }
+.almanac-text { margin-top: 6px; font-size: 13.5px; color: rgba(242, 233, 212, 0.82); white-space: normal; }
+.almanac-p { width: 1240px; margin-bottom: 10px; font-size: 14.5px; color: rgba(242, 233, 212, 0.86); white-space: normal; }
+.almanac-section { width: 1240px; margin-top: 6px; margin-bottom: 6px; font-size: 13px; -unity-font-style: bold; letter-spacing: 1.4px; color: #e9c16c; }
+.almanac-card .card-icon-image.rock-dot { width: 28px; height: 28px; border-radius: 10px; }
+.rock-dot--soil { background-color: #70543A; }
+.rock-dot--sandstone { background-color: #C6A35E; }
+.rock-dot--clay { background-color: #9C5D47; }
+.rock-dot--shale { background-color: #58636E; }
+.rock-dot--granite { background-color: #9DA0A3; }
+.rock-dot--basalt { background-color: #40454A; }
+.rock-dot--goldvein { background-color: #D8A43C; }
+.rock-dot--crystal { background-color: #5FD2E6; }
+.rock-dot--heartgold { background-color: #FFD24A; }

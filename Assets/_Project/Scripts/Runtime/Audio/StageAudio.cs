@@ -19,7 +19,6 @@ namespace GoldTon.Audio
         [SerializeField] private AudioClip[] _boomClips = Array.Empty<AudioClip>();
         [SerializeField] private AudioClip[] _crushClips = Array.Empty<AudioClip>();
         [SerializeField] private AudioClip[] _truckClips = Array.Empty<AudioClip>();
-        [SerializeField] private AudioClip[] _voiceClips = Array.Empty<AudioClip>();
         [SerializeField] private float _stepDistance = 1.55f;
         [SerializeField] private float _stepVolume = 0.32f;
 
@@ -34,56 +33,12 @@ namespace GoldTon.Audio
         private float _sfxScale = 1f;
         private float _ambienceScale = 1f;
         private AudioSource _crushLoopSource;
-        private AudioSource _voiceSource;
 
-        /// <summary>Number of voiced story lines (intro cards + God's lines) available to menu screens.</summary>
-        public int VoiceClipCount => _voiceClips != null ? _voiceClips.Length : 0;
-
-        /// <summary>Extra clips authored by the scene builder: crusher loop, truck rumble and voiced story lines.</summary>
-        public void ConfigureExtraClips(AudioClip[] crushClips, AudioClip[] truckClips, AudioClip[] voiceClips)
+        /// <summary>Extra clips authored by the scene builder: crusher loop and truck rumble.</summary>
+        public void ConfigureExtraClips(AudioClip[] crushClips, AudioClip[] truckClips)
         {
             _crushClips = crushClips ?? Array.Empty<AudioClip>();
             _truckClips = truckClips ?? Array.Empty<AudioClip>();
-            _voiceClips = voiceClips ?? Array.Empty<AudioClip>();
-        }
-
-        /// <summary>Plays a voiced story line on a dedicated 2D source (stops any previous line).</summary>
-        public void PlayVoice(int index)
-        {
-            if (_voiceClips == null || index < 0 || index >= _voiceClips.Length)
-            {
-                return;
-            }
-
-            AudioClip clip = _voiceClips[index];
-            if (clip == null)
-            {
-                return;
-            }
-
-            if (_voiceSource == null)
-            {
-                var voiceObject = new GameObject("Voice");
-                voiceObject.transform.SetParent(transform, false);
-                _voiceSource = voiceObject.AddComponent<AudioSource>();
-                _voiceSource.spatialBlend = 0f;
-                _voiceSource.playOnAwake = false;
-                _voiceSource.loop = false;
-                _voiceSource.priority = 16;
-            }
-
-            _voiceSource.Stop();
-            _voiceSource.clip = clip;
-            _voiceSource.volume = 0.9f * Mathf.Clamp01(_sfxScale);
-            _voiceSource.Play();
-        }
-
-        public void StopVoice()
-        {
-            if (_voiceSource != null)
-            {
-                _voiceSource.Stop();
-            }
         }
 
         private void EnsureCrushLoop()

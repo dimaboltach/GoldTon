@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
+using GoldTon.Economy;
 using GoldTon.Goals;
 using GoldTon.Player;
 using GoldTon.UI;
@@ -136,8 +137,10 @@ namespace GoldTon.Tests.PlayMode
             // HUD: goal 1/10, "ДОБЫТО" gold + depth bar, 7 slots with the pick unlocked and the shovel locked.
             Assert.That(_root.Q<Label>("goal-eyebrow").text, Is.EqualTo("ЦЕЛЬ 1/11 · ПЕРВЫЙ УДАР"));
             Assert.That(_root.Q<Label>("total-eyebrow").text, Is.EqualTo("ДОБЫТО"));
-            Assert.That(_root.Q<Label>("total-goal").text, Is.EqualTo("г · глубина 0,0 м"));
-            Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo("0,0"));
+            Assert.That(_root.Q<Label>("total-goal").text, Is.EqualTo("кг · глубина 0,0 м"));
+            Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo("0,000"));
+            Assert.That(_root.Q<Label>("coins-caption").text, Is.EqualTo("деньги"), "Gold is shown in kg; the wallet holds money.");
+            Assert.That(_root.Q<Label>("coins-value").text, Is.EqualTo("0"));
             Assert.That(_root.Q("slots").childCount, Is.EqualTo(7));
             Assert.That(_root.Q("slot-item-1").ClassListContains("selected"), Is.True);
             Assert.That(_root.Q("slot-item-2").ClassListContains("locked"), Is.False, "The pick is available from the start.");
@@ -148,6 +151,11 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Навыки"));
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Прыжок"));
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Присесть"));
+            Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Задания"));
+            Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Справочник"));
+            Assert.That(_root.Q<VisualElement>("coach-tip").resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex), "A small coach-mark tip with an arrow is shown at the start.");
+            Assert.That(_root.Q<Label>("coach-arrow").text, Is.EqualTo("▼"));
+            Assert.That(_root.Q<Label>("coach-text").text, Does.StartWith("Кирка (2)"));
             Assert.That(_session.BackpackCapacity, Is.EqualTo(80), "The backpack starts at 80 ore pieces (small on purpose).");
             Assert.That(_session.BackpackCount, Is.EqualTo(0));
             Assert.That(_root.Q<Label>("backpack-text").text, Is.EqualTo("РЮКЗАК 0 / 80"));
@@ -168,12 +176,12 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(grid.CountSolid(), Is.LessThan(solidBefore));
             Assert.That(result.GoldDg, Is.GreaterThan(0L), "Even topsoil carries traces of gold.");
             Assert.That(_session.Goals.IsCompleted(GoalSystem.GoalBlocks), Is.True, "The first strike completes goal 1.");
-            Assert.That(_session.TotalGoldDg, Is.EqualTo(0L), "Ore is not money until it is crushed at the yard.");
-            Assert.That(_session.Coins, Is.EqualTo(0L));
+            Assert.That(_session.TotalGoldDg, Is.EqualTo(0L), "Ore is not sold until it is crushed at the yard.");
+            Assert.That(_session.Coins, Is.EqualTo(0L), "Money is credited only when the crusher sells the gold.");
             Assert.That(_session.BackpackCount, Is.GreaterThan(0), "Dug ore goes into the backpack.");
             long oreValue = _session.BackpackGoldDg;
             Assert.That(oreValue, Is.GreaterThan(0L), "The backpack keeps the gold value of the ore.");
-            Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo("0,0"));
+            Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo("0,000"));
             Assert.That(_root.Q<Label>("backpack-text").text, Does.StartWith("РЮКЗАК "));
             Assert.That(_root.Q<Label>("goal-eyebrow").text, Does.StartWith("ЦЕЛЬ "));
             Assert.That(_session.IsToolUnlocked(ToolId.Shovel), Is.False, "Tools after the pick are bought in the upgrade menu, not handed out by the first goal.");
@@ -204,11 +212,13 @@ namespace GoldTon.Tests.PlayMode
 
             Assert.That(_session.IsCrushing, Is.False, "Crushing finishes by itself.");
             Assert.That(_session.BackpackCount, Is.EqualTo(0), "The backpack is emptied by crushing.");
-            Assert.That(_session.TotalGoldDg, Is.EqualTo(oreValue), "Crushed ore becomes mined gold.");
-            Assert.That(_session.Coins, Is.EqualTo(_session.TotalGoldDg));
-            Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo(HudFormatting.FormatGrams(_session.TotalGoldDg)));
-            Assert.That(LabelTexts(_root.Q("toasts")), Does.Contain("Переработано: +" + HudFormatting.FormatGoldCompact(oreValue)));
-            Assert.That(_root.Q<Label>("ore-popup").text, Is.EqualTo("Переработано: +" + HudFormatting.FormatGoldCompact(oreValue)), "The floating feedback next to the backpack shows what the load brought.");
+            Assert.That(_session.TotalGoldDg, Is.EqualTo(oreValue), "Crushed ore becomes sold gold (tracked in kg).");
+            long money = EconomyRules.GoldToMoney(oreValue);
+            Assert.That(_session.Coins, Is.EqualTo(money), "The crusher pays money coins for the gold: 10 dg = 1 coin.");
+            Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo(HudFormatting.FormatGoldKgNumber(_session.TotalGoldDg)));
+            Assert.That(_root.Q<Label>("coins-value").text, Is.EqualTo(HudFormatting.FormatMoney(money)));
+            Assert.That(LabelTexts(_root.Q("toasts")), Does.Contain("Переработано: +" + HudFormatting.FormatGoldKg(oreValue) + " → +" + HudFormatting.FormatMoney(money) + " мон."));
+            Assert.That(_root.Q<Label>("ore-popup").text, Is.EqualTo("Продано: +" + HudFormatting.FormatGoldKg(oreValue) + " → +" + HudFormatting.FormatMoney(money) + " мон."), "The floating feedback next to the backpack shows what the load brought.");
             Assert.That(_session.ShippedGoldDg, Is.EqualTo(oreValue), "Crushed gold is loaded onto a truck and counts as shipped.");
             Assert.That(yard.IsProgressBarVisible, Is.False, "The crusher progress bar hides when the drum stops.");
             Assert.That(_session.Goals.IsCompleted(GoalSystem.GoalFirstGold), Is.False.Or.True, "Goal 2 only waits for 30 g of credited gold.");
@@ -282,7 +292,7 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.Goals.IsCompleted(GoalSystem.GoalBlocks), Is.True, "Goal 1 (first strike).");
 
             // Goal 2: 30 g of gold.
-            _session.CreditGold(320L);
+            _session.CreditGold(320L); // 0,032 кг gold -> 32 coins
             yield return null;
             Assert.That(_session.Goals.IsCompleted(GoalSystem.GoalFirstGold), Is.True, "Goal 2 (first gold).");
             Assert.That(_session.Goals.ActiveIndex, Is.EqualTo(2));
@@ -357,7 +367,7 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.God), "God appears after the Heart is broken.");
             Assert.That(Time.timeScale, Is.EqualTo(0f));
             Assert.That(_root.Q<Label>(className: "god-title").text, Is.EqualTo("Бог проснулся"));
-            Assert.That(_root.Q<Label>(className: "god-text").text, Does.Contain("гора восстановлена"));
+            Assert.That(_root.Q<Label>(className: "god-text").text, Does.Contain("восстановлена"));
 
             int solidAfterRestore = new MountainGrid().CountSolid();
             yield return PressKey(Key.Enter);
@@ -371,7 +381,7 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.Artifacts[0].IsCollected, Is.True, "Collected findings stay collected.");
             Assert.That(_session.TotalGoldDg, Is.GreaterThanOrEqualTo(10000L), "Gold and progress stay with the player.");
             Assert.That(Time.timeScale, Is.EqualTo(1f));
-            Assert.That(_session.Walker.transform.position.x, Is.EqualTo(_session.Walker.transform.position.x));
+            Assert.That(_session.Walker.transform.position.z, Is.EqualTo(_session.Walker.transform.position.z));
 
             // Goal 11: three full trucks (60 kg shipped). The last load triggers the finale cutscene: trucks leave, water arrives.
             _session.QaAddShippedGold(GoalSystem.FinaleGoldDg - _session.ShippedGoldDg);
@@ -383,13 +393,19 @@ namespace GoldTon.Tests.PlayMode
             YardView yard = Object.FindAnyObjectByType<YardView>();
             VillageView village = Object.FindAnyObjectByType<VillageView>();
             Assert.That(yard.IsConvoyActive, Is.True, "Three trucks leave the yard in the finale.");
-            Assert.That(village.IsGodVisible, Is.True, "God appears above the mountain for the epilogue.");
-            yield return new WaitForSecondsRealtime(3.2f);
-            Assert.That(village.HasWater, Is.True, "Water fills the village well during the finale.");
+            Assert.That(village.IsStageVisible, Is.False, "The village is not part of gameplay: phase 1 only shows the trucks.");
+            yield return new WaitForSecondsRealtime(4.4f);
+            Assert.That(_session.IsCutsceneActive, Is.True, "Phase 2: the village film is still playing.");
+            Assert.That(village.IsCinematicActive, Is.True, "The finale film cuts to the village cinematic camera.");
+            Assert.That(village.IsStageVisible, Is.True, "The village film set is shown only in the film.");
+            Assert.That(village.IsGodVisible, Is.True, "God appears above the roofs in the finale film.");
+            Assert.That(village.IsWaterAnimating, Is.True, "Water rises in the well during the finale film.");
+            Assert.That(_session.PlayerCamera.enabled, Is.False, "The gameplay camera is off while the cinematic camera shows the village.");
 
             _session.FinishFinaleCutsceneImmediately();
             yield return null;
             Assert.That(_session.IsCutsceneActive, Is.False);
+            Assert.That(village.HasWater, Is.True, "Water fills the village well during the finale.");
             Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Final), "The God epilogue opens after the finale cutscene.");
             Assert.That(Time.timeScale, Is.EqualTo(0f));
             Assert.That(_root.Q<Label>(className: "final-title").text, Is.EqualTo("Золото ушло. Вода пришла."));
@@ -407,13 +423,15 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.MtGrid.CountSolid(), Is.EqualTo(solidAfterRestore), "The mountain is restored again after the epilogue.");
             Assert.That(_session.MtGrid.HeartBroken, Is.False);
             Assert.That(village.IsGodVisible, Is.False, "God leaves after restoring the mountain.");
-            Assert.That(village.HasWater, Is.True, "The water stays in the village.");
+            Assert.That(village.IsStageVisible, Is.False, "The village film set is hidden again after the epilogue.");
+            Assert.That(village.IsCinematicActive, Is.False);
+            Assert.That(_session.PlayerCamera.enabled, Is.True, "The player's camera is back after the epilogue.");
             Assert.That(yard.IsConvoyActive, Is.False);
             Assert.That(_root.Q<Label>("context-hint").text, Does.StartWith("Три фуры ушли"));
         }
 
         [UnityTest]
-        public IEnumerator IntroCards_ShowOnNewGame_ExplainCrownsAndEndings_ThenClose()
+        public IEnumerator IntroFilm_ShowsDryVillage_IsSkippable_AndLeadsToTheFirstCoachTip()
         {
             // The previous test closed the intro, so start from a fresh state: clear the save and reload the scene.
             PlayModeTestUtils.CleanPersistentState();
@@ -424,30 +442,83 @@ namespace GoldTon.Tests.PlayMode
             _session = Object.FindAnyObjectByType<GameSession>();
             _root = Object.FindAnyObjectByType<UIDocument>().rootVisualElement;
             _menuView = Object.FindAnyObjectByType<MenuView>();
-            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Intro), "A new game starts with the story cards.");
-            Assert.That(Time.timeScale, Is.EqualTo(0f));
-            Assert.That(_session.IntroSeen, Is.False);
+            VillageView village = Object.FindAnyObjectByType<VillageView>();
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Intro), "A new game opens with the short intro film overlay.");
+            Assert.That(_session.IntroFilmActive, Is.True, "The intro film is playing on the cinematic camera.");
+            Assert.That(Time.timeScale, Is.EqualTo(1f), "The film does not pause the world.");
+            Assert.That(village.IsStageVisible, Is.True, "The village film set is shown during the intro film.");
+            Assert.That(village.IsCinematicActive, Is.True);
+            Assert.That(village.HasWater, Is.False, "The intro shows the dry village.");
+            Assert.That(village.IsGodVisible, Is.False);
+            Assert.That(_session.PlayerCamera.enabled, Is.False, "The gameplay camera is off during the film.");
+            Assert.That(LabelTexts(_root.Q("overlay-root")), Does.Contain("Африка. Деревня без воды уже третий сезон."), "One short caption instead of big story cards.");
+            Assert.That(_root.Q<Button>(className: "film-skip").text, Is.EqualTo("Пропустить (ESC)"));
+            Assert.That(_root.Q<VisualElement>("coach-tip").resolvedStyle.display, Is.EqualTo(DisplayStyle.None), "No coach tip on top of the film.");
 
-            string[] expectedTitles = { "АФРИКА. ДЕРЕВНЯ У ПОДНОЖИЯ ГОРЫ", "КОНТОРА «GOLDTON»", "КАК КОПАТЬ", "РЮКЗАК → ДРОБИЛКА → ФУРЫ", "НАВЫКИ И ВЕНЦЫ", "И ПОМНИ" };
-            for (int card = 0; card < expectedTitles.Length; card++)
-            {
-                Assert.That(LabelTexts(_root.Q("overlay-root")), Does.Contain(expectedTitles[card]), "Intro card " + (card + 1));
-                if (card == 4)
-                {
-                    string crownText = string.Join(" ", LabelTexts(_root.Q("overlay-root")));
-                    Assert.That(crownText, Does.Contain("Забойный азарт").And.Contain("Золотой глаз").And.Contain("Второе дыхание"));
-                }
-
-                yield return PressKey(Key.Enter);
-            }
-
-            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None), "Enter on the last card closes the intro.");
-            Assert.That(_session.IntroSeen, Is.True, "The intro is remembered in the save.");
-            Assert.That(Time.timeScale, Is.EqualTo(1f));
+            // ESC skips the film: camera returns to the player, the film set hides, and the first coach-mark tip appears.
+            yield return PressKey(Key.Escape);
             _walker = _session.Walker;
             _walker.LockCursor();
             yield return null;
-            Assert.That(_walker.IsCursorLocked, Is.True);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None));
+            Assert.That(_session.IntroSeen, Is.True, "The intro film is remembered in the save.");
+            Assert.That(_session.IntroFilmActive, Is.False);
+            Assert.That(village.IsStageVisible, Is.False, "The village is hidden during gameplay.");
+            Assert.That(village.IsCinematicActive, Is.False);
+            Assert.That(_session.PlayerCamera.enabled, Is.True);
+            Assert.That(_session.TutorialStep, Is.EqualTo(0));
+            Assert.That(_root.Q<VisualElement>("coach-tip").resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
+            Assert.That(_root.Q<Label>("coach-text").text, Does.StartWith("Кирка (2)"));
+            Assert.That(_root.Q<Label>("coach-arrow").text, Is.EqualTo("▼"));
+
+            // ENTER dismisses the small modal and moves on to the backpack tip.
+            yield return PressKey(Key.Enter);
+            Assert.That(_session.TutorialStep, Is.EqualTo(1));
+            Assert.That(_root.Q<Label>("coach-text").text, Does.StartWith("Руда копится в рюкзаке"));
+            Assert.That(_root.Q<Label>("coach-arrow").text, Is.EqualTo("▲"));
+            Assert.That(_root.Q<VisualElement>("coach-tip").ClassListContains("coach-tip--backpack"), Is.True, "The tip is anchored under the backpack panel with an arrow pointing up at it.");
+            yield return PressKey(Key.Enter);
+            yield return PressKey(Key.Enter);
+            yield return PressKey(Key.Enter);
+            Assert.That(_session.TutorialStep, Is.EqualTo(4));
+            Assert.That(_root.Q<VisualElement>("coach-tip").resolvedStyle.display, Is.EqualTo(DisplayStyle.None), "After the last tip nothing is shown.");
+        }
+
+        [UnityTest]
+        public IEnumerator JournalAndAlmanac_OpenWithJAndH_ShowAllQuestsAndExplanations()
+        {
+            yield return PressKey(Key.J);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Quests), "J opens the quest journal.");
+            Assert.That(Time.timeScale, Is.EqualTo(0f), "The journal pauses the world.");
+            string[] journal = LabelTexts(_root.Q("overlay-root"));
+            Assert.That(journal, Does.Contain("ЗАДАНИЯ"));
+            Assert.That(journal, Does.Contain("1. Первый удар"));
+            Assert.That(journal, Does.Contain("11. Три фуры"));
+            Assert.That(journal, Does.Contain("СЕЙЧАС"));
+            Assert.That(journal, Does.Contain("ЗАКРЫТО"), "Future goals are listed as locked.");
+            yield return PressKey(Key.Escape);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None));
+            Assert.That(Time.timeScale, Is.EqualTo(1f));
+
+            yield return PressKey(Key.H);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Almanac), "H opens the almanac without owning anything.");
+            string tools = string.Join(" ", LabelTexts(_root.Q("overlay-root")));
+            Assert.That(tools, Does.Contain("СПРАВОЧНИК").And.Contain("Кирка").And.Contain("ПКМ — замах").And.Contain("Отбойник").And.Contain("Резак").And.Contain("Динамит"));
+            yield return PressKey(Key.D);
+            string crowns = string.Join(" ", LabelTexts(_root.Q("overlay-root")));
+            Assert.That(crowns, Does.Contain("Забойный азарт").And.Contain("Золотой глаз").And.Contain("Второе дыхание").And.Contain("4 ранга"));
+            yield return PressKey(Key.D);
+            string gear = string.Join(" ", LabelTexts(_root.Q("overlay-root")));
+            Assert.That(gear, Does.Contain("Рюкзак").And.Contain("Крепкая обувь").And.Contain("Фонарь"));
+            yield return PressKey(Key.D);
+            string rocks = string.Join(" ", LabelTexts(_root.Q("overlay-root")));
+            Assert.That(rocks, Does.Contain("Гранит").And.Contain("Кристалл").And.Contain("Сердце горы").And.Contain("Твёрдость"));
+            yield return PressKey(Key.D);
+            string memo = string.Join(" ", LabelTexts(_root.Q("overlay-root")));
+            Assert.That(memo, Does.Contain("1,00 кг = 1 000 монет").And.Contain("БОГ"));
+            yield return PressKey(Key.Escape);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None));
+            Assert.That(Time.timeScale, Is.EqualTo(1f));
         }
 
         [UnityTest]
@@ -489,7 +560,8 @@ namespace GoldTon.Tests.PlayMode
             _session.FinishCrushingImmediately();
             yield return null;
             Assert.That(_session.BackpackCount, Is.EqualTo(0));
-            Assert.That(_session.Coins, Is.EqualTo(4200L), "Crushed ore becomes coins.");
+            Assert.That(_session.TotalGoldDg, Is.EqualTo(4200L), "Crushed ore becomes sold gold (0,420 кг).");
+            Assert.That(_session.Coins, Is.EqualTo(420L), "The crusher pays money for the gold: 4 200 dg -> 420 coins.");
             Assert.That(_session.ShippedGoldDg, Is.EqualTo(4200L));
             Assert.That(_session.IsBackpackFull, Is.False);
             Assert.That(_root.Q("backpack-row").ClassListContains("is-full"), Is.False);
@@ -747,8 +819,8 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.Nuggets[1].IsCollected, Is.True, "A collected nugget stays collected.");
             Assert.That(_session.Artifacts[4].IsCollected, Is.True, "A collected finding stays collected.");
             Assert.That(_session.Goals.IsCompleted(GoalSystem.GoalBlocks), Is.True);
-            Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo(HudFormatting.FormatGrams(totalGold)));
-            Assert.That(_root.Q<Label>("total-goal").text, Does.StartWith("г · глубина "));
+            Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo(HudFormatting.FormatGoldKgNumber(totalGold)));
+            Assert.That(_root.Q<Label>("total-goal").text, Does.StartWith("кг · глубина "));
             Assert.That(_root.Q("slot-item-3").ClassListContains("locked"), Is.False, "Unlocked tools stay unlocked after load.");
             Assert.That(_session.BackpackCount, Is.EqualTo(savedBackpackCount), "Unprocessed ore in the backpack survives save/load.");
             Assert.That(_session.BackpackGoldDg, Is.EqualTo(savedBackpackGold));

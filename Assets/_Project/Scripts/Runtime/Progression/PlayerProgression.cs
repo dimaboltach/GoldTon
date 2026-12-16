@@ -86,11 +86,10 @@ namespace GoldTon.Progression
         {
             100, 250, 500, 850, 1300, 1900, 2700, 3700, 5000, 6700, 8900, 11700, 15200, 19500, 25000, 32000, 41000, 53000, 70000
         };
-        // Base prices of the 12 cards [pick, shovel, jackhammer, dynamite, drill, cutter, hands, lamp, boots, luck, sense, backpack] (dg).
-        // Tools after the pick are unlocked by buying their card (level 1). With price growth x2.0 per level the
-        // whole set of 60 purchases costs 305 505 dg (~30,5 kg of gold); the big mountain (52 x 38 x 52 m) holds
-        // ~312 kg, but its gold is spread through tens of thousands of voxels, so earning it takes hours of digging.
-        private static readonly int[] DefaultBasePrices = { 240, 210, 840, 1200, 2100, 3600, 135, 330, 240, 330, 450, 180 };
+        // Base prices of the 12 cards in MONEY coins (not gold): [pick, shovel, jackhammer, dynamite, drill, cutter,
+        // hands, lamp, boots, luck, sense, backpack]. The company pays 1 000 coins per 1 kg of gold, so a full set
+        // of 60 purchases (x2.0 per level) costs 30 566 coins ≈ 30,6 kg of gold; the big mountain holds ~312 kg.
+        private static readonly int[] DefaultBasePrices = { 24, 21, 84, 120, 210, 360, 14, 33, 24, 33, 45, 18 };
         // The starting backpack is deliberately small (feedback 16.12.2026: a 250-piece sack let the player dig on
         // the surface for five minutes and then haul everything at once). 80 pieces + 40 per backpack card level.
         public const int BaseBackpackCapacity = 80;

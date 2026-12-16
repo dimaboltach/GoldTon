@@ -33,8 +33,9 @@ namespace GoldTon.World
         [SerializeField] private ParticleSystem _crusherSparks;
         [SerializeField] private Vector3 _truckParkedPosition;
         [SerializeField] private Vector3 _truckExitPosition;
-        [SerializeField] private float _truckTravelSeconds = 3.2f;
-        [SerializeField] private float _truckAwaySeconds = 1.2f;
+        [SerializeField] private float _truckTravelSeconds = 3.4f;
+        [SerializeField] private float _truckReturnSeconds = 4.2f;
+        [SerializeField] private float _truckAwaySeconds = 1.4f;
         [SerializeField] private float _drumDegreesPerSecond = 900f;
         [SerializeField] private float _progressWidth = 1.9f;
 
@@ -49,6 +50,23 @@ namespace GoldTon.World
         private bool _convoyActive;
         private float _convoyTimer;
         private Collider[] _truckColliders = new Collider[0];
+
+        // Forward-only loop route (feedback 16.12.2026: the truck used to reverse into the yard and vanished on a
+        // tiny road; now it leaves forward behind the hillock and comes back forward around the east turnaround lane).
+        private static readonly Vector3[] LeavePath =
+        {
+            new Vector3(0.6f, 0f, -29.2f), new Vector3(0.0f, 0f, -32.6f), new Vector3(-3.0f, 0f, -36.4f),
+            new Vector3(-5.3f, 0f, -40.8f), new Vector3(-5.8f, 0f, -45.8f), new Vector3(-5.1f, 0f, -50.0f),
+            new Vector3(-2.8f, 0f, -52.6f), new Vector3(0.2f, 0f, -53.2f)
+        };
+
+        private static readonly Vector3[] ReturnPath =
+        {
+            new Vector3(3.6f, 0f, -53.0f), new Vector3(6.2f, 0f, -50.4f), new Vector3(6.8f, 0f, -45.0f),
+            new Vector3(6.6f, 0f, -39.0f), new Vector3(6.5f, 0f, -34.0f), new Vector3(6.3f, 0f, -31.0f),
+            new Vector3(5.3f, 0f, -28.4f), new Vector3(3.2f, 0f, -27.0f), new Vector3(1.2f, 0f, -27.7f),
+            new Vector3(0.6f, 0f, -29.2f)
+        };
 
         public bool IsCrushing => _crushRemaining > 0f;
 
@@ -200,10 +218,9 @@ namespace GoldTon.World
                     continue;
                 }
 
-                float lane = (i % 2 == 0) ? -3.1f : 3.1f;
-                float z = _truckParkedPosition.z - 5.2f - ((i / 2) * 5.0f);
-                convoy.position = new Vector3(_truckParkedPosition.x + lane, 0f, z);
-                convoy.rotation = Quaternion.Euler(0f, _truckYaw, 0f);
+                float startU = (i + 1) * 0.24f;
+                convoy.position = CatmullRom(LeavePath, startU);
+                convoy.rotation = PathRotation(LeavePath, startU);
                 convoy.gameObject.SetActive(true);
                 Transform cargo = i < _convoyCargos.Length ? _convoyCargos[i] : null;
                 SetCargoVisible(cargo, _cargoBaseScale, 1f);
@@ -371,73 +388,99 @@ namespace GoldTon.World
         private void UpdateConvoy(float dt)
         {
             _convoyTimer += dt;
-            // Each truck starts 0.9 s after the previous one and drives 3.4 s to the exit; the whole convoy is gone by ~6 s.
-            const float stagger = 0.9f;
+            // Three loaded trucks leave one after another (0.85 s apart) along the forward route and vanish behind
+            // the hillock; the whole convoy is gone in ~5 s.
+            const float stagger = 0.85f;
             const float travel = 3.4f;
-            var convoyStarts = new Vector3[TruckCount];
-            int index = 0;
-            if (_truck != null)
+            const float hideAt = 0.86f;
+            var trucks = new Transform[TruckCount];
+            var cargos = new Transform[TruckCount];
+            trucks[0] = _truck;
+            cargos[0] = _cargo;
+            for (int i = 0; i < _convoyTrucks.Length && i + 1 < TruckCount; i++)
             {
-                convoyStarts[index] = _truckParkedPosition;
-                index++;
+                trucks[i + 1] = _convoyTrucks[i];
+                cargos[i + 1] = i < _convoyCargos.Length ? _convoyCargos[i] : null;
             }
 
-            for (int i = 0; i < _convoyTrucks.Length; i++)
-            {
-                if (_convoyTrucks[i] == null || index >= TruckCount)
-                {
-                    continue;
-                }
-
-                float lane = (i % 2 == 0) ? -3.1f : 3.1f;
-                float z = _truckParkedPosition.z - 5.2f - ((i / 2) * 5.0f);
-                convoyStarts[index] = new Vector3(_truckParkedPosition.x + lane, 0f, z);
-                index++;
-            }
-
-            bool anyLeaving = false;
             for (int t = 0; t < TruckCount; t++)
             {
-                Transform truck = t == 0 ? _truck : (t - 1 < _convoyTrucks.Length ? _convoyTrucks[t - 1] : null);
-                if (truck == null)
+                Transform truck = trucks[t];
+                if (truck == null || !truck.gameObject.activeSelf)
                 {
                     continue;
                 }
 
-                float local = Mathf.Clamp01((_convoyTimer - (t * stagger)) / travel);
-                if (local <= 0f)
+                float startU = t * 0.24f;
+                float local = startU + (Mathf.Max(0f, _convoyTimer - (t * stagger)) / travel) * (1f - startU);
+                if (local >= hideAt)
                 {
-                    anyLeaving = true;
-                    continue;
-                }
-
-                if (local < 1f)
-                {
-                    Vector3 from = convoyStarts[t];
-                    Vector3 to = new Vector3(_truckExitPosition.x + ((t - 1) * 1.6f), 0f, _truckExitPosition.z - 4f - (t * 3f));
-                    truck.position = Vector3.Lerp(from, to, Smooth(local));
-                    anyLeaving = true;
-                }
-                else
-                {
+                    // The truck disappeared behind the hillock.
                     truck.gameObject.SetActive(false);
+                    if (cargos[t] != null)
+                    {
+                        cargos[t].gameObject.SetActive(false);
+                    }
+
+                    continue;
                 }
+
+                float u = Mathf.Clamp01(local);
+                truck.position = CatmullRom(LeavePath, u);
+                truck.rotation = PathRotation(LeavePath, u);
             }
 
-            if (!anyLeaving && _convoyTimer >= ((TruckCount - 1) * stagger) + travel)
+            if (_convoyTimer >= ((TruckCount - 1) * stagger) + (travel * 0.9f))
             {
                 _convoyActive = false;
                 _truckState = TruckState.Away;
                 SetTruckColliders(false);
                 SetCargoVisible(_cargo, _cargoBaseScale, 0f);
-                for (int i = 0; i < _convoyCargos.Length; i++)
+                for (int i = 0; i < _convoyTrucks.Length; i++)
                 {
-                    if (_convoyCargos[i] != null)
+                    if (_convoyTrucks[i] != null)
                     {
-                        _convoyCargos[i].gameObject.SetActive(false);
+                        _convoyTrucks[i].gameObject.SetActive(false);
                     }
                 }
             }
+        }
+
+        private static Vector3 CatmullRom(Vector3[] points, float t)
+        {
+            if (points == null || points.Length == 0)
+            {
+                return Vector3.zero;
+            }
+
+            if (points.Length == 1)
+            {
+                return points[0];
+            }
+
+            float scaled = Mathf.Clamp01(t) * (points.Length - 1);
+            int segment = Mathf.Min((int)scaled, points.Length - 2);
+            float u = scaled - segment;
+            Vector3 p0 = points[Mathf.Max(segment - 1, 0)];
+            Vector3 p1 = points[segment];
+            Vector3 p2 = points[segment + 1];
+            Vector3 p3 = points[Mathf.Min(segment + 2, points.Length - 1)];
+            return 0.5f * ((2f * p1) + ((-p0 + p2) * u) + ((2f * p0 - 5f * p1 + 4f * p2 - p3) * u * u) + ((-p0 + 3f * p1 - 3f * p2 + p3) * u * u * u));
+        }
+
+        private static Quaternion PathRotation(Vector3[] points, float t)
+        {
+            Vector3 before = CatmullRom(points, Mathf.Clamp01(t - 0.02f));
+            Vector3 after = CatmullRom(points, Mathf.Clamp01(t + 0.02f));
+            Vector3 tangent = after - before;
+            tangent.y = 0f;
+            if (tangent.sqrMagnitude < 0.0001f)
+            {
+                tangent = Vector3.back;
+            }
+
+            // The truck model faces +X: LookRotation aligns +Z with the tangent, then rotate -90° around Y.
+            return Quaternion.LookRotation(tangent.normalized, Vector3.up) * Quaternion.Euler(0f, -90f, 0f);
         }
 
         private void UpdateTruck(float dt)
@@ -452,9 +495,11 @@ namespace GoldTon.World
                 case TruckState.Leaving:
                     _truckTimer += dt;
                     float leaveT = Mathf.Clamp01(_truckTimer / Mathf.Max(0.2f, _truckTravelSeconds));
-                    _truck.position = Vector3.Lerp(_truckParkedPosition, _truckExitPosition, Smooth(leaveT));
+                    _truck.position = CatmullRom(LeavePath, leaveT);
+                    _truck.rotation = PathRotation(LeavePath, leaveT);
                     if (leaveT >= 1f)
                     {
+                        // Hidden behind the hillock.
                         _truckState = TruckState.Away;
                         _truckTimer = 0f;
                         SetCargoVisible(_cargo, _cargoBaseScale, 0f);
@@ -470,17 +515,20 @@ namespace GoldTon.World
                         _truckState = TruckState.Arriving;
                         _truckTimer = 0f;
                         _truck.gameObject.SetActive(true);
-                        _truck.position = _truckExitPosition;
+                        _truck.position = CatmullRom(ReturnPath, 0f);
+                        _truck.rotation = PathRotation(ReturnPath, 0f);
                         SetTruckColliders(true);
                     }
 
                     break;
                 case TruckState.Arriving:
                     _truckTimer += dt;
-                    float arriveT = Mathf.Clamp01(_truckTimer / Mathf.Max(0.2f, _truckTravelSeconds));
-                    _truck.position = Vector3.Lerp(_truckExitPosition, _truckParkedPosition, Smooth(arriveT));
+                    float arriveT = Mathf.Clamp01(_truckTimer / Mathf.Max(0.2f, _truckReturnSeconds));
+                    _truck.position = CatmullRom(ReturnPath, arriveT);
+                    _truck.rotation = PathRotation(ReturnPath, arriveT);
                     if (arriveT >= 1f)
                     {
+                        // Comes back forward around the turnaround lane and parks facing south again (ready to leave).
                         _truck.position = _truckParkedPosition;
                         _truck.rotation = Quaternion.Euler(0f, _truckYaw, 0f);
                         _truckState = TruckState.Parked;
