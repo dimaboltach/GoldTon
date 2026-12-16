@@ -83,7 +83,7 @@ namespace GoldTon.Editor
 
             PlayerSettings.productName = "Сердце горы";
             PlayerSettings.companyName = "GoldTon";
-            PlayerSettings.bundleVersion = "2.2.0";
+            PlayerSettings.bundleVersion = "2.3.0";
 
             BalanceConfig balance = EnsureBalanceConfig();
             Dictionary<string, Material> materials = EnsureMaterials();

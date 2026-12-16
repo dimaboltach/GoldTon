@@ -23,6 +23,16 @@ namespace GoldTon.Player
         private bool _isInitialized;
         private float _pitchDegrees;
         private float _verticalVelocity;
+        private Vector3 _horizontalVelocity;
+        private InputAction _crouchAction;
+        private bool _isCrouching;
+        private float _standHeight;
+        private float _crouchHeight;
+        private readonly Collider[] _headroomBuffer = new Collider[8];
+        private const float CrouchEyeHeight = 0.98f;
+        private const float CrouchSpeedMultiplier = 0.55f;
+        private const float AirControlAcceleration = 7f;
+        private const float CrouchTransitionSpeed = 4.5f;
         private Vector3 _cameraBaseLocalPosition;
         private float _shakeRemaining;
         private float _shakeDuration;
@@ -36,6 +46,21 @@ namespace GoldTon.Player
         public float SpeedMultiplier { get; set; } = 1f;
 
         public bool IsGrounded => _characterController != null && _characterController.isGrounded;
+
+        public bool IsCrouching => _isCrouching;
+
+        /// <summary>Current capsule height (shrinks when crouching).</summary>
+        public float CurrentHeight => _characterController != null ? _characterController.height : 0f;
+
+        /// <summary>Current camera eye height above the feet.</summary>
+        public float CurrentEyeHeight => _cameraBaseLocalPosition.y;
+
+        /// <summary>Horizontal velocity used for movement (kept while airborne: air momentum).</summary>
+        public Vector3 HorizontalVelocity => _horizontalVelocity;
+
+        public float StandHeight => _standHeight;
+
+        public float CrouchHeight => _crouchHeight;
 
         public float LookSensitivity
         {
@@ -62,8 +87,10 @@ namespace GoldTon.Player
             _characterController = GetComponent<CharacterController>();
             // The capsule reaches 0.32 m above the eye, so the camera near plane can never poke through rock
             // when standing under a low ceiling or against a freshly dug wall (the old see-through artifact).
-            _characterController.height = _balance.EyeHeight + 0.32f;
-            _characterController.center = new Vector3(0f, _characterController.height * 0.5f, 0f);
+            _standHeight = _balance.EyeHeight + 0.32f;
+            _crouchHeight = Mathf.Min(1.15f, _standHeight);
+            _characterController.height = _standHeight;
+            _characterController.center = new Vector3(0f, _standHeight * 0.5f, 0f);
             _characterController.stepOffset = 0.45f;
             _characterController.skinWidth = 0.04f;
             // High-FPS machines produce sub-millimetre per-frame moves; the default 1 mm threshold would drop them.
@@ -92,9 +119,13 @@ namespace GoldTon.Player
             _lookAction = new InputAction("Look", InputActionType.Value, "<Mouse>/delta", expectedControlType: "Vector2");
             _jumpAction = new InputAction("Jump", InputActionType.Button, "<Keyboard>/space");
             _jumpAction.performed += OnJumpPerformed;
+            _crouchAction = new InputAction("Crouch", InputActionType.Button);
+            _crouchAction.AddBinding("<Keyboard>/leftCtrl");
+            _crouchAction.AddBinding("<Keyboard>/c");
             _moveAction.Enable();
             _lookAction.Enable();
             _jumpAction.Enable();
+            _crouchAction.Enable();
             _isInitialized = true;
             LockCursor();
         }
@@ -138,6 +169,8 @@ namespace GoldTon.Player
 
             _pitchDegrees = Mathf.Clamp(pitchDegrees, -PitchClamp, PitchClamp);
             _verticalVelocity = 0f;
+            _horizontalVelocity = Vector3.zero;
+            _isCrouching = false;
             if (_cameraTransform != null)
             {
                 _cameraTransform.localRotation = Quaternion.Euler(_pitchDegrees, 0f, 0f);
@@ -214,6 +247,34 @@ namespace GoldTon.Player
 
         private void UpdateMovement()
         {
+            float dt = Time.deltaTime;
+            bool grounded = _characterController.isGrounded;
+
+            // Crouch: hold Ctrl (or C). Standing up again requires free headroom above the crouched capsule.
+            bool wantCrouch = _crouchAction != null && _crouchAction.IsPressed();
+            if (wantCrouch && !_isCrouching)
+            {
+                _isCrouching = true;
+            }
+            else if (!wantCrouch && _isCrouching && HasHeadroom())
+            {
+                _isCrouching = false;
+            }
+
+            float targetHeight = _isCrouching ? _crouchHeight : _standHeight;
+            if (Mathf.Abs(_characterController.height - targetHeight) > 0.001f)
+            {
+                float newHeight = Mathf.MoveTowards(_characterController.height, targetHeight, CrouchTransitionSpeed * dt);
+                _characterController.height = newHeight;
+                _characterController.center = new Vector3(0f, newHeight * 0.5f, 0f);
+            }
+
+            float targetEye = _isCrouching ? CrouchEyeHeight : _balance.EyeHeight;
+            if (_cameraTransform != null)
+            {
+                _cameraBaseLocalPosition.y = Mathf.MoveTowards(_cameraBaseLocalPosition.y, targetEye, CrouchTransitionSpeed * dt);
+            }
+
             Vector2 moveInput = _moveAction.ReadValue<Vector2>();
             Vector3 horizontal = (transform.right * moveInput.x) + (transform.forward * moveInput.y);
             if (horizontal.sqrMagnitude > 1f)
@@ -221,8 +282,8 @@ namespace GoldTon.Player
                 horizontal.Normalize();
             }
 
-            float speed = _balance.WalkSpeed * SpeedMultiplier;
-            bool grounded = _characterController.isGrounded;
+            float speed = _balance.WalkSpeed * SpeedMultiplier * (_isCrouching ? CrouchSpeedMultiplier : 1f);
+            Vector3 desired = horizontal * speed;
             if (grounded && _verticalVelocity < 0f)
             {
                 _verticalVelocity = -2f;
@@ -230,12 +291,27 @@ namespace GoldTon.Player
 
             if (_jumpRequested)
             {
-                if (grounded)
+                if (grounded && !_isCrouching)
                 {
                     _verticalVelocity = _jumpSpeed;
                 }
 
                 _jumpRequested = false;
+            }
+
+            // Horizontal motion:
+            //  - on the ground the character follows input directly (snappy start/stop);
+            //  - in the air the momentum is kept: releasing W does not stop you mid-flight, it only lets the
+            //    retained velocity bleed off slowly, while held input steers with limited air control.
+            if (grounded)
+            {
+                // Snappy, direct control on the ground (same feel as before, including a jump started on the same frame).
+                _horizontalVelocity = desired;
+            }
+            else
+            {
+                // In the air: retained momentum, only slow steering / bleed-off toward the held input.
+                _horizontalVelocity = Vector3.MoveTowards(_horizontalVelocity, desired, AirControlAcceleration * dt);
             }
 
             float verticalDt = Mathf.Min(Time.deltaTime, 0.05f);
@@ -244,9 +320,32 @@ namespace GoldTon.Player
                 _verticalVelocity += Gravity * verticalDt;
             }
 
-            Vector3 horizontalStep = horizontal * (speed * Time.deltaTime);
+            Vector3 horizontalStep = _horizontalVelocity * Time.deltaTime;
             Vector3 verticalStep = Vector3.up * (_verticalVelocity * verticalDt);
-            _characterController.Move(horizontalStep + verticalStep);
+            CollisionFlags flags = _characterController.Move(horizontalStep + verticalStep);
+            if ((flags & CollisionFlags.Above) != 0 && _verticalVelocity > 0f)
+            {
+                _verticalVelocity = 0f;
+            }
+        }
+
+        /// <summary>Can the capsule return to full standing height without clipping into a ceiling?</summary>
+        private bool HasHeadroom()
+        {
+            float radius = 0.33f;
+            Vector3 bottom = transform.position + (Vector3.up * (radius + 0.02f));
+            Vector3 top = transform.position + (Vector3.up * Mathf.Max(radius + 0.03f, _standHeight - radius - 0.02f));
+            int count = Physics.OverlapCapsuleNonAlloc(bottom, top, radius, _headroomBuffer, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < count; i++)
+            {
+                Collider other = _headroomBuffer[i];
+                if (other != null && !other.transform.IsChildOf(transform))
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         private void OnEnable()
@@ -256,6 +355,7 @@ namespace GoldTon.Player
                 _moveAction?.Enable();
                 _lookAction?.Enable();
                 _jumpAction?.Enable();
+                _crouchAction?.Enable();
             }
         }
 
@@ -264,6 +364,7 @@ namespace GoldTon.Player
             _moveAction?.Disable();
             _lookAction?.Disable();
             _jumpAction?.Disable();
+            _crouchAction?.Disable();
         }
 
         private void OnDestroy()
@@ -274,6 +375,7 @@ namespace GoldTon.Player
                 _jumpAction.Dispose();
             }
 
+            _crouchAction?.Dispose();
             _lookAction?.Dispose();
             _moveAction?.Dispose();
         }

@@ -453,6 +453,28 @@ namespace GoldTon.UI
             ScreenChanged?.Invoke();
         }
 
+        /// <summary>Modal windows close on a click outside the window: the window is a child of the full-screen layer.</summary>
+        private void RegisterBackdropClose(VisualElement layer, bool showCross)
+        {
+            layer.RegisterCallback<ClickEvent>(evt =>
+            {
+                if (evt.target == layer && (CurrentScreen == MenuScreen.Inventory || CurrentScreen == MenuScreen.Skills))
+                {
+                    CloseScreen();
+                }
+            });
+            if (!showCross)
+            {
+                return;
+            }
+
+            VisualElement closeButton = new Button(() => CloseScreen()) { text = "✕" };
+            closeButton.AddToClassList("modal-close");
+            closeButton.tooltip = "Закрыть (Esc)";
+            closeButton.RegisterCallback<ClickEvent>(evt => evt.StopPropagation());
+            layer.Add(closeButton);
+        }
+
         private void RestartGame()
         {
             Time.timeScale = 1f;
@@ -921,8 +943,8 @@ namespace GoldTon.UI
             VisualElement badge = Decor("coin-badge");
             badge.Add(Decor("coin-icon"));
             chip.Add(badge);
-            chip.Add(Lbl(HudFormatting.FormatInteger(coins), "win-chip-value"));
-            chip.Add(Lbl("монет", "win-chip-caption"));
+            chip.Add(Lbl(HudFormatting.FormatGoldCompact(coins), "win-chip-value"));
+            chip.Add(Lbl("золота", "win-chip-caption"));
             return chip;
         }
 
@@ -998,9 +1020,10 @@ namespace GoldTon.UI
         {
             PlayerProgression progression = _session.Progression;
             VisualElement layer = El("overlay-layer");
+            RegisterBackdropClose(layer, true);
             VisualElement window = El("window");
             window.AddToClassList("win-tab");
-            window.Add(BuildHead("СНАРЯЖЕНИЕ", "Улучшения покупаются за монеты и действуют сразу", BuildCoinsChip(_session.Coins)));
+            window.Add(BuildHead("СНАРЯЖЕНИЕ", "Улучшения покупаются за золото и действуют сразу", BuildCoinsChip(_session.Coins)));
 
             // Tools strip with current upgrade levels.
             VisualElement strip = Decor("tools-strip");
@@ -1095,9 +1118,9 @@ namespace GoldTon.UI
                     card.Add(Lbl(def.Role, "card-role"));
                 }
 
-                card.Add(Lbl($"Уровень {level} из {maxLevel}", "card-level"));
+                card.Add(Lbl($"Ур. {level} из {maxLevel}", "card-level"));
                 card.Add(Lbl("Сейчас: " + progression.DescribeUpgradeEffect(upgradeIndex, level), "card-effect"));
-                Label nextLabel = Lbl(isMax ? "Дальше улучшать некуда" : "Следующий уровень: " + progression.DescribeUpgradeNext(upgradeIndex, level), "card-next");
+                Label nextLabel = Lbl(isMax ? "Максимум" : "Дальше: " + progression.DescribeUpgradeNext(upgradeIndex, level), "card-next");
                 nextLabel.EnableInClassList("is-max", isMax);
                 card.Add(nextLabel);
 
@@ -1114,9 +1137,9 @@ namespace GoldTon.UI
                 {
                     VisualElement priceRow = Decor("price");
                     priceRow.Add(Decor("price-icon"));
-                    priceRow.Add(Lbl(HudFormatting.FormatInteger(price), "price-value"));
+                    priceRow.Add(Lbl(HudFormatting.FormatGoldCompact(price), "price-value"));
                     buy.Add(priceRow);
-                    Button buyButton = MakeButton(canBuy ? "Купить" : "Не хватает монет", canBuy ? "btn-primary" : null, () =>
+                    Button buyButton = MakeButton(canBuy ? "Купить" : "Не хватает золота", canBuy ? "btn-primary" : null, () =>
                     {
                         _selectedCard = visibleIndex;
                         BuySelectedCard();
@@ -1125,7 +1148,7 @@ namespace GoldTon.UI
                     buyCol.Add(buyButton);
                     if (!canBuy)
                     {
-                        buyCol.Add(Lbl("Не хватает " + HudFormatting.FormatInteger(missing) + " монет", "price-missing"));
+                        buyCol.Add(Lbl("Не хватает " + HudFormatting.FormatGoldCompact(missing), "price-missing"));
                     }
                 }
 
@@ -1135,7 +1158,7 @@ namespace GoldTon.UI
             }
 
             window.Add(cards);
-            window.Add(BuildFoot("Мир продолжает идти · монеты списываются сразу · апгрейды не сбрасываются", new[] { "TAB", "Закрыть" }, new[] { "ESC", "Назад" }));
+            window.Add(BuildFoot("Мир продолжает идти · золото списывается сразу · клик вне окна закрывает его", new[] { "TAB", "Закрыть" }, new[] { "ESC", "Назад" }));
             layer.Add(window);
             return layer;
         }
@@ -1146,9 +1169,10 @@ namespace GoldTon.UI
         {
             PlayerProgression progression = _session.Progression;
             VisualElement layer = El("overlay-layer");
+            RegisterBackdropClose(layer, true);
             VisualElement window = El("window");
             window.AddToClassList("win-skills");
-            window.Add(BuildHead("НАВЫКИ", "Очки дают уровни и закрытие участков · сброс бесплатный в любой момент"));
+            window.Add(BuildHead("НАВЫКИ", "Каждый ранг стоит всё больше очков · сброс бесплатный в любой момент"));
 
             VisualElement columns = Decor("skill-cols");
             for (int b = 0; b < PlayerProgression.SkillBranchCount; b++)
@@ -1172,7 +1196,7 @@ namespace GoldTon.UI
                 head.Add(Keycap(PlayerProgression.BranchKeys[b], true));
                 VisualElement progress = Decor("branch-progress");
                 progress.Add(Lbl($"{branchPoints} / {crownNeed} до венца", "branch-progress-main"));
-                progress.Add(Lbl(crownReady ? "венец доступен" : "пассивных очков", "branch-progress-sub"));
+                progress.Add(Lbl(crownReady ? "венец доступен" : "рангов в ветке", "branch-progress-sub"));
                 head.Add(progress);
                 branch.Add(head);
 
@@ -1189,6 +1213,9 @@ namespace GoldTon.UI
 
             window.Add(columns);
             window.Add(BuildSkillDetail(progression));
+            VisualElement crownHint = Decor("crown-hint");
+            crownHint.Add(Lbl("Венцы — активные навыки: Q «Забойный азарт» (8 с копать на 30 % быстрее) · F «Золотой глаз» (4 с чутьё на жилы, кристаллы и находки) · R «Второе дыхание» (8 с бежать и копать на 35 % быстрее). Открываются за 4 ранга в своей ветке и стоят 1 очко.", "crown-hint-text"));
+            window.Add(crownHint);
 
             VisualElement foot = Decor("win-foot");
             VisualElement points = Decor(null);
@@ -1262,7 +1289,7 @@ namespace GoldTon.UI
             body.Add(Lbl((crown ? "★ " : string.Empty) + def.Name, "node-name"));
             if (crown)
             {
-                string tag = rank > 0 ? "ВЕНЕЦ · ОТКРЫТ" : (crownAvailable ? "ВЕНЕЦ · ДОСТУПЕН ЗА 1 ОЧКО" : $"ВЕНЕЦ · НУЖНО {crownNeed} ОЧКА В ВЕТКЕ");
+                string tag = rank > 0 ? "ВЕНЕЦ · ОТКРЫТ" : (crownAvailable ? "ВЕНЕЦ · ДОСТУПЕН ЗА 1 ОЧКО" : $"ВЕНЕЦ · НУЖНО {crownNeed} РАНГА В ВЕТКЕ");
                 body.Add(Lbl(tag, "node-crown-tag"));
             }
 
@@ -1304,13 +1331,14 @@ namespace GoldTon.UI
             // Inline invest button right on the node: one click on "+" selects and invests a point.
             if (progression.CanInvestSkill(skillIndex, out _))
             {
-                Button addButton = MakeButton("+", "btn-primary", () =>
+                int nextCost = progression.GetNextSkillCost(skillIndex);
+                Button addButton = MakeButton(nextCost > 1 ? "+" + nextCost : "+", "btn-primary", () =>
                 {
                     _selectedSkill = skillIndex;
                     InvestSelectedSkill();
                 });
                 addButton.AddToClassList("node-add");
-                addButton.tooltip = "Вложить очко";
+                addButton.tooltip = nextCost > 1 ? $"Вложить {nextCost} очка" : "Вложить 1 очко";
                 addButton.RegisterCallback<ClickEvent>(evt => evt.StopPropagation());
                 node.Add(addButton);
             }
@@ -1363,7 +1391,7 @@ namespace GoldTon.UI
                 }
                 else if (branchPoints < crownNeed)
                 {
-                    nextText = $"Нужно {crownNeed} очка в ветке «{PlayerProgression.BranchNames[branchIndex]}» (вложено {branchPoints} / {crownNeed}).";
+                    nextText = $"Нужно {crownNeed} ранга в ветке «{PlayerProgression.BranchNames[branchIndex]}» (набрано {branchPoints} / {crownNeed}).";
                     warn = true;
                 }
                 else
@@ -1386,7 +1414,11 @@ namespace GoldTon.UI
             detail.Add(main);
 
             VisualElement side = Decor("skill-detail-side");
-            side.Add(Lbl(def.IsCrown && rank > 0 ? "Занято 1 очко" : "Стоимость: 1 очко", "skill-cost"));
+            int nextSkillCost = progression.GetNextSkillCost(_selectedSkill);
+            string costText = def.IsCrown && rank > 0
+                ? "Занято 1 очко"
+                : (nextSkillCost <= 0 ? "Максимум" : $"Стоимость: {nextSkillCost} " + (nextSkillCost == 1 ? "очко" : "очка"));
+            side.Add(Lbl(costText, "skill-cost"));
             string buttonText;
             if (def.IsCrown && rank > 0)
             {
@@ -1398,11 +1430,11 @@ namespace GoldTon.UI
             }
             else if (!canInvest)
             {
-                buttonText = def.IsCrown && branchPoints < crownNeed ? $"Нужно {crownNeed} очка в ветке" : (reason ?? "Недоступно");
+                buttonText = def.IsCrown && branchPoints < crownNeed ? $"Нужно {crownNeed} ранга в ветке" : (reason ?? "Недоступно");
             }
             else
             {
-                buttonText = "Вложить очко";
+                buttonText = nextSkillCost > 1 ? $"Вложить {nextSkillCost} очка" : "Вложить 1 очко";
             }
 
             Button investButton = MakeButton(buttonText, canInvest ? "btn-primary" : null, InvestSelectedSkill);

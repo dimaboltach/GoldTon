@@ -61,7 +61,7 @@ namespace GoldTon.Progression
         public int Index { get; }
         public int Branch { get; }
         public bool IsCrown { get; }
-        public int MaxRank => IsCrown ? 1 : 2;
+        public int MaxRank => IsCrown ? 1 : 5;
         public string Name { get; }
         public string ShortEffect { get; }
         public string Description { get; }
@@ -93,41 +93,46 @@ namespace GoldTon.Progression
         private static readonly int[] DefaultBasePrices = { 240, 210, 840, 1200, 2100, 3600, 135, 330, 240, 330, 450 };
         public const float DefaultPriceGrowth = 2.0f;
 
+        // Tool cards use the exact same icons as the HUD tool slots (card-icon--tool-* == icon-*.png),
+        // so a tool looks the same in the hotbar and in the upgrade window.
         private static readonly UpgradeDef[] UpgradeCatalog =
         {
-            new UpgradeDef(0, "pick", "Кирка", UpgradeTab.Tools, "card-icon--spade", "Универсальная: камень, порода, жилы"),
-            new UpgradeDef(1, "shovel", "Лопата", UpgradeTab.Tools, "card-icon--bucket", "Рыхлое: почва, песчаник, глина"),
-            new UpgradeDef(2, "jackhammer", "Отбойный молоток", UpgradeTab.Tools, "card-icon--mine", "Твёрдое: сланец, гранит, базальт"),
-            new UpgradeDef(3, "dynamite", "Динамит", UpgradeTab.Tools, "card-icon--chest", "Взрыв: сразу большой объём породы"),
-            new UpgradeDef(4, "drill", "Алмазный бур", UpgradeTab.Tools, "card-icon--stack", "Жилы и кристаллы: быстро и точно"),
-            new UpgradeDef(5, "cutter", "Плазменный резак", UpgradeTab.Tools, "card-icon--gold", "Гранит, базальт и Сердце горы"),
-            new UpgradeDef(6, "hands", "Руки", UpgradeTab.Tools, "card-icon--miner", "Подбор находок и самородков"),
-            new UpgradeDef(7, "lamp", "Фонарь", UpgradeTab.Mechanization, "card-icon--coins", "Чутьё к жилам и кристаллам, +золото жил"),
+            new UpgradeDef(0, "pick", "Кирка", UpgradeTab.Tools, "card-icon--tool-pick", "Универсальная: камень, жилы, порода"),
+            new UpgradeDef(1, "shovel", "Лопата", UpgradeTab.Tools, "card-icon--tool-shovel", "Рыхлое: почва, песчаник, глина"),
+            new UpgradeDef(2, "jackhammer", "Отбойник", UpgradeTab.Tools, "card-icon--tool-jack", "Твёрдое: сланец, гранит, базальт"),
+            new UpgradeDef(3, "dynamite", "Динамит", UpgradeTab.Tools, "card-icon--tool-dynamite", "Взрыв: сразу большой объём породы"),
+            new UpgradeDef(4, "drill", "Бур", UpgradeTab.Tools, "card-icon--tool-drill", "Жилы и кристаллы: быстро и точно"),
+            new UpgradeDef(5, "cutter", "Резак", UpgradeTab.Tools, "card-icon--tool-cutter", "Гранит, базальт и Сердце горы"),
+            new UpgradeDef(6, "hands", "Руки", UpgradeTab.Tools, "card-icon--tool-hands", "Подбор находок и самородков"),
+            new UpgradeDef(7, "lamp", "Фонарь", UpgradeTab.Mechanization, "card-icon--miner", "Шире чутьё к жилам, больше золота из жил"),
             new UpgradeDef(8, "boots", "Крепкая обувь", UpgradeTab.Mechanization, "card-icon--beach", "Быстрее ходьба, легче тяжёлые инструменты"),
-            new UpgradeDef(9, "luck", "Старательская жилка", UpgradeTab.Washing, "card-icon--gold", "+золото из любой породы"),
-            new UpgradeDef(10, "sense", "Золотое чутьё", UpgradeTab.Washing, "card-icon--stack", "+золото самородков и кристаллов")
+            new UpgradeDef(9, "luck", "Старательская жилка", UpgradeTab.Washing, "card-icon--gold", "Больше золота из любой породы"),
+            new UpgradeDef(10, "sense", "Золотое чутьё", UpgradeTab.Washing, "card-icon--stack", "Больше золота из самородков и кристаллов")
         };
+
+        // Point cost to raise a passive skill from rank r to r+1: the higher the rank, the more points it takes.
+        private static readonly int[] PassiveRankCosts = { 1, 1, 2, 2, 3 };
 
         private static readonly SkillNodeDef[] SkillCatalog =
         {
             // Branch 0: Руки (Q)
-            new SkillNodeDef(0, 0, false, "Хват", "+15 % к радиусу и +10 % к скорости подбора", "Радиус и скорость подбора самородков, кристаллов и находок: +15 % к радиусу и +10 % к скорости за ранг.", "+30 % к радиусу и +20 % к скорости подбора"),
-            new SkillNodeDef(1, 0, false, "Крепкий замах", "+8 % к силе удара и скорости копания", "Сила удара и скорость всех копающих инструментов: +8 % за ранг.", "+16 % к силе удара и скорости копания"),
-            new SkillNodeDef(2, 0, false, "Бережная добыча", "+4 % к золоту из породы", "Золото из любой разбитой породы: +4 % за ранг.", "+4 % к золоту из породы"),
-            new SkillNodeDef(3, 0, false, "Широкая жила", "+10 % к радиусу копания", "Радиус копания всех инструментов: +10 % за ранг.", "+10 % к радиусу копания"),
-            new SkillNodeDef(4, 0, true, "Забойный азарт", "Q: 8 с всё на 30 % быстрее; КД 60 с", "Q: 8 с все инструменты работают на 30 % быстрее; КД 60 с.", ""),
+            new SkillNodeDef(0, 0, false, "Хват", "+12 % радиус и +8 % скорость подбора за ранг", "Радиус подбора самородков, кристаллов и находок +12 %, скорость подбора +8 % за ранг. На 5 рангах: +60 % к радиусу и +40 % к скорости.", "+12 % к радиусу и +8 % к скорости подбора"),
+            new SkillNodeDef(1, 0, false, "Крепкий замах", "+8 % скорость и +6 % сила копания за ранг", "Скорость всех копающих инструментов +8 % и сила удара +6 % за ранг. На 5 рангах: +40 % к скорости и +30 % к силе.", "+8 % к скорости и +6 % к силе копания"),
+            new SkillNodeDef(2, 0, false, "Бережная добыча", "+2 % к золоту из породы за ранг", "Золото из любой разбитой породы +2 % за ранг. На 5 рангах: +10 %.", "+2 % к золоту из породы"),
+            new SkillNodeDef(3, 0, false, "Широкая жила", "+5 % к радиусу копания за ранг", "Радиус копания всех инструментов +5 % за ранг. На 5 рангах: +25 %.", "+5 % к радиусу копания"),
+            new SkillNodeDef(4, 0, true, "Забойный азарт", "Q: 8 с всё на 30 % быстрее; КД 60 с", "Активный венец ветки «Руки». Нажмите Q: на 8 секунд все инструменты работают на 30 % быстрее (перезарядка 60 с). Открывается за 4 ранга в ветке.", ""),
             // Branch 1: Чутьё (F)
-            new SkillNodeDef(5, 1, false, "Блеск", "+30 % к радиусу и яркости чутья", "Радиус и яркость подсветки рудных жил, кристаллов и находок: +30 % за ранг.", "+30 % к радиусу и яркости чутья"),
-            new SkillNodeDef(6, 1, false, "Богатая порода", "+25 % к шансу самородка из породы", "Шанс, что из разбитой породы выпадет самородок: +25 % за ранг.", "+25 % к шансу самородка"),
-            new SkillNodeDef(7, 1, false, "Старательская смекалка", "+25 % к получаемому опыту", "Получаемый опыт: +25 % за ранг.", "+25 % к опыту"),
-            new SkillNodeDef(8, 1, false, "Фарт", "+10 % к золоту самородков и кристаллов", "Золото самородков и кристаллов: +10 % за ранг.", "+10 % к золоту самородков и кристаллов"),
-            new SkillNodeDef(9, 1, true, "Золотой глаз", "F: 4 с чутьё на жилы, кристаллы и находки; КД 25 с", "F: на 4 с обостряет чутьё — показывает направление и расстояние до ближайших жил, кристаллов и находок; КД 25 с.", ""),
+            new SkillNodeDef(5, 1, false, "Блеск", "+20 % к радиусу чутья за ранг", "Радиус чутья к рудным жилам, кристаллам и находкам +20 % за ранг. На 5 рангах: +100 %.", "+20 % к радиусу чутья"),
+            new SkillNodeDef(6, 1, false, "Богатая порода", "+20 % к шансу самородка из породы за ранг", "Шанс, что из разбитой породы выпадет самородок, +20 % за ранг. На 5 рангах: +100 %.", "+20 % к шансу самородка"),
+            new SkillNodeDef(7, 1, false, "Старательская смекалка", "+10 % к опыту за ранг", "Получаемый опыт +10 % за ранг. На 5 рангах: +50 %.", "+10 % к опыту"),
+            new SkillNodeDef(8, 1, false, "Фарт", "+8 % к золоту самородков и кристаллов за ранг", "Золото самородков и кристаллов +8 % за ранг. На 5 рангах: +40 %.", "+8 % к золоту самородков и кристаллов"),
+            new SkillNodeDef(9, 1, true, "Золотой глаз", "F: 4 с чутьё на жилы, кристаллы и находки; КД 25 с", "Активный венец ветки «Чутьё». Нажмите F: на 4 секунды чутьё подскажет направление и расстояние до ближайших жил, кристаллов и находок (перезарядка 25 с). Открывается за 4 ранга в ветке.", ""),
             // Branch 2: Сноровка (R)
-            new SkillNodeDef(10, 2, false, "Лёгкий шаг", "+8 % к скорости ходьбы", "Скорость ходьбы: +8 % за ранг.", "+8 % к скорости ходьбы"),
-            new SkillNodeDef(11, 2, false, "Быстрая рука", "−15 % к задержке подбора и смены инструмента", "Скорость подбора самородков, кристаллов и находок: +15 % за ранг.", "+15 % к скорости подбора"),
-            new SkillNodeDef(12, 2, false, "Выдержка", "+15 % к длительности венцов", "Длительность активных венцов: +15 % за ранг.", "+15 % к длительности венцов"),
-            new SkillNodeDef(13, 2, false, "Кураж", "+5 % ко всему добытому золоту", "Всё добытое золото: +5 % за ранг.", "+5 % ко всему добытому золоту"),
-            new SkillNodeDef(14, 2, true, "Второе дыхание", "R: 8 с +35 % к скорости и инструментам; КД 45 с", "R: 8 с +35 % к скорости передвижения и работе инструментов; КД 45 с.", "")
+            new SkillNodeDef(10, 2, false, "Лёгкий шаг", "+3 % к скорости ходьбы за ранг", "Скорость ходьбы +3 % за ранг. На 5 рангах: +15 %.", "+3 % к скорости ходьбы"),
+            new SkillNodeDef(11, 2, false, "Быстрая рука", "+10 % к скорости подбора за ранг", "Скорость подбора самородков, кристаллов и находок +10 % за ранг. На 5 рангах: +50 %.", "+10 % к скорости подбора"),
+            new SkillNodeDef(12, 2, false, "Выдержка", "+8 % к длительности венцов за ранг", "Длительность активных венцов Q/F/R +8 % за ранг. На 5 рангах: +40 %.", "+8 % к длительности венцов"),
+            new SkillNodeDef(13, 2, false, "Кураж", "+2 % ко всему добытому золоту за ранг", "Всё добытое золото (из породы, самородков и кристаллов) +2 % за ранг. На 5 рангах: +10 %.", "+2 % ко всему добытому золоту"),
+            new SkillNodeDef(14, 2, true, "Второе дыхание", "R: 8 с +35 % к скорости и инструментам; КД 45 с", "Активный венец ветки «Сноровка». Нажмите R: на 8 секунд скорость передвижения и работа инструментов +35 % (перезарядка 45 с). Открывается за 4 ранга в ветке.", "")
         };
 
         public static readonly string[] BranchNames = { "Руки", "Чутьё", "Сноровка" };
@@ -202,7 +207,7 @@ namespace GoldTon.Progression
         public float PickupRadiusMeters => _balance.NuggetPickupRadiusMeters * (1f + (PickupRadiusBp / 10000f));
         public float PickupSeconds => EconomyRules.CalculateDurationSeconds(_balance.NuggetPickupSeconds, PickupSpeedBp);
         public float WalkSpeedMultiplier => 1f + (WalkSpeedBp / 10000f);
-        public int HoldDurationBonusBp => _skillRanks[12] * Math.Max(0, _balance.HoldDurationBonusBpPerRank);
+        public int HoldDurationBonusBp => _skillRanks[12] * 800;
 
         public int GetToolPowerBp(ToolId tool)
         {
@@ -434,6 +439,30 @@ namespace GoldTon.Progression
             return crownIndex >= 0 && crownIndex < SkillCount && GetSkillDef(crownIndex).IsCrown && _skillRanks[crownIndex] > 0;
         }
 
+        /// <summary>Points needed for the next rank of the skill (0 when maxed). Passive skills cost 1,1,2,2,3 for ranks 1..5; a crown costs 1.</summary>
+        public int GetNextSkillCost(int index)
+        {
+            if (index < 0 || index >= SkillCount)
+            {
+                return 0;
+            }
+
+            SkillNodeDef def = SkillCatalog[index];
+            int rank = _skillRanks[index];
+            if (rank >= def.MaxRank)
+            {
+                return 0;
+            }
+
+            return def.IsCrown ? 1 : PassiveRankCosts[rank];
+        }
+
+        /// <summary>Static cost of a passive rank (rank argument is the current rank: 0..4).</summary>
+        public static int PassiveRankCost(int currentRank)
+        {
+            return currentRank >= 0 && currentRank < PassiveRankCosts.Length ? PassiveRankCosts[currentRank] : 0;
+        }
+
         public bool CanInvestSkill(int index, out string reason)
         {
             reason = null;
@@ -452,13 +481,14 @@ namespace GoldTon.Progression
 
             if (def.IsCrown && BranchPoints(def.Branch) < CrownRequirementForBranch(_balance))
             {
-                reason = "Нужно 4 очка в ветке";
+                reason = "Нужно 4 ранга в ветке";
                 return false;
             }
 
-            if (FreePoints <= 0)
+            int cost = GetNextSkillCost(index);
+            if (FreePoints < cost)
             {
-                reason = "Нет свободных очков";
+                reason = cost > 1 ? $"Нужно {cost} очка" : "Нет свободных очков";
                 return false;
             }
 
@@ -472,8 +502,9 @@ namespace GoldTon.Progression
                 return false;
             }
 
+            int cost = GetNextSkillCost(index);
             _skillRanks[index]++;
-            _spentPoints++;
+            _spentPoints += cost;
             RecalculateBonuses();
             SkillChanged?.Invoke(index);
             Changed?.Invoke();
@@ -573,19 +604,19 @@ namespace GoldTon.Progression
             int fastHands = _skillRanks[11];
             int courage = _skillRanks[13];
 
-            PickupRadiusBp = (hands * 1000) + (grip * 1500);
-            PickupSpeedBp = (hands * 800) + (grip * 1000) + (fastHands * 1500);
-            DigRadiusBp = wide * 1000;
+            PickupRadiusBp = (hands * 1000) + (grip * 1200);
+            PickupSpeedBp = (hands * 800) + (grip * 800) + (fastHands * 1000);
+            DigRadiusBp = wide * 500;
             ToolSpeedSkillBp = swing * 800;
             ToolPowerSkillBp = swing * 600;
-            RockGoldBp = (careful * 400) + (luck * 600) + (courage * 500);
+            RockGoldBp = (careful * 200) + (luck * 600) + (courage * 200);
             VeinGoldBp = lamp * 600;
-            NuggetCrystalGoldBp = (sense * 1000) + (luckSkill * 1000) + (courage * 500);
-            WalkSpeedBp = (lightStep * 800) + (boots * 600);
+            NuggetCrystalGoldBp = (sense * 1000) + (luckSkill * 800) + (courage * 200);
+            WalkSpeedBp = (lightStep * 300) + (boots * 600);
             HeavyPenaltyReductionBp = boots * 1500;
-            XpBonusBp = savvy * 2500;
-            SenseRadiusBp = (lamp * 1000) + (shine * 3000);
-            NuggetChanceBonusBp = richRock * 2500;
+            XpBonusBp = savvy * 1000;
+            SenseRadiusBp = (lamp * 1000) + (shine * 2000);
+            NuggetChanceBonusBp = richRock * 2000;
             DynamiteRadiusBp = dynamite * 1000;
             DynamiteCooldownReductionBp = dynamite * 800;
             PickPowerBp = pick * 1000;

@@ -791,16 +791,16 @@ namespace GoldTon.World
             // Ten crystal geodes scattered through the big mountain (some sit on cave walls as crystal outcrops).
             Vector3[] geodes =
             {
-                new Vector3(6.0f, 23.0f, 12.0f),
-                new Vector3(13.5f, 9.5f, 14.5f),
-                new Vector3(-12.5f, 14.5f, 10.5f),
+                new Vector3(6.0f, 16.0f, 12.0f),
+                new Vector3(12.0f, 6.5f, 13.0f),
+                new Vector3(-10.5f, 8.5f, 8.5f),
                 new Vector3(-5.5f, 9.0f, 3.0f),
-                new Vector3(8.5f, 15.0f, 4.0f),
+                new Vector3(8.5f, 13.0f, 4.0f),
                 new Vector3(4.5f, 3.2f, -1.5f),
                 new Vector3(-14.5f, 5.0f, 8.5f),
-                new Vector3(1.5f, 27.5f, 9.0f),
-                new Vector3(15.5f, 4.0f, 7.0f),
-                new Vector3(-3.0f, 8.5f, 20.0f)
+                new Vector3(1.5f, 23.0f, 9.0f),
+                new Vector3(15.0f, 3.4f, 7.0f),
+                new Vector3(-3.0f, 7.0f, 19.0f)
             };
             float[] geodeRadii = { 1.6f, 1.9f, 1.8f, 2.2f, 2.1f, 2.0f, 1.8f, 1.5f, 1.7f, 1.9f };
 

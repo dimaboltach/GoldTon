@@ -198,7 +198,7 @@ namespace GoldTon.UI
 
             _keyHintsContainer.Clear();
             _keyHintsContainer.Add(BuildKeyColumn(new[] { new[] { "TAB", "Снаряжение" }, new[] { "K", "Навыки" }, new[] { "Q", "Азарт" }, new[] { "ESC", "Меню" } }));
-            _keyHintsContainer.Add(BuildKeyColumn(new[] { new[] { "F", "Глаз" }, new[] { "R", "Дыхание" }, new[] { "SPACE", "Прыжок" } }));
+            _keyHintsContainer.Add(BuildKeyColumn(new[] { new[] { "F", "Глаз" }, new[] { "R", "Дыхание" }, new[] { "SPACE", "Прыжок" }, new[] { "CTRL", "Присесть" } }));
         }
 
         private static VisualElement BuildKeyColumn(string[][] rows)
@@ -306,7 +306,7 @@ namespace GoldTon.UI
             _totalValue.text = HudFormatting.FormatGrams(totalGoldDg);
             if (_coinsValue != null)
             {
-                _coinsValue.text = HudFormatting.FormatInteger(coins);
+                _coinsValue.text = HudFormatting.FormatGoldCompact(coins);
             }
         }
 
@@ -365,7 +365,7 @@ namespace GoldTon.UI
             _totalValue.text = HudFormatting.FormatGrams(_session.TotalGoldDg);
             if (_coinsValue != null)
             {
-                _coinsValue.text = HudFormatting.FormatInteger(_session.Coins);
+                _coinsValue.text = HudFormatting.FormatGoldCompact(_session.Coins);
             }
 
             RefreshTotalBlock();

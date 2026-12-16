@@ -378,6 +378,35 @@ namespace GoldTon.Tests.EditMode
             Assert.That(counts[(int)RockMaterial.HeartGold], Is.GreaterThan(10));
         }
 
+        [Test]
+        public void Crystals_AreDeepInside_NotOnTheSurface()
+        {
+            var grid = new MountainGrid();
+            float minDepth = float.MaxValue;
+            float shallowCount = 0f;
+            Vector3 worst = Vector3.zero;
+            int total = 0;
+            for (int y = 0; y < MountainGrid.NY; y++)
+            {
+                for (int z = 0; z < MountainGrid.NZ; z++)
+                {
+                    for (int x = 0; x < MountainGrid.NX; x++)
+                    {
+                        if (grid.GetMaterial(x, y, z) != RockMaterial.Crystal) continue;
+                        total++;
+                        Vector3 w = MountainGrid.VoxelCenter(x, y, z);
+                        float depth = grid.GetSurfaceY(w.x, w.z) - w.y;
+                        if (depth < 3.5f) shallowCount++;
+                        if (depth < minDepth) { minDepth = depth; worst = w; }
+                    }
+                }
+            }
+
+            Debug.Log($"[Mountain] crystals total={total} shallow(<3.5m)={shallowCount} minDepth={minDepth:0.00} at {worst}");
+            Assert.That(total, Is.GreaterThan(800));
+            Assert.That(minDepth, Is.GreaterThanOrEqualTo(3.5f), $"Crystal at {worst} is only {minDepth:0.00} m below the surface; crystals must sit deep inside the mountain.");
+        }
+
         private static bool HasFloorBelow(MountainGrid grid, Vector3 position, float maxDistance)
         {
             for (float dy = 0.3f; dy <= maxDistance; dy += 0.25f)

@@ -111,6 +111,97 @@ namespace GoldTon.Tests.PlayMode
         }
 
         [UnityTest]
+        public IEnumerator Jump_KeepsAirMomentum_WhenMoveKeyIsReleasedMidFlight()
+        {
+            yield return WaitForGrounded(3f);
+            Assert.That(_characterController.isGrounded, Is.True, "Start on solid ground.");
+            Vector3 start = _walker.transform.position;
+
+            InputSystem.QueueStateEvent(_keyboard, new KeyboardState(Key.W, Key.Space));
+            InputSystem.Update();
+            yield return null;
+            // Release everything after a couple of frames in the air.
+            InputSystem.QueueStateEvent(_keyboard, new KeyboardState());
+            InputSystem.Update();
+            yield return null;
+            float releaseX = _walker.transform.position.x;
+            float releaseZ = _walker.transform.position.z;
+            float gameStart = Time.time;
+            float realDeadline = Time.realtimeSinceStartup + 4f;
+            while (Time.time - gameStart < 0.30f && Time.realtimeSinceStartup < realDeadline)
+            {
+                yield return null;
+            }
+
+            Vector3 now = _walker.transform.position;
+            float drift = Vector2.Distance(new Vector2(releaseX, releaseZ), new Vector2(now.x, now.z));
+            Assert.That(now.y, Is.GreaterThan(0.25f), "Should still be in the air.");
+            Assert.That(drift, Is.GreaterThan(0.35f), $"Releasing W in mid-air must keep horizontal momentum (drifted {drift:0.00} m in 0.3 s).");
+            Assert.That(Vector2.Distance(new Vector2(start.x, start.z), new Vector2(now.x, now.z)), Is.GreaterThan(0.4f));
+
+            InputSystem.QueueStateEvent(_keyboard, new KeyboardState());
+            InputSystem.Update();
+            yield return WaitForGrounded(4f);
+            // On landing the retained momentum stops as usual.
+            yield return null;
+            Vector3 landed = _walker.transform.position;
+            yield return null;
+            Vector3 after = _walker.transform.position;
+            Assert.That(Vector2.Distance(new Vector2(landed.x, landed.z), new Vector2(after.x, after.z)), Is.LessThan(0.05f), "No sliding after landing without input.");
+        }
+
+        [UnityTest]
+        public IEnumerator Crouch_OnCtrl_LowersCameraAndSpeed_ThenStandsUp()
+        {
+            yield return WaitForGrounded(3f);
+            float standEye = _walker.CurrentEyeHeight;
+            float standHeight = _walker.CurrentHeight;
+            Assert.That(_walker.IsCrouching, Is.False);
+
+            // On Windows the left Ctrl key is reported as Key.LeftCtrl under the Input System.
+            InputSystem.QueueStateEvent(_keyboard, new KeyboardState(Key.LeftCtrl));
+            InputSystem.Update();
+            float gameStart = Time.time;
+            float realDeadline = Time.realtimeSinceStartup + 4f;
+            while (Time.time - gameStart < 0.5f && Time.realtimeSinceStartup < realDeadline)
+            {
+                yield return null;
+            }
+
+            Assert.That(_walker.IsCrouching, Is.True, "Holding Ctrl must crouch.");
+            Assert.That(_walker.CurrentEyeHeight, Is.LessThan(standEye - 0.45f), "The camera drops when crouching.");
+            Assert.That(_walker.CurrentHeight, Is.LessThan(standHeight - 0.5f), "The capsule shrinks when crouching.");
+
+            // Walking while crouched is slower.
+            Vector3 crouchStart = _walker.transform.position;
+            InputSystem.QueueStateEvent(_keyboard, new KeyboardState(Key.LeftCtrl, Key.W));
+            InputSystem.Update();
+            gameStart = Time.time;
+            while (Time.time - gameStart < 0.45f && Time.realtimeSinceStartup < realDeadline)
+            {
+                yield return null;
+            }
+
+            float elapsed = Mathf.Max(0.01f, Time.time - gameStart);
+            Vector3 crouchEnd = _walker.transform.position;
+            float crouchSpeed = Vector2.Distance(new Vector2(crouchStart.x, crouchStart.z), new Vector2(crouchEnd.x, crouchEnd.z)) / elapsed;
+            Assert.That(crouchSpeed, Is.LessThan(2.8f), $"Crouched walking should be slower than 4,16 m/s (measured {crouchSpeed:0.00}).");
+
+            // Release Ctrl: stand back up.
+            InputSystem.QueueStateEvent(_keyboard, new KeyboardState());
+            InputSystem.Update();
+            gameStart = Time.time;
+            while (Time.time - gameStart < 0.5f && Time.realtimeSinceStartup < realDeadline)
+            {
+                yield return null;
+            }
+
+            Assert.That(_walker.IsCrouching, Is.False, "Releasing Ctrl stands the player up.");
+            Assert.That(_walker.CurrentEyeHeight, Is.GreaterThan(standEye - 0.05f), "Camera returns to full height.");
+            Assert.That(_walker.CurrentHeight, Is.GreaterThan(standHeight - 0.05f));
+        }
+
+        [UnityTest]
         public IEnumerator Space_JumpsToAboutApex_AndLandsBack()
         {
             float apex = 0f;

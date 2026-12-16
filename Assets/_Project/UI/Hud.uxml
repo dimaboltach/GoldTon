@@ -29,7 +29,7 @@
                     <ui:VisualElement name="coin-icon" class="coin-icon" picking-mode="Ignore" />
                 </ui:VisualElement>
                 <ui:VisualElement name="coins-column" class="coins-column" picking-mode="Ignore">
-                    <ui:Label name="coins-caption" text="монет" class="coins-caption" picking-mode="Ignore" />
+                    <ui:Label name="coins-caption" text="золото" class="coins-caption" picking-mode="Ignore" />
                     <ui:Label name="coins-value" text="0" class="coins-value" picking-mode="Ignore" />
                 </ui:VisualElement>
             </ui:VisualElement>

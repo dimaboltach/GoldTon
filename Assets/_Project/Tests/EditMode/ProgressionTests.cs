@@ -71,7 +71,7 @@ namespace GoldTon.Tests.EditMode
             Assert.That(PlayerProgression.GetUpgradeDef(7).TabName, Is.EqualTo("Снаряжение"));
             Assert.That(PlayerProgression.GetUpgradeDef(9).TabName, Is.EqualTo("Удача"));
             Assert.That(PlayerProgression.GetUpgradeDef(3).Name, Is.EqualTo("Динамит"));
-            Assert.That(PlayerProgression.GetUpgradeDef(5).Name, Is.EqualTo("Плазменный резак"));
+            Assert.That(PlayerProgression.GetUpgradeDef(5).Name, Is.EqualTo("Резак"));
 
             ledger.AddGold(100000L);
             Assert.That(progression.GetUpgradePrice(0), Is.EqualTo(240));
@@ -138,10 +138,10 @@ namespace GoldTon.Tests.EditMode
             Assert.That(progression.TryInvestSkill(4), Is.False, "Crown is one-time.");
 
             // Passive effects: pickup, gold, XP bonus, sense, nugget chance.
-            Assert.That(progression.PickupRadiusBp, Is.EqualTo(1500));
-            Assert.That(progression.RockGoldBp, Is.EqualTo(400));
+            Assert.That(progression.PickupRadiusBp, Is.EqualTo(1200));
+            Assert.That(progression.RockGoldBp, Is.EqualTo(200));
             Assert.That(progression.TryInvestSkill(5), Is.True);
-            Assert.That(progression.SenseRadiusBp, Is.EqualTo(3000));
+            Assert.That(progression.SenseRadiusBp, Is.EqualTo(2000));
             Assert.That(progression.TryResetSkills(), Is.True);
             Assert.That(progression.FreePoints, Is.EqualTo(6));
             Assert.That(progression.GetSkillRank(0), Is.EqualTo(0));
@@ -149,6 +149,61 @@ namespace GoldTon.Tests.EditMode
 
             progression.GrantBonusPoint();
             Assert.That(progression.EarnedPoints, Is.EqualTo(7));
+        }
+
+        [Test]
+        public void Skills_HaveFiveRanks_WithRisingPointCosts()
+        {
+            BalanceConfig balance = CreateBalance();
+            var ledger = new GoldLedger();
+            var progression = new PlayerProgression(balance, ledger);
+            progression.AddXp(50000); // level 18: 17 points
+            int startPoints = progression.FreePoints;
+            Assert.That(startPoints, Is.EqualTo(17));
+            Assert.That(PlayerProgression.GetSkillDef(0).MaxRank, Is.EqualTo(5), "Passive skills have 5 ranks, like upgrade cards.");
+            Assert.That(PlayerProgression.GetSkillDef(4).MaxRank, Is.EqualTo(1), "Crowns stay one-time.");
+            Assert.That(PlayerProgression.GetSkillDef(5).MaxRank, Is.EqualTo(5));
+
+            int[] costs = { 1, 1, 2, 2, 3 };
+            int spent = 0;
+            for (int rank = 0; rank < 5; rank++)
+            {
+                Assert.That(progression.GetNextSkillCost(0), Is.EqualTo(costs[rank]), $"Rank {rank + 1} cost.");
+                Assert.That(PlayerProgression.PassiveRankCost(rank), Is.EqualTo(costs[rank]));
+                Assert.That(progression.TryInvestSkill(0), Is.True);
+                spent += costs[rank];
+            }
+
+            Assert.That(progression.GetSkillRank(0), Is.EqualTo(5));
+            Assert.That(progression.FreePoints, Is.EqualTo(startPoints - spent), "Rising costs are charged from the point pool.");
+            Assert.That(progression.GetNextSkillCost(0), Is.EqualTo(0), "No next rank after 5.");
+            Assert.That(progression.TryInvestSkill(0), Is.False);
+            Assert.That(progression.PickupRadiusBp, Is.EqualTo(5 * 1200), "Rank 5 gives +60 % pickup radius.");
+
+            Assert.That(progression.TryResetSkills(), Is.True);
+            Assert.That(progression.FreePoints, Is.EqualTo(startPoints), "Reset refunds all spent points.");
+            Assert.That(progression.GetSkillRank(0), Is.EqualTo(0));
+
+            // Not enough points for a 2-point rank: the skill refuses and reports the cost.
+            var poor = new PlayerProgression(balance, new GoldLedger());
+            poor.AddXp(100); // level 2: 1 point
+            Assert.That(poor.TryInvestSkill(1), Is.True, "Rank 1 costs 1 point.");
+            Assert.That(poor.FreePoints, Is.EqualTo(0));
+            Assert.That(poor.GetNextSkillCost(1), Is.EqualTo(1));
+            Assert.That(poor.CanInvestSkill(1, out string reason), Is.False);
+            Assert.That(reason, Is.EqualTo("Нет свободных очков"));
+        }
+
+        [Test]
+        public void HudFormatting_CompactGold_UsesGramsAndKilograms()
+        {
+            Assert.That(GoldTon.UI.HudFormatting.FormatGoldCompact(240L), Is.EqualTo("24 г"));
+            Assert.That(GoldTon.UI.HudFormatting.FormatGoldCompact(136L), Is.EqualTo("13,6 г"));
+            Assert.That(GoldTon.UI.HudFormatting.FormatGoldCompact(3600L), Is.EqualTo("360 г"));
+            Assert.That(GoldTon.UI.HudFormatting.FormatGoldCompact(9990L), Is.EqualTo("999 г"));
+            Assert.That(GoldTon.UI.HudFormatting.FormatGoldCompact(12000L), Is.EqualTo("1,2 кг"));
+            Assert.That(GoldTon.UI.HudFormatting.FormatGoldCompact(300080L), Is.EqualTo("30 кг"));
+            Assert.That(GoldTon.UI.HudFormatting.FormatGoldCompact(12345L), Is.EqualTo("1,23 кг"));
         }
 
         [Test]
