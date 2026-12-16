@@ -359,14 +359,14 @@ namespace GoldTon.Tests.PlayMode
             yield return null;
 
             // A few frames into the dig the shovel is pushed into the ground (procedural dig animation).
-            float digProbeUntil = Time.realtimeSinceStartup + 0.06f;
-            while (Time.realtimeSinceStartup < digProbeUntil)
+            float digProbeUntil = Time.realtimeSinceStartup + 0.12f;
+            while (viewTools.DigPose < 0.12f && !_session.PlayerTools.HasShovelLoad && Time.realtimeSinceStartup < digProbeUntil)
             {
                 yield return null;
             }
 
             Assert.That(_session.PlayerTools.HasShovelLoad, Is.False, "Still digging: the load is not filled yet.");
-            Assert.That(viewTools.DigPose, Is.GreaterThan(0.05f), "Holding LMB must engage the shovel dig animation.");
+            Assert.That(viewTools.DigPose, Is.GreaterThan(0.08f), "Holding LMB must engage the shovel dig animation.");
             Assert.That(viewTools.ShovelPivotLocalPosition.y, Is.LessThan(-0.001f), "The dig animation lowers the shovel pivot.");
 
             float realUntil = Time.realtimeSinceStartup + 0.65f;

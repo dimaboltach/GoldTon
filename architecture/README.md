@@ -2,6 +2,7 @@
 
 Долговечные технические границы проекта. Игровая логика и числа — в
 `gamedesign/GDD.md` (v1.1); этапы — в `gamedesign/DEVELOPMENT_PLAN.md`.
+Состояние на 16.12.2026: этап 3 (MVP «Верховье», срезы 3.1–3.4) реализован.
 
 ## Стек
 
@@ -14,19 +15,32 @@
 
 ## Сцены и композиция
 
-- `Assets/_Project/Scenes/Act01_Verkhovye.unity` — игровая сцена «Верховье»
-  (пока это шаблонная сцена URP с камерой/светом; наполнение — этап 1).
+- `Assets/_Project/Scenes/Act01_Verkhovye.unity` — единственная игровая сцена
+  «Верховье» (собирается из кода `Act01SceneBuilder.Build()`, меню
+  `GoldTon/Act 01/Rebuild Scene (Style Pilot)`): 3 залежи 10×5 + богатый карман
+  3×1 на северном берегу (настил-рампа `NorthRamp`, проходимый `NorthBankTop`),
+  12 самородков, 3 площадки желобов, лагерь, лес, река с `WaterFlow`,
+  постобработка `StagePostProfile.asset` (Bloom/Vignette), `Dynamic`
+  (шаблоны кучи и мини-самородка, `GoldenFish`), `StageAudio`, `StageFx`,
+  `HUD` (`UIDocument` с `HudView` и `MenuView`), `PostVolume`.
 - `GameSession` на корне сцены — композиционный корень: держит `[SerializeField]`
   ссылки на объекты сцены и презентеры, создаёт обычные C#-правила и связывает
   их. Никаких статических синглтонов, `ServiceLocator`, `EventBus`, DI и
   `FindObjectOfType` в горячем коде.
 - MonoBehaviour — тонкий слой: ввод, `CharacterController`, коллайдеры,
-  триггеры, звук, частицы, UI-привязки. Детерминированные правила — обычные
-  C#-классы без зависимости от жизненного цикла Unity, тестируются в EditMode.
-- События — C#-события как свершившиеся факты (`GoldCredited`, `GoalCompleted`,
-  `LevelGained`, `UpgradePurchased`, `SkillChanged`, `CellChanged`,
-  `SluiceChanged`, `FishEventChanged`). Подписка/отписка — в `OnEnable`/`OnDisable`
-  владеющего объекта.
+  триггеры, звук, частицы, UI-привязки, view-модели. Детерминированные правила —
+  обычные C#-классы без зависимости от жизненного цикла Unity, тестируются в
+  EditMode: `EconomyRules`, `GoldLedger`, `DepositGrid`, `SluiceCycle`,
+  `PlayerProgression`, `GoalSystem`, `ActiveSkills`, `FishEvent`, `HeapStore`,
+  `SaveStore`/`SaveData`.
+- События — C#-события как свершившиеся факты: `GoldCredited`, `GoldChanged`,
+  `ToolChanged`, `HudStateChanged`, `SluiceChanged`, `CellChanged`,
+  `ProgressChanged`, `LevelGained`, `GoalCompleted`, `UpgradePurchased`,
+  `SkillChanged`, `ToastRequested`, `EffectsChanged`, `ToolUnlockChanged`,
+  `FishAppeared`/`FishEscaped`/`FishCaught`. Подписка/отписка — в
+  `OnEnable`/`OnDisable` владеющего объекта. UI обновляется только по событиям
+  (исключение — таймеры эффектов: `GameSession` поднимает `EffectsChanged` раз в
+  отображаемую секунду).
 
 ## Данные и экономика
 
@@ -37,9 +51,22 @@
 - Экономика — только целые: золото и монеты в `dg` (`long`, 1 г = 10 dg =
   10 монет), бонусы в `bp`, опыт в `int`. Формулы: `creditedDg`, длительность
   `base / (1 + Σbp / 10000)`, `xpFromGold = totalGoldDg / 10`.
-- `GameState` — снимок прогресса (валюта, уровни, апгрейды, навыки, цели,
-  состояние мира). Сохранение (вне этапа 1) — версионированный JSON (`JsonUtility`
-  + DTO), атомарная запись, `.bak`, миграции.
+- `SaveData` v1 (`GoldTon.Save`) — снимок прогресса (экономика, XP/уровни/очки,
+  апгрейды, ранги навыков, цели и счётчики, ячейки залежей, самородки, кучи,
+  желоб с загрузками/концентратом, рыбка, позиция/поворот игрока, время игры).
+  `SaveStore` — `Application.persistentDataPath/save_v1.json` +
+  `save_v1.bak.json`, временный файл + `File.Replace` (атомарно), откат на
+  `.bak`, при повреждении обоих — `Failed` (новая игра + тост), неизвестная
+  версия отклоняется. Загрузка — в `GameSession.Awake`, автосейв — по событиям,
+  каждые 30 с, при потере фокуса и выходе. Настройки (громкости,
+  чувствительность, инверсия Y, полный экран) — в `PlayerPrefs` (`gt_*`).
+  Незавершённая порция лотка возвращается в источник в снимке сохранения;
+  лихорадка/кулдауны не сохраняются.
+- Активные венцы и «лихорадка» — `ActiveSkills` (таймеры, КД с момента
+  активации, бонусы к скоростям/движению); эффективные скорости/выдача считаются
+  в `GameSession` (`PanWashSeconds`, `ShovelDigSeconds`, `SluiceWashSeconds`,
+  `CreditPanGold`, `TryAddSluiceLoad`, `TryCollectNugget`) с учётом
+  `ActiveSkills.ToolSpeedBonusBp` и `IsFeverActive`.
 
 ## Runtime UI
 
@@ -57,9 +84,36 @@
   (CC0/CC BY/OFL) по `gamedesign/GoldTon_Assets.md`; исходники загрузок —
   `Artifacts/downloads/` (вне git), лицензии — `Docs/licenses/`, журнал —
   `Docs/CREDITS.md`.
-- На этапе 1 ассеты не используются: серый прототип на примитивах и стандартных
-  URP-материалах.
+- Сцена использует ассеты `Assets/ThirdParty/` (Kenney Nature Kit, Quaternius,
+  OGA, ambientCG, Kenney Audio/Particles, game-icons.net, Rubik — в HTML).
+  Сгенерированные в проекте ассеты: `Assets/_Project/Art/Generated/`
+  (`GoldPan.asset`, `GoldPanSand.asset`, `HeapDome.asset`, `WaterRipples.png`),
+  материалы `Assets/_Project/Materials/Stage1/`. Иконки HUD — копии
+  `Assets/_Project/UI/Icons/`.
+- Шрифт UI Toolkit — встроенный (Rubik FontAsset скриптом не сохраняется;
+  остаётся долгом).
 
 ## Журнал персистентности
 
-_Пока пусто: сохранение появится на этапе 3 MVP; требования — GDD 14._
+- **Система:** сохранение одиночного слота MVP (`SaveStore`/`SaveData` v1).
+- **Что хранится:** экономика (`totalGoldDg`, `coins`), прогрессия (`xp`,
+  `level`, `earnedPoints`, `spentPoints`, `goldXpApplied`, уровни 5 апгрейдов,
+  ранги 15 навыков), цели (индекс, флаги, счётчики, `fishCaught`), мир (порции
+  ячеек 4 залежей, собранные самородки, динамические мини-самородки, кучи
+  с порциями, желоб: площадка, загрузки с остатком времени, концентрат,
+  `washedLoadsCount`), флаги первых использований/бонуса закрытия/кармана,
+  стадия и таймер рыбки, позиция/поворот игрока и камеры, время игры.
+- **Когда пишется:** цель, покупка, навык/сброс, установка/удаление желоба,
+  сбор концентрата, поимка рыбки, вскрытие кармана, каждые 30 с, потеря фокуса,
+  выход, «Выйти», периодический и явный `SaveNow`.
+- **Что не сохраняется:** лихорадка, активные венцы и кулдауны (сбрасываются),
+  незавершённая порция лотка (возвращается в источник в снимке), настройки
+  (отдельно в `PlayerPrefs`), выбранный инструмент (старт с рук).
+- **Восстановление:** `GameSession.Awake` → `SaveStore.Load()` → `ApplySaveData`
+  (правила восстанавливаются без событий, затем `Start` рассылает события HUD);
+  позиция игрока проверяется на границы и пересечение с геометрией, иначе
+  респавн у лагеря; при повреждённом сохранении — `.bak`, иначе новая игра с
+  тостом.
+- **Версия/миграции:** `version = 1`; несовпадение версии → загрузка отклоняется
+  (откат на `.bak` или новая игра); миграции для будущих версий — по мере
+  изменения схемы.

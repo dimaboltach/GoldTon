@@ -306,6 +306,18 @@ namespace GoldTon.Tests.EditMode
             {
                 Assert.That(anchor.transform.position.z, Is.LessThan(-1.4f));
             }
+
+            // Stage 3.4 polish wiring: river animation, post-processing profile, water ripple texture.
+            WaterFlow waterFlow = GameObject.Find("Environment").GetComponent<WaterFlow>();
+            Assert.That(waterFlow, Is.Not.Null, "WaterFlow (river animation) is missing.");
+            Assert.That(GameObject.Find("PostVolume"), Is.Not.Null, "Global post-processing volume is missing.");
+            ScriptableObject postProfile = AssetDatabase.LoadAssetAtPath<ScriptableObject>("Assets/_Project/Settings/StagePostProfile.asset");
+            Assert.That(postProfile, Is.Not.Null, "Post-processing profile asset is missing.");
+            Texture2D ripples = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/_Project/Art/Generated/WaterRipples.png");
+            Assert.That(ripples, Is.Not.Null, "Water ripple texture is missing.");
+            Material water = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Project/Materials/Stage1/Water.mat");
+            Assert.That(water, Is.Not.Null);
+            Assert.That(water.GetTexture("_BaseMap"), Is.Not.Null, "Water material must use the ripple texture for flow animation.");
         }
 
         [Test]

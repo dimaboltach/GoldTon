@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using GoldTon;
 using GoldTon.Audio;
 using GoldTon.Economy;
@@ -86,6 +87,11 @@ namespace GoldTon.Editor
         {
             AssetDatabase.Refresh();
 
+            // Release identity of the demo (window title, save folder under LocalLow/GoldTon/Намыть тонну).
+            PlayerSettings.productName = "Намыть тонну";
+            PlayerSettings.companyName = "GoldTon";
+            PlayerSettings.bundleVersion = "1.0.0";
+
             BalanceConfig balance = EnsureBalanceConfig();
             Dictionary<string, Material> materials = EnsureMaterials();
             Dictionary<string, Material> palette = BuildPalette(materials);
@@ -106,6 +112,16 @@ namespace GoldTon.Editor
             Light sun = ConfigureRenderSettings(materials);
             Transform environment = new GameObject("Environment").transform;
             BuildTerrain(environment, materials, palette);
+
+            // River animation: scrolling ripple texture + swaying foam strips.
+            Transform waterSurface = environment.Find("WaterSurface");
+            if (waterSurface != null)
+            {
+                WaterFlow waterFlow = environment.gameObject.AddComponent<WaterFlow>();
+                waterFlow.Configure(waterSurface.GetComponent<Renderer>(), environment.Find("FoamSouth"), environment.Find("FoamNorth"));
+            }
+
+            BuildPostProcessing(environment);
             BuildCamp(environment, materials, palette);
             BuildTreesAndRocks(environment, materials, palette);
 
@@ -367,6 +383,17 @@ namespace GoldTon.Editor
             materials["DepositSand"] = CreateLitFlat("DepositSand", "#DCC08A", 0f, 0.08f);
             materials["DepositGravel"] = CreateLitFlat("DepositGravel", "#A2A6A3", 0f, 0.12f);
             materials["Water"] = CreateLitFlat("Water", "#36808F", 0f, 0.93f, 0.74f);
+            Texture2D ripples = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/_Project/Art/Generated/WaterRipples.png");
+            if (ripples != null)
+            {
+                var waterTiling = new Vector2(8f, 2.5f);
+                materials["Water"].SetTexture("_BaseMap", ripples);
+                materials["Water"].SetTexture("_MainTex", ripples);
+                materials["Water"].SetTextureScale("_BaseMap", waterTiling);
+                materials["Water"].SetTextureScale("_MainTex", waterTiling);
+                EditorUtility.SetDirty(materials["Water"]);
+            }
+
             materials["Foam"] = CreateUnlitMaterial("Foam", "#E6F4EE", 0.32f);
 
             // Palette for models.
@@ -457,6 +484,7 @@ namespace GoldTon.Editor
             material.SetTexture("_BaseMap", null);
             material.DisableKeyword("_NORMALMAP");
             material.DisableKeyword("_EMISSION");
+            material.enableInstancing = true;
             ApplySurface(material, alpha < 1f);
             EditorUtility.SetDirty(material);
             return material;
@@ -490,6 +518,7 @@ namespace GoldTon.Editor
             material.SetColor("_Color", color);
             material.SetFloat("_Metallic", metallic);
             material.SetFloat("_Smoothness", smoothness);
+            material.enableInstancing = true;
             material.SetTexture("_BaseMap", colorTex);
             material.SetTexture("_MainTex", colorTex);
             material.SetTextureScale("_BaseMap", tiling);
@@ -638,6 +667,142 @@ namespace GoldTon.Editor
             if (type != null && cameraObject.GetComponent(type) == null)
             {
                 cameraObject.AddComponent(type);
+            }
+        }
+
+        private static void EnablePostProcessing(GameObject cameraObject)
+        {
+            Type camType = Type.GetType("UnityEngine.Rendering.Universal.UniversalAdditionalCameraData, Unity.RenderPipelines.Universal.Runtime");
+            if (camType == null)
+            {
+                return;
+            }
+
+            Component data = cameraObject.GetComponent(camType) ?? cameraObject.AddComponent(camType);
+            PropertyInfo property = camType.GetProperty("renderPostProcessing");
+            if (property != null && property.CanWrite)
+            {
+                property.SetValue(data, true);
+            }
+            else
+            {
+                FieldInfo field = camType.GetField("m_RenderPostProcessing", BindingFlags.Instance | BindingFlags.NonPublic);
+                field?.SetValue(data, true);
+            }
+
+            EditorUtility.SetDirty(data);
+        }
+
+        /// <summary>
+        /// Global URP post-processing volume (GDD 15.5: light bloom for gold, soft vignette).
+        /// Created via reflection because Game.Editor references only Game.Runtime, not the URP assemblies.
+        /// </summary>
+        private static void BuildPostProcessing(Transform parent)
+        {
+            Type profileType = Type.GetType("UnityEngine.Rendering.VolumeProfile, Unity.RenderPipelines.Core.Runtime");
+            Type volumeType = Type.GetType("UnityEngine.Rendering.Volume, Unity.RenderPipelines.Core.Runtime");
+            if (profileType == null || volumeType == null)
+            {
+                Debug.LogWarning("[Act01SceneBuilder] URP Volume types not found: post-processing profile skipped.");
+                return;
+            }
+
+            const string profilePath = "Assets/_Project/Settings/StagePostProfile.asset";
+            var profile = AssetDatabase.LoadAssetAtPath(profilePath, profileType) as ScriptableObject;
+            bool created = false;
+            if (profile == null)
+            {
+                profile = ScriptableObject.CreateInstance(profileType);
+                AssetDatabase.CreateAsset(profile, profilePath);
+                created = true;
+            }
+
+            if (created)
+            {
+                MethodInfo add = profileType.GetMethod("Add", new[] { typeof(Type), typeof(bool) }) ?? profileType.GetMethod("Add", new[] { typeof(Type) });
+                ScriptableObject bloom = AddVolumeOverride(profile, add, "UnityEngine.Rendering.Universal.Bloom, Unity.RenderPipelines.Universal.Runtime");
+                SetVolumeParameter(bloom, "intensity", 0.38f);
+                SetVolumeParameter(bloom, "threshold", 0.95f);
+                SetVolumeParameter(bloom, "scatter", 0.55f);
+
+                ScriptableObject vignette = AddVolumeOverride(profile, add, "UnityEngine.Rendering.Universal.Vignette, Unity.RenderPipelines.Universal.Runtime");
+                SetVolumeParameter(vignette, "intensity", 0.2f);
+                SetVolumeParameter(vignette, "smoothness", 0.38f);
+
+                EditorUtility.SetDirty(profile);
+            }
+
+            var volumeObject = new GameObject("PostVolume");
+            volumeObject.transform.SetParent(parent, false);
+            Component volume = volumeObject.AddComponent(volumeType);
+            PropertyInfo isGlobal = volumeType.GetProperty("isGlobal");
+            isGlobal?.SetValue(volume, true);
+            PropertyInfo sharedProfile = volumeType.GetProperty("sharedProfile");
+            if (sharedProfile != null && sharedProfile.CanWrite)
+            {
+                sharedProfile.SetValue(volume, profile);
+            }
+            else
+            {
+                FieldInfo profileField = volumeType.GetField("m_SharedProfile", BindingFlags.Instance | BindingFlags.NonPublic) ?? volumeType.GetField("sharedProfile", BindingFlags.Instance | BindingFlags.Public);
+                profileField?.SetValue(volume, profile);
+            }
+
+            FieldInfo priority = volumeType.GetField("priority", BindingFlags.Instance | BindingFlags.Public);
+            priority?.SetValue(volume, 0f);
+        }
+
+        private static ScriptableObject AddVolumeOverride(ScriptableObject profile, MethodInfo add, string componentTypeName)
+        {
+            if (add == null)
+            {
+                return null;
+            }
+
+            Type componentType = Type.GetType(componentTypeName);
+            if (componentType == null)
+            {
+                return null;
+            }
+
+            object result = add.GetParameters().Length == 2
+                ? add.Invoke(profile, new object[] { componentType, true })
+                : add.Invoke(profile, new object[] { componentType });
+            if (result is ScriptableObject component)
+            {
+                component.hideFlags = HideFlags.HideInInspector | HideFlags.HideInHierarchy;
+                AssetDatabase.AddObjectToAsset(component, profile);
+                return component;
+            }
+
+            return null;
+        }
+
+        private static void SetVolumeParameter(ScriptableObject component, string fieldName, float value)
+        {
+            if (component == null)
+            {
+                return;
+            }
+
+            FieldInfo field = component.GetType().GetField(fieldName, BindingFlags.Public | BindingFlags.Instance);
+            object parameter = field?.GetValue(component);
+            if (parameter == null)
+            {
+                return;
+            }
+
+            MethodInfo overrideMethod = parameter.GetType().GetMethod("Override", new[] { typeof(float) });
+            if (overrideMethod != null)
+            {
+                overrideMethod.Invoke(parameter, new object[] { value });
+                return;
+            }
+
+            PropertyInfo valueProperty = parameter.GetType().GetProperty("value");
+            if (valueProperty != null && valueProperty.CanWrite)
+            {
+                valueProperty.SetValue(parameter, value);
             }
         }
 
@@ -1263,6 +1428,7 @@ namespace GoldTon.Editor
             cameraComponent.farClipPlane = 140f;
             cameraObject.AddComponent<AudioListener>();
             AddUrpCameraData(cameraObject);
+            EnablePostProcessing(cameraObject);
 
             // First-person view models (decor only, view layer = Ignore Raycast).
             // The wooden gold pan is a generated mesh (the Quaternius "Pan" was a frying pan with a long handle).

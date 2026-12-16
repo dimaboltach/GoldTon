@@ -603,8 +603,6 @@
     margin-top: 7px;
 }
 
-.kh-col .kh-row:first-child { margin-top: 0; }
-
 .kh-text {
     font-size: 14.5px;
     -unity-font-style: bold;

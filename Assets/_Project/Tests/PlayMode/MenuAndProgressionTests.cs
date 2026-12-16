@@ -420,6 +420,78 @@ namespace GoldTon.Tests.PlayMode
         }
 
         [UnityTest]
+        public IEnumerator FullGoalChain_ReachesFinalScreen_AndPlayMoreReturnsToWorld()
+        {
+            // Goals 1-2: five nuggets + 50 g washed with the pan.
+            PlayModeTestUtils.UnlockShovelAndSluice(_session);
+            yield return null;
+            Assert.That(_session.Goals.ActiveIndex, Is.EqualTo(2));
+
+            // Goal 3: install the sluice and wash 3 loads.
+            Assert.That(_session.TryEnterBuildMode(), Is.True);
+            Assert.That(_session.TryInstallSluice(_session.Anchors[0]), Is.True);
+            Assert.That(_session.TryAddSluiceLoad(50L), Is.True);
+            Assert.That(_session.TryAddSluiceLoad(50L), Is.True);
+            Assert.That(_session.TryAddSluiceLoad(50L), Is.True);
+            Time.timeScale = 20f;
+            float until = Time.realtimeSinceStartup + 6f;
+            while (!_session.Goals.IsCompleted(2) && Time.realtimeSinceStartup < until)
+            {
+                yield return null;
+            }
+
+            Time.timeScale = 1f;
+            yield return null;
+            Assert.That(_session.Goals.IsCompleted(2), Is.True, "Goal 3 (sluice + 3 fully washed loads) must be completed.");
+            Assert.That(_session.Goals.ActiveIndex, Is.EqualTo(3));
+
+            // Goal 4: buy any upgrade. Goal 5: take at least one portion from the rich pocket.
+            Assert.That(_session.Progression.TryBuyUpgrade(0), Is.True);
+            Assert.That(_session.Goals.IsCompleted(3), Is.True, "Goal 4 completes right after the purchase.");
+            yield return null;
+            Transform environment = GameObject.Find("Environment").transform;
+            Assert.That(environment.Find("RichHint").gameObject.activeSelf, Is.True, "Goal 4 reveals the sparkles at the old roots.");
+
+            Assert.That(_session.TakePanPortionFromCell(3, 0), Is.GreaterThan(0L));
+            yield return null;
+            Assert.That(_session.Goals.IsCompleted(4), Is.True, "Goal 5 completes when the rich pocket is opened.");
+            Assert.That(environment.Find("RichHint").gameObject.activeSelf, Is.False, "Sparkles disappear once the rich nest is opened.");
+
+            // Goal 6: invest the first skill point.
+            Assert.That(_session.Progression.TryInvestSkill(3), Is.True);
+            yield return null;
+            Assert.That(_session.Goals.IsCompleted(5), Is.True, "Goal 6 completes after the first point is invested.");
+            Assert.That(_session.Goals.ActiveIndex, Is.EqualTo(6));
+
+            // Goal 7: reach 1 000,0 g of mined gold → final screen after the 0.6 s pause, +100 XP and +1 skill point.
+            long remaining = _session.Balance.GoalGoldDg - _session.TotalGoldDg;
+            Assert.That(remaining, Is.GreaterThan(0L));
+            _session.CreditGold(remaining);
+            yield return null;
+            Assert.That(_session.Goals.AllDone, Is.True);
+            Assert.That(_session.Goals.CompletedCount, Is.EqualTo(7));
+            Assert.That(_session.Progression.Level, Is.EqualTo(6));
+            Assert.That(_session.Progression.EarnedPoints, Is.EqualTo(6), "5 level points + 1 point for closing the Verkhovye (GDD 9.1).");
+
+            yield return new WaitForSecondsRealtime(1.0f);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Final), "The final screen opens by itself after the 7th goal.");
+            Assert.That(Time.timeScale, Is.EqualTo(0f));
+            Assert.That(_root.Q<Label>(className: "final-title").text, Is.EqualTo("Ты прошёл демку!"));
+            Assert.That(LabelTexts(_root.Q("overlay-root")), Does.Contain("нет"), "The fish stat shows 'нет' when the fish was not caught.");
+
+            // «Играть ещё» returns to the same world in free-play mode.
+            yield return PressKey(Key.Enter);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None));
+            Assert.That(Time.timeScale, Is.EqualTo(1f));
+            Assert.That(_session.IsMenuOpen, Is.False);
+            Assert.That(_walker.IsCursorLocked, Is.True);
+            Assert.That(_root.Q<Label>("goal-eyebrow").text, Is.EqualTo("ЦЕЛЬ 7/7 · ТОННА? ПОКА КИЛОГРАММ"));
+            Assert.That(_root.Q<Label>("goal-text").text, Is.EqualTo("Верховье пройдено"));
+            Assert.That(_root.Q<Label>("context-hint").text, Does.StartWith("Верховье пройдено"));
+            Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo("1 000,0"));
+        }
+
+        [UnityTest]
         public IEnumerator SaveLoad_PersistsProgressAndWorldAcrossReload()
         {
             PlayModeTestUtils.UnlockShovelAndSluice(_session);
