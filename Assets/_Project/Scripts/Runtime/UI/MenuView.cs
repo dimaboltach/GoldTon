@@ -150,8 +150,8 @@ namespace GoldTon.UI
                 return;
             }
 
-            // QA flag (like -noHud): previews the final screen without playing to 1 kg. Five nuggets,
-            // 50 g washed with the pan and the rest of the 1 000 g goal are credited so the stats are not empty.
+            // QA flag (like -noHud): previews the final screen without playing to 20 kg. Five nuggets,
+            // 50 g washed with the pan and the rest of the 20 000 g Porog goal are credited so the stats are not empty.
             int collected = 0;
             NuggetView[] nuggets = _session.Nuggets;
             for (int i = 0; i < nuggets.Length && collected < _session.Balance.GoalNuggets; i++)
@@ -163,7 +163,7 @@ namespace GoldTon.UI
             }
 
             _session.CreditPanGold(_session.Balance.GoalPanGoldDg);
-            long remaining = _session.Balance.GoalGoldDg - _session.TotalGoldDg;
+            long remaining = Math.Max(_session.Balance.GoalGoldDg, _session.Balance.GoalAct2GoldDg) - _session.TotalGoldDg;
             if (remaining > 0L)
             {
                 _session.CreditGold(remaining);
@@ -1544,7 +1544,7 @@ namespace GoldTon.UI
             Button continueButton = MakeButton("Продолжить", "btn-primary btn-lg", CloseScreen);
             continueButton.AddToClassList("menu-continue");
             top.Add(continueButton);
-            top.Add(Lbl("Верховье · демо · v1.0", "menu-version"));
+            top.Add(Lbl("Верховье и Порог · v1.1", "menu-version"));
             window.Add(top);
 
             window.Add(Lbl("ЗВУК", "menu-section-title"));
@@ -1602,7 +1602,7 @@ namespace GoldTon.UI
                 VisualElement confirm = El("confirm");
                 VisualElement textCol = Decor("confirm-text");
                 textCol.Add(Lbl("Начать заново?", "confirm-line"));
-                textCol.Add(Lbl("Весь прогресс «Верховья» будет потерян: золото, улучшения и навыки.", "confirm-line"));
+                textCol.Add(Lbl("Весь прогресс будет потерян: золото, улучшения и навыки.", "confirm-line"));
                 confirm.Add(textCol);
                 Button cancelButton = MakeButton("Отмена", "btn-ghost btn-sm", () =>
                 {
@@ -1729,9 +1729,9 @@ namespace GoldTon.UI
             PlayerProgression progression = _session.Progression;
             VisualElement layer = Decor("final-layer");
             VisualElement inner = Decor("final-inner");
-            inner.Add(Lbl("ВЕРХОВЬЕ ПРОЙДЕНО", "final-eyebrow"));
-            inner.Add(Lbl("Ты прошёл демку!", "final-title"));
-            inner.Add(Lbl($"Верховье пройдено · Намыто {HudFormatting.FormatGrams(_session.TotalGoldDg)} г", "final-sub"));
+            inner.Add(Lbl("ПОРОГ ПРОЙДЕН", "final-eyebrow"));
+            inner.Add(Lbl("Порог пройден!", "final-title"));
+            inner.Add(Lbl($"Верховье и Порог пройдены · Намыто {HudFormatting.FormatGrams(_session.TotalGoldDg)} г", "final-sub"));
 
             VisualElement stats = Decor("final-stats");
             int collectedNuggets = 0;
@@ -1791,7 +1791,7 @@ namespace GoldTon.UI
                 VisualElement confirm = El("confirm final-confirm");
                 VisualElement confirmText = Decor("confirm-text");
                 confirmText.Add(Lbl("Начать заново?", "confirm-line"));
-                confirmText.Add(Lbl("Весь прогресс «Верховья» и сохранение будут удалены.", "confirm-line"));
+                confirmText.Add(Lbl("Весь прогресс и сохранение будут удалены.", "confirm-line"));
                 confirm.Add(confirmText);
                 Button cancelButton = MakeButton("Отмена", "btn-ghost btn-sm", () =>
                 {
@@ -1806,7 +1806,7 @@ namespace GoldTon.UI
                 inner.Add(confirm);
             }
 
-            inner.Add(Lbl("Дальше — «Порог» и путь к тонне. Продолжение — в полной версии.", "final-note"));
+            inner.Add(Lbl("Дальше — «Старое русло» и путь к тонне. Продолжение — в следующих обновлениях.", "final-note"));
             layer.Add(inner);
             return layer;
         }

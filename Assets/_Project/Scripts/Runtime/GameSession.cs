@@ -45,6 +45,7 @@ namespace GoldTon
         [SerializeField] private Transform _dynamicRoot;
         [SerializeField] private NuggetView _nuggetTemplate;
         [SerializeField] private GameObject _richHint;
+        [SerializeField] private GameObject _act2Gate;
         [SerializeField] private Vector3 _respawnPosition = new Vector3(-6.9f, 0.02f, -2.9f);
         [SerializeField] private float _respawnYaw = 20f;
 
@@ -66,6 +67,7 @@ namespace GoldTon
         private bool _shovelUsed;
         private bool _sluiceUsed;
         private bool _closingBonusGranted;
+        private bool _porogBonusGranted;
         private bool _richNestOpened;
         private float _playTimeSeconds;
         private float _autosaveTimer;
@@ -217,6 +219,9 @@ namespace GoldTon
 
         public float HydromonitorBurstCooldownSeconds => _balance.HydromonitorBurstCooldownSeconds;
 
+        /// <summary>Gold target shown on the HUD: 1 kg in the Verkhovye, 20 kg once the Porog (Act 2) is open.</summary>
+        public long DisplayGoalGoldDg => _goals != null && _goals.IsCompleted(6) && _balance != null ? _balance.GoalAct2GoldDg : (_balance != null ? _balance.GoalGoldDg : 10000L);
+
         private int ToolSpeedBonusBp => _activeSkills != null ? _activeSkills.ToolSpeedBonusBp : 0;
 
         public void Configure(
@@ -248,6 +253,12 @@ namespace GoldTon
             _dynamicRoot = dynamicRoot;
             _nuggetTemplate = nuggetTemplate;
             _richHint = richHint;
+        }
+
+        /// <summary>Boulder jam between the Verkhovye and the Porog: blocks the valley until the 1 kg goal is closed.</summary>
+        public void ConfigureAct2Gate(GameObject gate)
+        {
+            _act2Gate = gate;
         }
 
         /// <summary>Fallback spawn point near the camp (used for a new game and for invalid saved positions).</summary>
@@ -415,6 +426,12 @@ namespace GoldTon
 
         public long TakePanPortionFromCell(int depositIndex, int cellIndex)
         {
+            // Material rules (GDD 6.2): the pan never takes clay, and dense gravel must be softened first.
+            if (depositIndex < 0 || depositIndex >= _depositGrids.Length || !_depositGrids[depositIndex].CanPanTake(cellIndex))
+            {
+                return 0L;
+            }
+
             long goldDg = _depositGrids[depositIndex].TakePanPortion(cellIndex);
             if (goldDg > 0)
             {
@@ -461,6 +478,7 @@ namespace GoldTon
 
             _deposits[depositIndex].RefreshCell(cellIndex);
             CellChanged?.Invoke(depositIndex, cellIndex);
+            _goals?.RegisterSoften();
             return true;
         }
 
@@ -527,6 +545,13 @@ namespace GoldTon
 
         public long TakeShovelLoadFromCell(int depositIndex, int cellIndex, out int portionsTaken)
         {
+            portionsTaken = 0;
+            // Hard clay / dense gravel has to be softened (hydromonitor or ejector air blast) before the shovel bites.
+            if (depositIndex < 0 || depositIndex >= _depositGrids.Length || !_depositGrids[depositIndex].CanShovelTake(cellIndex))
+            {
+                return 0L;
+            }
+
             long goldDg = _depositGrids[depositIndex].TakeShovelLoad(cellIndex, _balance.ShovelLoadPortions, out portionsTaken);
             if (goldDg > 0)
             {
@@ -1129,11 +1154,13 @@ namespace GoldTon
                 goalPurchases = _goals.Purchases,
                 goalSkillPointsSpent = _goals.SkillPointsSpent,
                 goalTotalGoldDg = _goals.TotalGoldDg,
+                goalSoftenRegistered = _goals.SoftenRegistered,
                 fishCaught = _goals.FishCaught,
                 panUsed = _panUsed,
                 shovelUsed = _shovelUsed,
                 sluiceUsed = _sluiceUsed,
                 closingBonusGranted = _closingBonusGranted,
+                porogBonusGranted = _porogBonusGranted,
                 richNestOpened = _richNestOpened,
                 fishStage = (int)_fishEvent.Stage,
                 fishTimeRemaining = _fishEvent.TimeRemaining
@@ -1297,13 +1324,15 @@ namespace GoldTon
                 data.goalRichTaken,
                 data.goalPurchases,
                 data.goalSkillPointsSpent,
-                data.goalTotalGoldDg);
+                data.goalTotalGoldDg,
+                data.goalSoftenRegistered || (data.goalCompleted != null && data.goalCompleted.Length > 7 && data.goalCompleted[7]));
             _goals.RestoreFishCaught(data.fishCaught);
             _playTimeSeconds = Mathf.Max(0f, data.playTimeSeconds);
             _panUsed = data.panUsed;
             _shovelUsed = data.shovelUsed;
             _sluiceUsed = data.sluiceUsed;
             _closingBonusGranted = data.closingBonusGranted;
+            _porogBonusGranted = data.porogBonusGranted || (data.goalCompleted != null && data.goalCompleted.Length > 8 && data.goalCompleted[8]);
             _richNestOpened = data.richNestOpened;
 
             if (data.deposits != null)
@@ -1402,6 +1431,7 @@ namespace GoldTon
 
             ApplyBonuses();
             UpdateRichHintVisibility();
+            ApplyAct2GateState();
         }
 
         private void RestoreDynamicNugget(Vector3 position, long goldDg)
@@ -1421,7 +1451,7 @@ namespace GoldTon
 
         private bool IsValidPlayerPosition(Vector3 position)
         {
-            if (position.x < -11.6f || position.x > 17.8f || position.z < -6.2f || position.z > 16.2f || position.y < -0.7f || position.y > 2.6f)
+            if (position.x < -11.6f || position.x > 47.8f || position.z < -6.2f || position.z > 16.2f || position.y < -0.7f || position.y > 2.6f)
             {
                 return false;
             }
@@ -1616,11 +1646,33 @@ namespace GoldTon
                         _progression.GrantBonusPoint();
                     }
 
+                    // Full version: the Verkhovye is closed, the boulder jam is cleared and the Act 2 tools open.
+                    ApplyAct2GateState();
+                    ToolUnlockChanged?.Invoke();
+                    ToastRequested?.Invoke("Завал разобран · открыт «Порог»: Эжектор (4) и Гидромонитор (5)", ToastKind.Default);
+                    break;
+                case 8:
+                    if (!_porogBonusGranted)
+                    {
+                        _porogBonusGranted = true;
+                        GrantXp(_balance.XpClosePorog);
+                        _progression.GrantBonusPoint();
+                    }
+
                     break;
             }
 
             GoalCompleted?.Invoke(index);
             SaveNow(true);
+        }
+
+        /// <summary>The boulder jam is solid while the 1 kg goal is open and disappears once it is completed.</summary>
+        private void ApplyAct2GateState()
+        {
+            if (_act2Gate != null)
+            {
+                _act2Gate.SetActive(_goals == null || !_goals.IsCompleted(6));
+            }
         }
 
         private void OnGoalsProgressChanged()

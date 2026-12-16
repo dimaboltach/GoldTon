@@ -87,7 +87,7 @@ namespace GoldTon.Tests.PlayMode
         {
             yield return null;
 
-            Assert.That(_root.Q<Label>("goal-eyebrow").text, Is.EqualTo("ЦЕЛЬ 1/7 · ПЕРВЫЕ КРУПИНКИ"));
+            Assert.That(_root.Q<Label>("goal-eyebrow").text, Is.EqualTo("ЦЕЛЬ 1/9 · ПЕРВЫЕ КРУПИНКИ"));
             Assert.That(_root.Q<Label>("goal-text").text, Is.EqualTo("0 / 5 самородков"));
             Assert.That(_root.Q("slots").childCount, Is.EqualTo(7), "The HUD must show 7 tool slots.");
             Assert.That(_root.Q("slot-item-1").ClassListContains("selected"), Is.True);
@@ -308,7 +308,7 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(Time.timeScale, Is.EqualTo(0f));
             Assert.That(_session.IsMenuOpen, Is.True);
             Assert.That(_walker.IsCursorLocked, Is.False);
-            Assert.That(_root.Q<Label>(className: "final-title").text, Is.EqualTo("Ты прошёл демку!"));
+            Assert.That(_root.Q<Label>(className: "final-title").text, Is.EqualTo("Порог пройден!"));
 
             // Enter activates the default button «Играть ещё»: the world resumes in free mode.
             yield return PressKey(Key.Enter);
@@ -499,20 +499,55 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.Goals.IsCompleted(5), Is.True, "Goal 6 completes after the first point is invested.");
             Assert.That(_session.Goals.ActiveIndex, Is.EqualTo(6));
 
-            // Goal 7: reach 1 000,0 g of mined gold → final screen after the 0.6 s pause, +100 XP and +1 skill point.
+            // Goal 7: reach 1 000,0 g of mined gold → the Verkhovye is closed: +100 XP, +1 skill point,
+            // the boulder jam is cleared, the Act 2 tools open and the HUD switches to the 20 kg Porog target.
             long remaining = _session.Balance.GoalGoldDg - _session.TotalGoldDg;
             Assert.That(remaining, Is.GreaterThan(0L));
             _session.CreditGold(remaining);
             yield return null;
-            Assert.That(_session.Goals.AllDone, Is.True);
+            Assert.That(_session.Goals.IsCompleted(6), Is.True);
+            Assert.That(_session.Goals.AllDone, Is.False, "1 kg no longer ends the full version.");
             Assert.That(_session.Goals.CompletedCount, Is.EqualTo(7));
+            Assert.That(_session.Goals.ActiveIndex, Is.EqualTo(7));
             Assert.That(_session.Progression.Level, Is.EqualTo(6));
             Assert.That(_session.Progression.EarnedPoints, Is.EqualTo(6), "5 level points + 1 point for closing the Verkhovye (GDD 9.1).");
+            Assert.That(_session.IsToolUnlocked(ToolId.Ejector), Is.True);
+            Assert.That(_session.IsToolUnlocked(ToolId.Hydromonitor), Is.True);
+            Assert.That(_root.Q("slot-item-4").ClassListContains("locked"), Is.False, "Goal 7 unlocks the ejector slot.");
+            Assert.That(_root.Q("slot-item-5").ClassListContains("locked"), Is.False, "Goal 7 unlocks the hydromonitor slot.");
+            Assert.That(_root.Q<Label>("total-goal").text, Is.EqualTo("/ 20 000 г"), "The HUD gold target switches to the 20 kg Porog goal.");
+            Assert.That(_root.Q<Label>("goal-eyebrow").text, Is.EqualTo("ЦЕЛЬ 8/9 · ГЛИНА И ПЛОТНЫЙ ГРАВИЙ"));
+            Assert.That(ToastTexts(), Does.Contain("Завал разобран · открыт «Порог»: Эжектор (4) и Гидромонитор (5)"));
+            Transform gate = GameObject.Find("Environment").transform.Find("Act2Gate");
+            Assert.That(gate, Is.Not.Null, "Act2Gate is missing.");
+            Assert.That(gate.gameObject.activeSelf, Is.False, "The boulder jam disappears once the 1 kg goal is completed.");
 
             yield return new WaitForSecondsRealtime(1.0f);
-            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Final), "The final screen opens by itself after the 7th goal.");
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None), "No final screen at 1 kg in the full version.");
+
+            // Goal 8: soften a clay cell of the Act 2 deposit (normally done with the hydromonitor).
+            Assert.That(_session.SoftenCell(4, 0), Is.True);
+            yield return null;
+            Assert.That(_session.Goals.IsCompleted(7), Is.True);
+            Assert.That(_session.Goals.ActiveIndex, Is.EqualTo(8));
+            Assert.That(_root.Q<Label>("goal-eyebrow").text, Is.EqualTo("ЦЕЛЬ 9/9 · ПОРОГ ПРОЙДЕН"));
+
+            // Goal 9: reach 20 kg in total → +200 XP, +1 bonus point and the final screen after the 0.6 s pause.
+            long porogRemaining = _session.Balance.GoalAct2GoldDg - _session.TotalGoldDg;
+            Assert.That(porogRemaining, Is.GreaterThan(0L));
+            int xpBefore = _session.Progression.Xp;
+            _session.CreditGold(porogRemaining);
+            yield return null;
+            Assert.That(_session.Goals.AllDone, Is.True);
+            Assert.That(_session.Goals.CompletedCount, Is.EqualTo(9));
+            int expectedPoints = (_session.Progression.Level - 1) + 2;
+            Assert.That(_session.Progression.EarnedPoints, Is.EqualTo(expectedPoints), "Levels 2..N give N-1 points plus 2 closing bonus points (Verkhovye + Porog).");
+            Assert.That(_session.Progression.Xp, Is.EqualTo(xpBefore + (int)(porogRemaining / 10L) + 200), "19 kg of gold XP (1 XP per gram) + 200 XP Porog closing bonus.");
+
+            yield return new WaitForSecondsRealtime(1.0f);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Final), "The final screen opens by itself after the 9th goal (20 kg).");
             Assert.That(Time.timeScale, Is.EqualTo(0f));
-            Assert.That(_root.Q<Label>(className: "final-title").text, Is.EqualTo("Ты прошёл демку!"));
+            Assert.That(_root.Q<Label>(className: "final-title").text, Is.EqualTo("Порог пройден!"));
             Assert.That(LabelTexts(_root.Q("overlay-root")), Does.Contain("нет"), "The fish stat shows 'нет' when the fish was not caught.");
 
             // «Играть ещё» returns to the same world in free-play mode.
@@ -521,10 +556,80 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(Time.timeScale, Is.EqualTo(1f));
             Assert.That(_session.IsMenuOpen, Is.False);
             Assert.That(_walker.IsCursorLocked, Is.True);
-            Assert.That(_root.Q<Label>("goal-eyebrow").text, Is.EqualTo("ЦЕЛЬ 7/7 · ТОННА? ПОКА КИЛОГРАММ"));
-            Assert.That(_root.Q<Label>("goal-text").text, Is.EqualTo("Верховье пройдено"));
-            Assert.That(_root.Q<Label>("context-hint").text, Does.StartWith("Верховье пройдено"));
-            Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo("1 000,0"));
+            Assert.That(_root.Q<Label>("goal-eyebrow").text, Is.EqualTo("ЦЕЛЬ 9/9 · ПОРОГ ПРОЙДЕН"));
+            Assert.That(_root.Q<Label>("goal-text").text, Is.EqualTo("Порог пройден"));
+            Assert.That(_root.Q<Label>("context-hint").text, Does.StartWith("Порог пройден"));
+            Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo("20 000,0"));
+        }
+
+        [UnityTest]
+        public IEnumerator Act2Progress_SoftenedCellsGateAndPorogGoal_PersistAcrossReload()
+        {
+            // Fast-forward the Verkhovye goal chain through the public gameplay signals, including 1 kg closed.
+            PlayModeTestUtils.UnlockShovelAndSluice(_session);
+            _session.Goals.RegisterSluiceInstalled();
+            _session.Goals.RegisterWashedLoads(_session.Balance.GoalSluiceLoads);
+            _session.Goals.RegisterPurchase();
+            Assert.That(_session.TakePanPortionFromCell(3, 0), Is.GreaterThan(0L));
+            _session.Goals.RegisterSkillPointsSpent(1);
+            long toKilogram = _session.Balance.GoalGoldDg - _session.TotalGoldDg;
+            if (toKilogram > 0L)
+            {
+                _session.CreditGold(toKilogram);
+            }
+
+            yield return null;
+            Assert.That(_session.Goals.IsCompleted(6), Is.True);
+            Assert.That(_session.IsToolUnlocked(ToolId.Ejector), Is.True);
+
+            // Clay is hard: neither the pan nor the shovel bites before the hydromonitor softens it.
+            Assert.That(_session.TakePanPortionFromCell(4, 0), Is.EqualTo(0L), "The pan never takes clay.");
+            Assert.That(_session.TakeShovelLoadFromCell(4, 0, out int blockedTaken), Is.EqualTo(0L));
+            Assert.That(blockedTaken, Is.EqualTo(0));
+            Assert.That(_session.SoftenCell(4, 0), Is.True);
+            Assert.That(_session.Goals.IsCompleted(7), Is.True, "First softened cell completes goal 8.");
+            long clayGold = _session.TakeShovelLoadFromCell(4, 0, out int clayTaken);
+            Assert.That(clayTaken, Is.InRange(1, 2));
+            Assert.That(clayGold, Is.InRange(1700L, 2350L), "Act 2 clay carries 90-115 g per portion, two portions per shovel load (tuning assumption).");
+
+            // Dense gravel is hard too; the ejector rejects it until softened and then takes exactly one portion.
+            Assert.That(_session.TakeEjectorPortionFromCell(5, 0, out _), Is.EqualTo(0L));
+            Assert.That(_session.SoftenCell(5, 0), Is.True);
+            long densePortion = _session.TakeEjectorPortionFromCell(5, 0, out bool fromRich);
+            Assert.That(densePortion, Is.InRange(720L, 940L));
+            Assert.That(fromRich, Is.False);
+
+            // The burst softens every hard cell around the aimed one and ignores loose pebbles.
+            Vector3 center = _session.Deposits[4].GetCellWorldPosition(12);
+            int softened = _session.SoftenCellsInRadius(4, center, _session.HydromonitorBurstRadiusMeters);
+            Assert.That(softened, Is.GreaterThanOrEqualTo(3), "The RMB burst softens the clay cells around the centre.");
+            Assert.That(_session.SoftenCellsInRadius(6, _session.Deposits[6].GetCellWorldPosition(0), _session.HydromonitorBurstRadiusMeters), Is.EqualTo(0), "Loose pebbles have nothing to soften.");
+
+            long totalGold = _session.TotalGoldDg;
+            Assert.That(_session.SaveNow(false), Is.True);
+
+            // Reload the scene: the open gate, softened flags and Act 2 goal progress must survive.
+            SceneManager.LoadScene("Act01_Verkhovye", LoadSceneMode.Single);
+            yield return null;
+            yield return null;
+            _session = Object.FindAnyObjectByType<GameSession>();
+            _root = Object.FindAnyObjectByType<UIDocument>().rootVisualElement;
+            Assert.That(_session.TotalGoldDg, Is.EqualTo(totalGold));
+            Assert.That(_session.Goals.IsCompleted(6), Is.True);
+            Assert.That(_session.Goals.IsCompleted(7), Is.True);
+            Assert.That(_session.Goals.ActiveIndex, Is.EqualTo(8));
+            Assert.That(_session.Goals.SoftenRegistered, Is.True);
+            Assert.That(_session.IsToolUnlocked(ToolId.Ejector), Is.True);
+            Assert.That(_session.IsToolUnlocked(ToolId.Hydromonitor), Is.True);
+            Assert.That(GameObject.Find("Environment").transform.Find("Act2Gate").gameObject.activeSelf, Is.False, "The cleared jam stays open after reload.");
+            Assert.That(_session.GetCell(4, 0).IsHard, Is.False, "Softened clay stays soft after reload.");
+            Assert.That(_session.GetCell(4, 12).IsHard, Is.False, "Cells softened by the burst stay soft after reload.");
+            Assert.That(_session.GetCell(5, 0).IsHard, Is.False);
+            Assert.That(_session.GetCell(5, 1).IsHard, Is.True, "Untouched dense gravel stays hard.");
+            Assert.That(_root.Q("slot-item-4").ClassListContains("locked"), Is.False);
+            Assert.That(_root.Q("slot-item-5").ClassListContains("locked"), Is.False);
+            Assert.That(_root.Q<Label>("total-goal").text, Is.EqualTo("/ 20 000 г"));
+            Assert.That(_root.Q<Label>("goal-eyebrow").text, Is.EqualTo("ЦЕЛЬ 9/9 · ПОРОГ ПРОЙДЕН"));
         }
 
         [UnityTest]
@@ -564,6 +669,8 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.Progression.GetSkillRank(3), Is.EqualTo(1));
             Assert.That(_session.IsSluiceUnlocked, Is.True);
             Assert.That(_session.IsToolUnlocked(ToolId.Shovel), Is.True);
+            Assert.That(_session.IsToolUnlocked(ToolId.Ejector), Is.False, "Act 2 tools stay locked before 1 kg.");
+            Assert.That(GameObject.Find("Environment").transform.Find("Act2Gate").gameObject.activeSelf, Is.True, "The boulder jam is still closed before 1 kg.");
             Assert.That(_session.Goals.ActiveIndex, Is.EqualTo(2));
             Assert.That(_session.IsSluiceInstalled, Is.True, "The installed sluice is restored.");
             Assert.That(_session.InstalledPad, Is.EqualTo(_session.Anchors[1]));

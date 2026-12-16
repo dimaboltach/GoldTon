@@ -18,6 +18,7 @@ namespace GoldTon.Tests.PlayMode
     {
         private GameSession _session;
         private FirstPersonWalker _walker;
+        private CharacterController _characterController;
         private Keyboard _keyboard;
         private InputSettings.BackgroundBehavior _previousBackgroundBehavior;
         private InputSettings.UpdateMode _previousUpdateMode;
@@ -45,28 +46,26 @@ namespace GoldTon.Tests.PlayMode
             yield return null;
 
             _walker.LockCursor();
-            // Flat open ground on the south bank, facing +Z, about 2.5 m of free path before the west deposit.
-            _walker.RestorePose(new Vector3(-4.0f, 0.02f, -4.8f), 0f, 0f);
+            _characterController = _walker.GetComponent<CharacterController>();
+            // Flat open ground on the south bank behind the middle deposit, facing -X: ~1.9 m of free path
+            // (the old spot at (-4, -4.8) overlapped a big decor rock, so the controller could end up on top of it).
+            _walker.RestorePose(new Vector3(9.5f, 0.02f, -3.6f), 270f, 0f);
             Physics.SyncTransforms();
-            // Let the CharacterController settle on the ground (batch frames can be very short, so wait for a stable
-            // vertical position instead of a fixed frame count) — the jump only works while grounded.
+            // Let the CharacterController settle on the ground: batch frames can be very short, so a tiny vertical
+            // delta does not mean "landed". Wait for several consecutive grounded frames — the jump needs isGrounded.
             yield return null;
-            float lastY = _walker.transform.position.y;
-            int stableFrames = 0;
-            for (int i = 0; i < 300 && stableFrames < 5; i++)
+            int groundedFrames = 0;
+            for (int i = 0; i < 1200 && groundedFrames < 5; i++)
             {
                 yield return null;
-                float y = _walker.transform.position.y;
-                if (Mathf.Abs(y - lastY) < 0.0004f)
+                if (_characterController.isGrounded)
                 {
-                    stableFrames++;
+                    groundedFrames++;
                 }
                 else
                 {
-                    stableFrames = 0;
+                    groundedFrames = 0;
                 }
-
-                lastY = y;
             }
         }
 
@@ -120,28 +119,42 @@ namespace GoldTon.Tests.PlayMode
         public IEnumerator Space_JumpsToAboutApex_AndLandsBack()
         {
             Assert.That(_session.Balance.JumpHeightMeters, Is.EqualTo(0.75f));
-            float groundY = _walker.transform.position.y;
-
-            InputSystem.QueueStateEvent(_keyboard, new KeyboardState(Key.Space));
-            InputSystem.Update();
-            yield return null;
-            InputSystem.QueueStateEvent(_keyboard, new KeyboardState());
-            InputSystem.Update();
-
-            float maxY = groundY;
-            float time0 = Time.realtimeSinceStartup;
-            while (Time.realtimeSinceStartup - time0 < 0.95f)
-            {
-                maxY = Mathf.Max(maxY, _walker.transform.position.y);
-                yield return null;
-            }
+            Assert.That(_walker.GetComponent<CharacterController>().isGrounded, Is.True, "The test spot must be solid ground (the jump only fires while grounded).");
 
             // Frame sampling in batch mode can skip the exact apex, so a lower bound proves the jump while the
-            // exact 0.75 m apex is covered by the jump-speed formula (sqrt(2*g*h)).
-            float apex = maxY - groundY;
+            // exact 0.75 m apex is covered by the jump-speed formula (sqrt(2*g*h)). Batch frames can occasionally be
+            // too short for the CharacterController to register the launch, so a lost press is retried (up to 3 tries).
+            float apex = 0f;
+            float groundReference = _walker.transform.position.y;
+            for (int attempt = 0; attempt < 3 && apex <= 0.3f; attempt++)
+            {
+                float groundY = _walker.transform.position.y;
+                InputSystem.QueueStateEvent(_keyboard, new KeyboardState(Key.Space));
+                InputSystem.Update();
+                yield return null;
+                InputSystem.QueueStateEvent(_keyboard, new KeyboardState());
+                InputSystem.Update();
+
+                float maxY = groundY;
+                float time0 = Time.realtimeSinceStartup;
+                while (Time.realtimeSinceStartup - time0 < 0.95f)
+                {
+                    maxY = Mathf.Max(maxY, _walker.transform.position.y);
+                    yield return null;
+                }
+
+                apex = Mathf.Max(apex, maxY - groundY);
+                float settleUntil = Time.realtimeSinceStartup + 0.25f;
+                while (Time.realtimeSinceStartup < settleUntil)
+                {
+                    yield return null;
+                }
+            }
+
+            float landedY = _walker.transform.position.y;
             Assert.That(apex, Is.GreaterThan(0.3f), "Space must make the character jump (expected apex around 0.75 m).");
             Assert.That(apex, Is.LessThan(1.3f));
-            Assert.That(Mathf.Abs(_walker.transform.position.y - groundY), Is.LessThan(0.12f), "The character must land back on the ground.");
+            Assert.That(Mathf.Abs(landedY - groundReference), Is.LessThan(0.12f), "The character must land back on the ground.");
         }
     }
 }

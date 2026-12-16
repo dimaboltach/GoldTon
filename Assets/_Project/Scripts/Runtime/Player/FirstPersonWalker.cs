@@ -233,18 +233,18 @@ namespace GoldTon.Player
                 _jumpRequested = false;
             }
 
-            if (!grounded)
+            // Vertical motion uses a clamped step: one long frame (loading hitch, batch-mode tests) must not
+            // swallow the launch impulse (gravity * dt > jump speed) or tunnel through the ground.
+            float verticalDt = Mathf.Min(Time.deltaTime, 0.05f);
+            if (!grounded || _verticalVelocity > 0f)
             {
-                _verticalVelocity += _gravity * Time.deltaTime;
-            }
-            else if (_verticalVelocity > 0f)
-            {
-                // Just jumped this frame: gravity starts on the next frames.
-                _verticalVelocity += _gravity * Time.deltaTime;
+                // Covers free fall and the frames right after a jump while the controller still reports grounded.
+                _verticalVelocity += _gravity * verticalDt;
             }
 
-            Vector3 velocity = (horizontal * speed) + (Vector3.up * _verticalVelocity);
-            _characterController.Move(velocity * Time.deltaTime);
+            Vector3 horizontalStep = horizontal * (speed * Time.deltaTime);
+            Vector3 verticalStep = Vector3.up * (_verticalVelocity * verticalDt);
+            _characterController.Move(horizontalStep + verticalStep);
         }
 
         private void OnEnable()

@@ -47,9 +47,10 @@ namespace GoldTon.Editor
         private const string ForestClipPath = "Assets/ThirdParty/OGA/TinyWorlds/forest_ambience.mp3";
         private const string MusicClipPath = "Assets/ThirdParty/OGA/cynicmusic/town_theme_rpg.mp3";
 
-        private const float RiverCenterX = 3f;
+        // Full version: Verkhovye (x -12..18) and Porog (x 19..47) share one continuous river valley (x -12..48).
+        private const float RiverCenterX = 18f;
         private const float RiverCenterZ = 7f;
-        private const float RiverSizeX = 30f;
+        private const float RiverSizeX = 60f;
         private const float RiverSizeZ = 9f;
         private const float RiverBedTopY = -0.30f;
         private const float WaterSurfaceY = -0.08f;
@@ -59,6 +60,11 @@ namespace GoldTon.Editor
         private const int DepositSeedGravel = 202;
         private const int DepositSeedEast = 303;
         private const int DepositSeedRich = 404;
+        // Act 2 "Porog" (full version): clay, dense gravel and pebbles deposits east of the boulder jam.
+        private const int DepositSeedClay = 505;
+        private const int DepositSeedDense = 606;
+        private const int DepositSeedPebbles = 707;
+        private const float Act2GateX = 18.75f;
 
         private sealed class SluiceMaterialPair
         {
@@ -91,7 +97,7 @@ namespace GoldTon.Editor
             // Release identity of the demo (window title, save folder under LocalLow/GoldTon/Намыть тонну).
             PlayerSettings.productName = "Намыть тонну";
             PlayerSettings.companyName = "GoldTon";
-            PlayerSettings.bundleVersion = "1.0.0";
+            PlayerSettings.bundleVersion = "1.1.0";
 
             BalanceConfig balance = EnsureBalanceConfig();
             Dictionary<string, Material> materials = EnsureMaterials();
@@ -135,18 +141,34 @@ namespace GoldTon.Editor
             DepositView depositEast = BuildDeposit(environment, "Deposit_East", new Vector3(11.8f, 0f, 0.63f), DepositSeedEast, balance.DepositColumns, balance.DepositRows, materials["DepositGravel"]);
             DepositView depositRich = BuildDeposit(environment, "Deposit_Rich", new Vector3(5.0f, NorthBankTopY, 15.25f), DepositSeedRich, 3, 1, materials["DepositRich"]);
             depositRich.ConfigureRich(true, balance.RichCellPortionsMin, balance.RichCellPortionsMax, balance.RichPortionGoldMinDg, balance.RichPortionGoldMaxDg);
-            DepositView[] deposits = { depositWest, depositMid, depositEast, depositRich };
+
+            // Full version, Act 2 "Porog": three rock types along the south bank east of the boulder jam.
+            // Clay and dense gravel are compact (softened by the hydromonitor / air blast), pebbles are loose.
+            DepositView depositClay = BuildDeposit(environment, "Deposit_Clay", new Vector3(24.2f, 0f, 0.63f), DepositSeedClay, balance.DepositColumns, balance.DepositRows, materials["Clay"]);
+            depositClay.ConfigureMaterial(DepositMaterial.Clay);
+            depositClay.ConfigureRanges(balance.ClayPortionsMin, balance.ClayPortionsMax, balance.ClayPortionGoldMinDg, balance.ClayPortionGoldMaxDg);
+            DepositView depositDense = BuildDeposit(environment, "Deposit_DenseGravel", new Vector3(33.4f, 0f, 0.63f), DepositSeedDense, balance.DepositColumns, balance.DepositRows, materials["DenseGravel"]);
+            depositDense.ConfigureMaterial(DepositMaterial.DenseGravel);
+            depositDense.ConfigureRanges(balance.DensePortionsMin, balance.DensePortionsMax, balance.DensePortionGoldMinDg, balance.DensePortionGoldMaxDg);
+            DepositView depositPebbles = BuildDeposit(environment, "Deposit_Pebbles", new Vector3(42.4f, 0f, 0.63f), DepositSeedPebbles, balance.DepositColumns, balance.DepositRows, materials["Pebbles"]);
+            depositPebbles.ConfigureMaterial(DepositMaterial.Pebbles);
+            depositPebbles.ConfigureRanges(balance.PebblesPortionsMin, balance.PebblesPortionsMax, balance.PebblesPortionGoldMinDg, balance.PebblesPortionGoldMaxDg);
+
+            DepositView[] deposits = { depositWest, depositMid, depositEast, depositRich, depositClay, depositDense, depositPebbles };
             depositEast.ConfigureMaterial(DepositMaterial.Gravel);
             for (int i = 0; i < deposits.Length; i++)
             {
                 deposits[i].ConfigureHighlight(materials["Highlight"]);
             }
 
+            // Three pads of the Verkhovye + two pads of the Porog behind the Act 2 deposits.
             SluiceAnchorView[] anchors =
             {
                 BuildPad(environment, "SluicePad_1", new Vector3(-1.2f, 0f, -2.2f), materials),
                 BuildPad(environment, "SluicePad_2", new Vector3(5.8f, 0f, -2.2f), materials),
-                BuildPad(environment, "SluicePad_3", new Vector3(12.2f, 0f, -2.2f), materials)
+                BuildPad(environment, "SluicePad_3", new Vector3(12.2f, 0f, -2.2f), materials),
+                BuildPad(environment, "SluicePad_4", new Vector3(24.2f, 0f, -3.6f), materials),
+                BuildPad(environment, "SluicePad_5", new Vector3(42.4f, 0f, -3.6f), materials)
             };
 
             SluiceView sluiceView = BuildSluice(materials);
@@ -166,7 +188,16 @@ namespace GoldTon.Editor
                 BuildNugget(environment, "Nugget_Rich3", new Vector3(5.55f, richGroundY + 0.11f, 15.9f), 30L, richGroundY, materials, palette),
                 BuildNugget(environment, "Nugget_Rich4", new Vector3(6.35f, richGroundY + 0.11f, 14.5f), 35L, richGroundY, materials, palette),
                 BuildNugget(environment, "Nugget_Rich5", new Vector3(2.8f, richGroundY + 0.11f, 14.9f), 40L, richGroundY, materials, palette),
-                BuildNugget(environment, "Nugget_Rich6", new Vector3(6.85f, richGroundY + 0.11f, 15.75f), 45L, richGroundY, materials, palette)
+                BuildNugget(environment, "Nugget_Rich6", new Vector3(6.85f, richGroundY + 0.11f, 15.75f), 45L, richGroundY, materials, palette),
+                // Act 2 "Porog": eight richer nuggets (18-40 g) on the south bank, river bed and north bank.
+                BuildNugget(environment, "Nugget_Porog1", new Vector3(20.8f, 0.11f, -5.2f), 180L, 0f, materials, palette),
+                BuildNugget(environment, "Nugget_Porog2", new Vector3(28.6f, 0.11f, -5.15f), 220L, 0f, materials, palette),
+                BuildNugget(environment, "Nugget_Porog3", new Vector3(38.2f, 0.11f, -5.2f), 280L, 0f, materials, palette),
+                BuildNugget(environment, "Nugget_Porog4", new Vector3(46.4f, 0.11f, -2.3f), 350L, 0f, materials, palette),
+                BuildNugget(environment, "Nugget_Porog5", new Vector3(26.8f, -0.14f, 4.3f), 250L, RiverBedTopY, materials, palette),
+                BuildNugget(environment, "Nugget_Porog6", new Vector3(36.8f, -0.14f, 3.9f), 300L, RiverBedTopY, materials, palette),
+                BuildNugget(environment, "Nugget_Porog7", new Vector3(43.2f, -0.14f, 5.1f), 400L, RiverBedTopY, materials, palette),
+                BuildNugget(environment, "Nugget_Porog8", new Vector3(30.6f, richGroundY + 0.11f, 14.7f), 320L, richGroundY, materials, palette)
             };
             for (int i = 0; i < nuggets.Length; i++)
             {
@@ -180,6 +211,7 @@ namespace GoldTon.Editor
             NuggetView nuggetTemplate = BuildMiniNuggetTemplate(dynamicRoot, materials, palette);
             FishView fishView = BuildFish(dynamicRoot, materials, out Transform fishVisual, out SphereCollider fishCollider, out ParticleSystem fishSplash, out ParticleSystem fishRipple);
             GameObject richHint = BuildRichHint(environment, materials);
+            GameObject act2Gate = BuildAct2Gate(environment, materials, palette);
 
             FirstPersonWalker walker;
             PlayerTools playerTools;
@@ -195,6 +227,7 @@ namespace GoldTon.Editor
             GameSession session = sessionObject.AddComponent<GameSession>();
             session.Configure(balance, walker, playerTools, playerCamera, deposits, nuggets, anchors, sluiceView, waterZone);
             session.ConfigureExtras(heapTemplate, dynamicRoot, nuggetTemplate, richHint);
+            session.ConfigureAct2Gate(act2Gate);
             session.ConfigureRespawn(new Vector3(-7.0f, 0.02f, -5.2f), 14f);
             sessionObject.AddComponent<PilotPerfProbe>();
             viewTools.Configure(session, panView, panContent, shovelView, shovelArm, shovelPivot);
@@ -985,9 +1018,9 @@ namespace GoldTon.Editor
         private static void BuildTerrain(Transform parent, Dictionary<string, Material> materials, Dictionary<string, Material> palette)
         {
             // South bank: top at y = 0, z from -6 to 2.5.
-            CreateBox(parent, "SouthBank", new Vector3(3f, -0.25f, -1.75f), new Vector3(RiverSizeX, 0.5f, 8.5f), materials["Earth"], true);
+            CreateBox(parent, "SouthBank", new Vector3(RiverCenterX, -0.25f, -1.75f), new Vector3(RiverSizeX, 0.5f, 8.5f), materials["Earth"], true);
             // Beach strip along the water edge (visual only).
-            CreateBox(parent, "BeachStrip", new Vector3(3f, -0.003f, 1.95f), new Vector3(RiverSizeX - 0.02f, 0.018f, 1.1f), materials["SandStrip"], false);
+            CreateBox(parent, "BeachStrip", new Vector3(RiverCenterX, -0.003f, 1.95f), new Vector3(RiverSizeX - 0.02f, 0.018f, 1.1f), materials["SandStrip"], false);
             // River bed: top at y = -0.30, z from 2.5 to 11.5.
             CreateBox(parent, "RiverBed", new Vector3(RiverCenterX, -0.65f, RiverCenterZ), new Vector3(RiverSizeX, 0.7f, RiverSizeZ), materials["RiverBed"], true);
             // Far bank: calm earthen bank face with a grassy turf lip on top (collider matches the visible face,
@@ -1002,6 +1035,11 @@ namespace GoldTon.Editor
             CreateBox(parent, "NorthRampRailA", new Vector3(15.46f, 0.58f, 10.25f), new Vector3(0.12f, 0.26f, 2.72f), materials["WoodDark"], false, Quaternion.Euler(-33.5f, 0f, 0f));
             CreateBox(parent, "NorthRampRailB", new Vector3(17.54f, 0.58f, 10.25f), new Vector3(0.12f, 0.26f, 2.72f), materials["WoodDark"], false, Quaternion.Euler(-33.5f, 0f, 0f));
 
+            // Second ramp in the Porog (Act 2) so the north bank east of the jam is reachable without walking back.
+            CreateBox(parent, "NorthRampEast", new Vector3(44.5f, 0.37f, 10.25f), new Vector3(2.3f, 0.2f, 2.72f), materials["Wood"], true, Quaternion.Euler(-33.5f, 0f, 0f));
+            CreateBox(parent, "NorthRampEastRailA", new Vector3(43.46f, 0.58f, 10.25f), new Vector3(0.12f, 0.26f, 2.72f), materials["WoodDark"], false, Quaternion.Euler(-33.5f, 0f, 0f));
+            CreateBox(parent, "NorthRampEastRailB", new Vector3(45.54f, 0.58f, 10.25f), new Vector3(0.12f, 0.26f, 2.72f), materials["WoodDark"], false, Quaternion.Euler(-33.5f, 0f, 0f));
+
             // Water surface visual (no collider).
             CreateBox(parent, "WaterSurface", new Vector3(RiverCenterX, WaterSurfaceY, RiverCenterZ), new Vector3(RiverSizeX - 0.04f, 0.02f, RiverSizeZ - 0.04f), materials["Water"], false);
             // Thin foam lines at the water edges.
@@ -1010,10 +1048,10 @@ namespace GoldTon.Editor
 
             // A few half-buried rocks at the foot of the far bank break the straight wall line
             // (they sit just behind the bank collider face, so no separate colliders are needed).
-            string[] bankRocks = { "rock_largeA", "rock_largeC", "rock_largeE", "rock_smallC", "rock_largeA", "rock_largeE", "rock_largeC", "rock_smallC" };
-            float[] bankRockX = { -9.8f, -6.2f, -2.4f, 1.2f, 5.0f, 8.8f, 12.6f, 14.4f };
-            float[] bankRockH = { 1.05f, 1.2f, 0.9f, 0.85f, 1.15f, 0.95f, 1.2f, 1.0f };
-            float[] bankRockYaw = { 20f, 140f, 260f, 75f, 300f, 185f, 40f, 230f };
+            string[] bankRocks = { "rock_largeA", "rock_largeC", "rock_largeE", "rock_smallC", "rock_largeA", "rock_largeE", "rock_largeC", "rock_smallC", "rock_largeA", "rock_largeC", "rock_smallC", "rock_largeE", "rock_largeC", "rock_smallC" };
+            float[] bankRockX = { -9.8f, -6.2f, -2.4f, 1.2f, 5.0f, 8.8f, 12.6f, 14.4f, 21.5f, 26.5f, 31.5f, 36.5f, 40.5f, 46.8f };
+            float[] bankRockH = { 1.05f, 1.2f, 0.9f, 0.85f, 1.15f, 0.95f, 1.2f, 1.0f, 1.0f, 1.2f, 0.9f, 1.1f, 1.15f, 1.0f };
+            float[] bankRockYaw = { 20f, 140f, 260f, 75f, 300f, 185f, 40f, 230f, 45f, 200f, 320f, 110f, 240f, 15f };
             for (int i = 0; i < bankRockX.Length; i++)
             {
                 PlaceModel(parent, KenneyModelFolder + bankRocks[i] + ".fbx", "BankRock_" + i, new Vector3(bankRockX[i], RiverBedTopY, 12.12f), bankRockH[i], bankRockYaw[i], palette, materials["Stone"]);
@@ -1021,9 +1059,9 @@ namespace GoldTon.Editor
 
             // Invisible boundaries around the playable rectangle.
             CreateInvisibleWall(parent, "Boundary_West", new Vector3(-12.5f, 1.9f, 5f), new Vector3(1f, 5f, 26f), Quaternion.identity);
-            CreateInvisibleWall(parent, "Boundary_East", new Vector3(18.5f, 1.9f, 5f), new Vector3(1f, 5f, 26f), Quaternion.identity);
-            CreateInvisibleWall(parent, "Boundary_South", new Vector3(3f, 1.5f, -6.5f), new Vector3(34f, 4f, 1f), Quaternion.identity);
-            CreateInvisibleWall(parent, "Boundary_North", new Vector3(3f, 3f, 16.75f), new Vector3(34f, 6f, 1f), Quaternion.identity);
+            CreateInvisibleWall(parent, "Boundary_East", new Vector3(48.5f, 1.9f, 5f), new Vector3(1f, 5f, 26f), Quaternion.identity);
+            CreateInvisibleWall(parent, "Boundary_South", new Vector3(RiverCenterX, 1.5f, -6.5f), new Vector3(RiverSizeX + 4f, 4f, 1f), Quaternion.identity);
+            CreateInvisibleWall(parent, "Boundary_North", new Vector3(RiverCenterX, 3f, 16.75f), new Vector3(RiverSizeX + 4f, 6f, 1f), Quaternion.identity);
         }
 
         private static WaterZone BuildWaterZone()
@@ -1205,6 +1243,94 @@ namespace GoldTon.Editor
                 float height = i % 3 == 0 ? 0.5f + (float)(northRng.NextDouble() * 0.3) : 0.24f + (float)(northRng.NextDouble() * 0.12);
                 PlaceModel(decor, KenneyModelFolder + model + ".fbx", "NorthDeep_" + i, new Vector3(x, NorthBankTopY, z), height, (float)(northRng.NextDouble() * 360.0), palette, fallback);
             }
+
+            // ------------------------------------------------------------------ Act 2 "Porog" decor (full version)
+            // The Verkhovye scatter above stays untouched (same rng seed and ranges); the eastern valley gets its own pass.
+            (float x, float z, string model, float h, float yaw)[] porogSouthTrees =
+            {
+                (21.2f, -4.4f, "tree_tall", 6.8f, 40f), (25.0f, -5.3f, "tree_oak", 5.8f, 170f),
+                (29.5f, -5.25f, "tree_default_fall", 5.6f, 80f), (34.0f, -5.3f, "tree_detailed", 6.0f, 260f),
+                (38.6f, -5.2f, "tree_tall", 6.4f, 15f), (43.2f, -5.25f, "tree_oak_fall", 5.6f, 140f),
+                (46.0f, -4.2f, "tree_simple_fall", 4.8f, 300f)
+            };
+            for (int i = 0; i < porogSouthTrees.Length; i++)
+            {
+                var t = porogSouthTrees[i];
+                var basePosition = new Vector3(t.x, 0f, t.z);
+                PlaceModel(decor, KenneyModelFolder + t.model + ".fbx", "Tree_PorogS" + i, basePosition, t.h, t.yaw, palette, fallback);
+                AddTrunkCollider(decor, "Tree_PorogS" + i, basePosition, t.h);
+            }
+
+            (float x, float z, string model, float h, float yaw)[] porogNorthTrees =
+            {
+                (21.5f, 14.15f, "tree_default", 5.2f, 40f), (25.8f, 14.05f, "tree_tall", 6.0f, 200f),
+                (29.8f, 14.2f, "tree_oak_fall", 5.2f, 110f), (34.6f, 14.1f, "tree_detailed", 5.4f, 320f),
+                (38.8f, 14.2f, "tree_default", 5.0f, 70f), (42.8f, 14.1f, "tree_oak", 5.4f, 230f),
+                (46.2f, 14.2f, "tree_tall", 5.8f, 10f)
+            };
+            for (int i = 0; i < porogNorthTrees.Length; i++)
+            {
+                var t = porogNorthTrees[i];
+                var northBase = new Vector3(t.x, NorthBankTopY, t.z);
+                PlaceModel(decor, KenneyModelFolder + t.model + ".fbx", "Tree_PorogN" + i, northBase, t.h, t.yaw, palette, fallback);
+                AddTrunkCollider(decor, "Tree_PorogN" + i, northBase, t.h);
+            }
+
+            (float x, float y, float z, string model, float h, float yaw)[] porogRocks =
+            {
+                (46.6f, 0f, 1.5f, "rock_largeC", 1.05f, 60f), (19.8f, 0f, -5.4f, "rock_smallE", 0.5f, 25f),
+                (31.0f, 0f, -4.8f, "rock_smallC", 0.55f, 130f), (23.0f, RiverBedTopY, 5.3f, "rock_smallA", 0.5f, 70f),
+                (35.2f, RiverBedTopY, 5.6f, "rock_smallE", 0.55f, 190f), (45.0f, RiverBedTopY, 5.2f, "rock_smallC", 0.6f, 300f),
+                (24.0f, 0f, -5.35f, "log_large", 0.42f, 85f), (37.0f, 0f, -5.45f, "stump_old", 0.6f, 20f)
+            };
+            for (int i = 0; i < porogRocks.Length; i++)
+            {
+                var r = porogRocks[i];
+                PlaceModel(decor, KenneyModelFolder + r.model + ".fbx", "Rock_Porog" + i, new Vector3(r.x, r.y, r.z), r.h, r.yaw, palette, fallback, true, true);
+            }
+
+            (float x, float z, string model, float h, float yaw)[] porogLilies =
+            {
+                (24.0f, 5.4f, "lily_large", 0.035f, 30f), (25.2f, 6.1f, "lily_small", 0.03f, 110f),
+                (33.5f, 7.2f, "lily_large", 0.035f, 170f), (41.5f, 6.0f, "lily_small", 0.03f, 60f),
+                (44.5f, 8.0f, "lily_large", 0.035f, 220f)
+            };
+            for (int i = 0; i < porogLilies.Length; i++)
+            {
+                var l = porogLilies[i];
+                PlaceModel(decor, KenneyModelFolder + l.model + ".fbx", "Lily_Porog" + i, new Vector3(l.x, -0.069f, l.z), l.h, l.yaw, palette, fallback, false);
+            }
+
+            var porogRng = new System.Random(3026);
+            var porogBlocked = new List<Rect>
+            {
+                new Rect(20.45f, -1.25f, 7.5f, 3.75f),  // clay deposit
+                new Rect(29.65f, -1.25f, 7.5f, 3.75f),  // dense gravel deposit
+                new Rect(38.65f, -1.25f, 7.5f, 3.75f),  // pebbles deposit
+                new Rect(23.5f, -4.05f, 1.4f, 0.95f),   // pad 4
+                new Rect(41.7f, -4.05f, 1.4f, 0.95f)    // pad 5
+            };
+            var porogSpawn = new Vector3(34.0f, 0f, -6.1f);
+            ScatterModels(decor, porogRng, porogBlocked, porogSpawn, "Bush_Porog", bushModels, 10, 19.6f, 46.8f, -5.7f, 2.1f, 0.5f, 0.95f, palette, fallback, 1.0f);
+            ScatterModels(decor, porogRng, porogBlocked, porogSpawn, "Grass_Porog", new[] { "grass", "grass_large", "grass_leafs" }, 34, 19.6f, 46.8f, -5.7f, 2.3f, 0.22f, 0.38f, palette, fallback, 0.35f);
+            ScatterModels(decor, porogRng, porogBlocked, porogSpawn, "Flower_Porog", new[] { "flower_yellowA", "flower_purpleA", "flower_redA" }, 12, 19.6f, 46.8f, -5.7f, 2.2f, 0.24f, 0.34f, palette, fallback, 0.4f);
+            ScatterModels(decor, porogRng, porogBlocked, porogSpawn, "Pebble_Porog", new[] { "rock_smallA", "rock_smallC", "rock_smallE", "rock_smallF", "stone_smallA" }, 10, 19.6f, 46.8f, -5.6f, 2.35f, 0.18f, 0.36f, palette, fallback, 0.8f);
+
+            // North bank vegetation east of the jam (frames the Porog skyline).
+            var porogNorthRng = new System.Random(4026);
+            for (int i = 0; i < 12; i++)
+            {
+                float x = 19.6f + (float)(porogNorthRng.NextDouble() * 27.2);
+                float z = 11.75f + (float)(porogNorthRng.NextDouble() * 2.6);
+                PlaceModel(decor, KenneyModelFolder + bushModels[i % bushModels.Length] + ".fbx", "Bush_PorogN" + i, new Vector3(x, NorthBankTopY, z), 0.55f + (float)(porogNorthRng.NextDouble() * 0.4), (float)(porogNorthRng.NextDouble() * 360.0), palette, fallback);
+            }
+
+            for (int i = 0; i < 22; i++)
+            {
+                float x = 19.6f + (float)(porogNorthRng.NextDouble() * 27.2);
+                float z = 11.65f + (float)(porogNorthRng.NextDouble() * 4.5);
+                PlaceModel(decor, KenneyModelFolder + new[] { "grass", "grass_large", "grass_leafs" }[i % 3] + ".fbx", "Grass_PorogN" + i, new Vector3(x, NorthBankTopY, z), 0.26f + (float)(porogNorthRng.NextDouble() * 0.12), (float)(porogNorthRng.NextDouble() * 360.0), palette, fallback);
+            }
         }
 
         private static bool IsNorthScatterBlocked(float x, float z)
@@ -1271,6 +1397,34 @@ namespace GoldTon.Editor
                 PlaceModel(parent, KenneyModelFolder + model + ".fbx", prefix + "_" + placed, point, height, yaw, palette, fallback);
                 placed++;
             }
+        }
+
+        /// <summary>
+        /// Act 2 "Porog" entry: a wall of boulders across the valley at x ~ 18.75 (south bank, river, north bank).
+        /// The gate root is switched off by GameSession once the 1 kg goal is completed; boulders are visual only,
+        /// one invisible blocker carries the collision.
+        /// </summary>
+        private static GameObject BuildAct2Gate(Transform parent, Dictionary<string, Material> materials, Dictionary<string, Material> palette)
+        {
+            var gate = new GameObject("Act2Gate");
+            gate.transform.SetParent(parent, false);
+            CreateInvisibleWall(gate.transform, "GateBlocker", new Vector3(Act2GateX, 2.2f, 5.1f), new Vector3(0.9f, 5.5f, 23.2f), Quaternion.identity);
+
+            (float x, float y, float z, string model, float h, float yaw)[] boulders =
+            {
+                (18.5f, 0f, -4.6f, "rock_largeA", 2.6f, 30f), (19.0f, 0f, -2.4f, "rock_largeC", 2.9f, 140f),
+                (18.4f, 0f, -0.1f, "rock_largeE", 2.5f, 250f), (18.9f, 0f, 2.2f, "rock_largeA", 3.0f, 75f),
+                (18.5f, 0f, 4.5f, "rock_largeC", 2.7f, 200f), (18.9f, 0f, 6.8f, "rock_largeE", 2.8f, 15f),
+                (18.4f, 0f, 9.0f, "rock_largeA", 2.6f, 300f), (18.8f, 0f, 11.0f, "rock_largeC", 3.0f, 100f),
+                (18.6f, NorthBankTopY, 13.4f, "rock_largeE", 2.6f, 60f), (18.9f, NorthBankTopY, 15.4f, "rock_largeA", 2.4f, 190f)
+            };
+            for (int i = 0; i < boulders.Length; i++)
+            {
+                var b = boulders[i];
+                PlaceModel(gate.transform, KenneyModelFolder + b.model + ".fbx", "Jam_" + i, new Vector3(b.x, b.y, b.z), b.h, b.yaw, palette, materials["Stone"]);
+            }
+
+            return gate;
         }
 
         private static DepositView BuildDeposit(Transform parent, string name, Vector3 worldPosition, int seed, int columns, int rows, Material cellMaterial)
@@ -1408,7 +1562,8 @@ namespace GoldTon.Editor
             NuggetView view = nuggetObject.AddComponent<NuggetView>();
             view.Configure(goldDg);
 
-            float targetHeight = 0.15f + ((goldDg - 25L) * 0.0016f);
+            // Act 2 nuggets carry 18-40 g: cap the visual size so rich nuggets stay believable gold lumps.
+            float targetHeight = Mathf.Min(0.42f, 0.15f + ((goldDg - 25L) * 0.0016f));
             GameObject visual = PlaceModel(nuggetObject.transform, QuaterniusModelFolder + "GoldRocks.obj", "GoldRocks_Visual",
                 new Vector3(worldPosition.x, groundY, worldPosition.z), targetHeight, goldDg * 2.3f, palette, materials["Stone"]);
 
@@ -2114,7 +2269,7 @@ namespace GoldTon.Editor
             sparkEmission.rateOverTime = 3.5f;
             var sparkShape = sparkles.shape;
             sparkShape.shapeType = ParticleSystemShapeType.Box;
-            sparkShape.scale = new Vector3(27f, 0.02f, 8.2f);
+            sparkShape.scale = new Vector3(RiverSizeX - 3f, 0.02f, RiverSizeZ - 0.8f);
             var sparkColorOverLife = sparkles.colorOverLifetime;
             sparkColorOverLife.enabled = true;
             var sparkGradient = new Gradient();

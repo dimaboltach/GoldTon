@@ -67,14 +67,20 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.TotalGoldDg, Is.EqualTo(0L));
             Assert.That(_session.Coins, Is.EqualTo(0L));
             Assert.That(_session.SelectedTool, Is.EqualTo(GoldTon.ToolId.Hands));
-            Assert.That(_session.Deposits.Length, Is.EqualTo(4), "Three regular deposits + the rich pocket.");
-            Assert.That(_session.DepositGrids.Length, Is.EqualTo(4));
+            Assert.That(_session.Deposits.Length, Is.EqualTo(7), "Three Verkhovye deposits, the rich pocket and three Act 2 deposits.");
+            Assert.That(_session.DepositGrids.Length, Is.EqualTo(7));
             Assert.That(_session.DepositGrids[0].CellCount, Is.EqualTo(50));
             Assert.That(_session.DepositGrids[1].CellCount, Is.EqualTo(50));
             Assert.That(_session.DepositGrids[2].CellCount, Is.EqualTo(50));
             Assert.That(_session.DepositGrids[3].CellCount, Is.EqualTo(3));
-            Assert.That(_session.Nuggets.Length, Is.EqualTo(12));
-            Assert.That(_session.Anchors.Length, Is.EqualTo(3));
+            Assert.That(_session.DepositGrids[4].CellCount, Is.EqualTo(50));
+            Assert.That(_session.DepositGrids[5].CellCount, Is.EqualTo(50));
+            Assert.That(_session.DepositGrids[6].CellCount, Is.EqualTo(50));
+            Assert.That(_session.DepositGrids[4].Material, Is.EqualTo(GoldTon.Deposits.DepositMaterial.Clay));
+            Assert.That(_session.DepositGrids[5].Material, Is.EqualTo(GoldTon.Deposits.DepositMaterial.DenseGravel));
+            Assert.That(_session.DepositGrids[6].Material, Is.EqualTo(GoldTon.Deposits.DepositMaterial.Pebbles));
+            Assert.That(_session.Nuggets.Length, Is.EqualTo(20));
+            Assert.That(_session.Anchors.Length, Is.EqualTo(5));
             Assert.That(_session.IsSluiceInstalled, Is.False);
             Assert.That(_session.SluiceCycle, Is.Not.Null);
             Assert.That(_session.SluiceCycle.LoadCount, Is.EqualTo(0));
@@ -83,6 +89,8 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.IsToolUnlocked(GoldTon.ToolId.Hands), Is.True);
             Assert.That(_session.IsToolUnlocked(GoldTon.ToolId.Pan), Is.True);
             Assert.That(_session.IsToolUnlocked(GoldTon.ToolId.Shovel), Is.False);
+            Assert.That(_session.IsToolUnlocked(GoldTon.ToolId.Ejector), Is.False, "The ejector opens only after 1 kg.");
+            Assert.That(_session.IsToolUnlocked(GoldTon.ToolId.Hydromonitor), Is.False, "The hydromonitor opens only after 1 kg.");
             Assert.That(_session.IsSluiceUnlocked, Is.False);
 
             Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo("0,0"));
@@ -203,6 +211,67 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.SelectedTool, Is.EqualTo(GoldTon.ToolId.Shovel));
             Assert.That(_root.Q("slot-item-3").ClassListContains("selected"), Is.True);
             yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator Act2Tools_UnlockAtOneKilogram_AndRespectMaterialRules()
+        {
+            // Close the Verkhovye goal chain (goals 3-7) through the public gameplay signals.
+            PlayModeTestUtils.UnlockShovelAndSluice(_session);
+            _session.Goals.RegisterSluiceInstalled();
+            _session.Goals.RegisterWashedLoads(_session.Balance.GoalSluiceLoads);
+            _session.Goals.RegisterPurchase();
+            Assert.That(_session.TakePanPortionFromCell(3, 0), Is.GreaterThan(0L));
+            _session.Goals.RegisterSkillPointsSpent(1);
+            long remaining = _session.Balance.GoalGoldDg - _session.TotalGoldDg;
+            if (remaining > 0L)
+            {
+                _session.CreditGold(remaining);
+            }
+
+            yield return null;
+            Assert.That(_session.Goals.IsCompleted(6), Is.True);
+            Assert.That(_root.Q("slot-item-4").ClassListContains("locked"), Is.False, "Goal 7 unlocks the ejector slot.");
+            Assert.That(_root.Q("slot-item-5").ClassListContains("locked"), Is.False, "Goal 7 unlocks the hydromonitor slot.");
+            Assert.That(_root.Q("slot-item-6").ClassListContains("locked"), Is.True, "Act 3/4 slots stay locked.");
+
+            _session.SelectTool(ToolId.Ejector);
+            Assert.That(_session.SelectedTool, Is.EqualTo(ToolId.Ejector));
+            Assert.That(_root.Q("slot-item-4").ClassListContains("selected"), Is.True);
+            _session.CycleTool(1);
+            Assert.That(_session.SelectedTool, Is.EqualTo(ToolId.Hydromonitor));
+            _session.CycleTool(1);
+            Assert.That(_session.SelectedTool, Is.EqualTo(ToolId.Hands));
+            _session.CycleTool(-1);
+            Assert.That(_session.SelectedTool, Is.EqualTo(ToolId.Hydromonitor));
+
+            // Clay: the pan refuses, the shovel refuses until softened; outright nothing takes hard clay.
+            Assert.That(_session.TakePanPortionFromCell(4, 0), Is.EqualTo(0L));
+            Assert.That(_session.TakeShovelLoadFromCell(4, 0, out int taken), Is.EqualTo(0L));
+            Assert.That(taken, Is.EqualTo(0));
+            Assert.That(_session.TakeEjectorPortionFromCell(4, 0, out _), Is.EqualTo(0L));
+
+            // Loose pebbles: the pan works and the ejector takes exactly one portion.
+            Assert.That(_session.TakePanPortionFromCell(6, 0), Is.GreaterThan(0L), "Loose pebbles can still be panned.");
+            int pebblesBefore = _session.GetCell(6, 1).PortionsRemaining;
+            Assert.That(_session.TakeEjectorPortionFromCell(6, 1, out bool fromRich), Is.GreaterThan(0L));
+            Assert.That(fromRich, Is.False);
+            Assert.That(_session.GetCell(6, 1).PortionsRemaining, Is.EqualTo(pebblesBefore - 1));
+
+            // The hydromonitor burst softens several clay cells at once; the shovel then bites (up to 2 portions).
+            int softened = _session.SoftenCellsInRadius(4, _session.Deposits[4].GetCellWorldPosition(0), _session.Balance.HydromonitorBurstRadiusMeters);
+            Assert.That(softened, Is.GreaterThanOrEqualTo(2));
+            Assert.That(_session.Goals.IsCompleted(7), Is.True, "Goal 8 completes on the first softened cell.");
+            long load = _session.TakeShovelLoadFromCell(4, 0, out taken);
+            Assert.That(load, Is.GreaterThan(0L));
+            Assert.That(taken, Is.InRange(1, 2));
+            Assert.That(_session.TakePanPortionFromCell(4, 0), Is.EqualTo(0L), "The pan still refuses softened clay.");
+            Assert.That(_root.Q<Label>("context-hint").text, Does.StartWith("Эжектор (4) у воды"));
+
+            // Durations come from BalanceConfig (no tool-speed bonus invested in this run).
+            Assert.That(_session.HydromonitorSoftenSeconds, Is.EqualTo(_session.Balance.HydromonitorSoftenSeconds).Within(0.001f));
+            Assert.That(_session.EjectorSuckSeconds, Is.EqualTo(_session.Balance.EjectorSuckSeconds).Within(0.001f));
+            Assert.That(_session.EjectorBlowSeconds, Is.EqualTo(_session.Balance.EjectorBlowSeconds).Within(0.001f));
         }
 
         [UnityTest]

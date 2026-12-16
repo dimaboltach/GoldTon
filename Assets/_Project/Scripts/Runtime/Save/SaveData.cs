@@ -35,6 +35,7 @@ namespace GoldTon.Save
         public int goalPurchases;
         public int goalSkillPointsSpent;
         public long goalTotalGoldDg;
+        public bool goalSoftenRegistered;
         public bool fishCaught;
 
         // World
@@ -49,6 +50,7 @@ namespace GoldTon.Save
         public bool shovelUsed;
         public bool sluiceUsed;
         public bool closingBonusGranted;
+        public bool porogBonusGranted;
         public bool richNestOpened;
 
         // Golden fish

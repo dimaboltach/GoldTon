@@ -328,7 +328,7 @@ namespace GoldTon.UI
 
             if (_totalGoal != null)
             {
-                long goalDg = _session.Balance != null ? _session.Balance.GoalGoldDg : 10000L;
+                long goalDg = _session.DisplayGoalGoldDg;
                 _totalGoal.text = "/ " + FormatWholeGrams(goalDg) + " г";
             }
 
@@ -348,7 +348,7 @@ namespace GoldTon.UI
             }
 
             _totalValue.text = HudFormatting.FormatGrams(totalGoldDg);
-            long goalDg = _session != null && _session.Balance != null ? _session.Balance.GoalGoldDg : 10000L;
+            long goalDg = _session != null ? _session.DisplayGoalGoldDg : 10000L;
             float percent = goalDg > 0L ? Mathf.Clamp((float)totalGoldDg / goalDg, 0f, 1f) * 100f : 0f;
             _totalFill.style.width = Length.Percent(percent);
             if (_totalPercent != null)
@@ -410,6 +410,23 @@ namespace GoldTon.UI
             _goalEyebrow.text = $"ЦЕЛЬ {view.Number}/{view.Total} · {view.Title.ToUpperInvariant()}";
             _goalFill.style.width = Length.Percent(Mathf.Clamp01(view.Progress) * 100f);
             _goalText.text = view.ProgressText;
+
+            // The gold target switches from the Verkhovye 1 kg to the Porog 20 kg once Act 2 opens.
+            long totalGoalDg = _session.DisplayGoalGoldDg;
+            if (_totalGoal != null)
+            {
+                _totalGoal.text = "/ " + FormatWholeGrams(totalGoalDg) + " г";
+            }
+
+            if (_totalFill != null)
+            {
+                float percent = totalGoalDg > 0L ? Mathf.Clamp((float)_session.TotalGoldDg / totalGoalDg, 0f, 1f) * 100f : 0f;
+                _totalFill.style.width = Length.Percent(percent);
+                if (_totalPercent != null)
+                {
+                    _totalPercent.text = FormatPercent(percent);
+                }
+            }
         }
 
         private void RefreshContextHint()
@@ -453,7 +470,7 @@ namespace GoldTon.UI
             }
             else if (view.AllDone)
             {
-                text = "Верховье пройдено · можно дособирать золото и улучшения";
+                text = "Порог пройден · «Старое русло» — в следующих обновлениях";
                 accent = true;
             }
             else
@@ -485,6 +502,16 @@ namespace GoldTon.UI
                             accent = true;
                         }
 
+                        break;
+                    case 6:
+                        text = "Завал на востоке разберётся, когда золота станет 1 000 г";
+                        break;
+                    case 7:
+                        text = "«Порог»: гидромонитор (5) размывает глину и плотный гравий";
+                        accent = true;
+                        break;
+                    case 8:
+                        text = "Эжектор (4) у воды: ЛКМ — всосать породу в желоб, ПКМ — продувка плотного гравия";
                         break;
                 }
             }

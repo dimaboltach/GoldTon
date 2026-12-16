@@ -22,7 +22,8 @@ namespace GoldTon.Tests.EditMode
         private const string BalancePath = "Assets/_Project/Settings/BalanceConfig.asset";
         private const long SurfaceNuggetsTotalDg = 225L;
         private const long RichNuggetsTotalDg = 200L;
-        private const long NuggetsTotalDg = SurfaceNuggetsTotalDg + RichNuggetsTotalDg;
+        private const long PorogNuggetsTotalDg = 2300L;
+        private const long NuggetsTotalDg = SurfaceNuggetsTotalDg + RichNuggetsTotalDg + PorogNuggetsTotalDg;
 
         [Test]
         public void Scene_ContainsStageOneRig()
@@ -42,7 +43,7 @@ namespace GoldTon.Tests.EditMode
             Assert.That(Camera.main.transform.IsChildOf(session.Walker.transform), Is.True);
             Assert.That(Camera.main.fieldOfView, Is.InRange(70f, 80f));
 
-            Assert.That(session.Deposits.Length, Is.EqualTo(4), "Three regular deposits + the rich pocket.");
+            Assert.That(session.Deposits.Length, Is.EqualTo(7), "Three Verkhovye deposits, the rich pocket and three Act 2 deposits (clay, dense gravel, pebbles).");
             Assert.That(session.Deposits[0].Seed, Is.Not.EqualTo(session.Deposits[1].Seed));
             for (int d = 0; d < 3; d++)
             {
@@ -51,12 +52,28 @@ namespace GoldTon.Tests.EditMode
                 Assert.That(deposit.Columns, Is.EqualTo(10));
                 Assert.That(deposit.Rows, Is.EqualTo(5));
                 Assert.That(deposit.transform.childCount, Is.EqualTo(50));
+                Assert.That(deposit.DigMaterial, Is.EqualTo(DepositMaterial.Sand).Or.EqualTo(DepositMaterial.Gravel));
             }
 
             DepositView rich = session.Deposits[3];
             Assert.That(rich.IsRich, Is.True, "The fourth deposit is the rich pocket.");
             Assert.That(rich.transform.childCount, Is.EqualTo(3));
             Assert.That(rich.transform.position.z, Is.GreaterThan(14f), "The rich pocket sits on the north bank at the old roots.");
+
+            // Act 2 "Porog" deposits east of the boulder jam: clay, dense gravel (both start hard) and loose pebbles.
+            Assert.That(session.Deposits[4].name, Is.EqualTo("Deposit_Clay"));
+            Assert.That(session.Deposits[4].DigMaterial, Is.EqualTo(DepositMaterial.Clay));
+            Assert.That(session.Deposits[5].name, Is.EqualTo("Deposit_DenseGravel"));
+            Assert.That(session.Deposits[5].DigMaterial, Is.EqualTo(DepositMaterial.DenseGravel));
+            Assert.That(session.Deposits[6].name, Is.EqualTo("Deposit_Pebbles"));
+            Assert.That(session.Deposits[6].DigMaterial, Is.EqualTo(DepositMaterial.Pebbles));
+            for (int d = 4; d < 7; d++)
+            {
+                DepositView deposit = session.Deposits[d];
+                Assert.That(deposit.IsRich, Is.False);
+                Assert.That(deposit.transform.position.x, Is.GreaterThan(19f), "Act 2 deposits lie beyond the jam.");
+                Assert.That(deposit.transform.childCount, Is.EqualTo(50));
+            }
 
             foreach (DepositView deposit in session.Deposits)
             {
@@ -67,7 +84,7 @@ namespace GoldTon.Tests.EditMode
                 }
             }
 
-            Assert.That(session.Nuggets.Length, Is.EqualTo(12), "Six surface nuggets + six rich-pocket nuggets.");
+            Assert.That(session.Nuggets.Length, Is.EqualTo(20), "Six surface + six rich-pocket + eight Porog nuggets.");
             for (int i = 0; i < 6; i++)
             {
                 Assert.That(session.Nuggets[i].transform.position.y, Is.LessThan(0.5f), "First six nuggets are the surface ones (beach and river bed).");
@@ -79,16 +96,28 @@ namespace GoldTon.Tests.EditMode
                 Assert.That(session.Nuggets[i].transform.position.y, Is.GreaterThan(1f));
             }
             long nuggetSum = 0L;
-            foreach (NuggetView nugget in session.Nuggets)
+            for (int i = 0; i < session.Nuggets.Length; i++)
             {
-                Assert.That(nugget.GoldDg, Is.InRange(20L, 50L));
+                NuggetView nugget = session.Nuggets[i];
+                if (i < 12)
+                {
+                    Assert.That(nugget.GoldDg, Is.InRange(20L, 50L), "Verkhovye nuggets keep their demo values.");
+                }
+                else
+                {
+                    Assert.That(nugget.GoldDg, Is.InRange(180L, 400L), "Porog nuggets are richer (18-40 g).");
+                    Assert.That(nugget.transform.position.x, Is.GreaterThan(19f));
+                }
+
                 Assert.That(nugget.GetComponent<Collider>(), Is.Not.Null);
                 nuggetSum += nugget.GoldDg;
             }
 
             Assert.That(nuggetSum, Is.EqualTo(NuggetsTotalDg));
 
-            Assert.That(session.Anchors.Length, Is.EqualTo(3));
+            Assert.That(session.Anchors.Length, Is.EqualTo(5), "Three Verkhovye pads + two Porog pads.");
+            Assert.That(session.Anchors[3].transform.position.x, Is.GreaterThan(19f));
+            Assert.That(session.Anchors[4].transform.position.x, Is.GreaterThan(19f));
             foreach (SluiceAnchorView anchor in session.Anchors)
             {
                 Assert.That(anchor.GetComponent<BoxCollider>(), Is.Not.Null);
@@ -150,7 +179,7 @@ namespace GoldTon.Tests.EditMode
             Assert.That(root.Q<Label>("total-eyebrow").text, Is.EqualTo("НАМЫТО"));
             Assert.That(root.Q<Label>("total-goal").text, Is.EqualTo("/ 1 000 г"));
             Assert.That(root.Q<Label>("coins-caption").text, Is.EqualTo("монет"));
-            Assert.That(root.Q<Label>("goal-eyebrow").text, Does.StartWith("ЦЕЛЬ 1/7"));
+            Assert.That(root.Q<Label>("goal-eyebrow").text, Does.StartWith("ЦЕЛЬ 1/9"), "7 Verkhovye goals + 2 Porog goals.");
             Assert.That(root.Q<Label>("level-text").text, Does.StartWith("Ур. 1"));
 
             StyleSheet styleSheet = AssetDatabase.LoadAssetAtPath<StyleSheet>("Assets/_Project/UI/Hud.uss");
@@ -211,6 +240,23 @@ namespace GoldTon.Tests.EditMode
             Assert.That(balance.GoalPanGoldDg, Is.EqualTo(500));
             Assert.That(balance.GoalSluiceLoads, Is.EqualTo(3));
             Assert.That(balance.CrownBranchPoints, Is.EqualTo(4));
+
+            // Full version Act 2 "Porog": 20 kg goal, richer rock, hydromonitor / ejector tuning.
+            Assert.That(balance.GoalAct2GoldDg, Is.EqualTo(200000L));
+            Assert.That(balance.XpClosePorog, Is.EqualTo(200));
+            Assert.That(balance.ClayPortionGoldMinDg, Is.EqualTo(900));
+            Assert.That(balance.ClayPortionGoldMaxDg, Is.EqualTo(1150));
+            Assert.That(balance.DensePortionGoldMinDg, Is.EqualTo(720));
+            Assert.That(balance.DensePortionGoldMaxDg, Is.EqualTo(940));
+            Assert.That(balance.PebblesPortionGoldMinDg, Is.EqualTo(600));
+            Assert.That(balance.PebblesPortionGoldMaxDg, Is.EqualTo(780));
+            Assert.That(balance.HydromonitorRangeMeters, Is.EqualTo(5.5f));
+            Assert.That(balance.HydromonitorSoftenSeconds, Is.EqualTo(1.6f));
+            Assert.That(balance.HydromonitorBurstRadiusMeters, Is.EqualTo(2.2f));
+            Assert.That(balance.HydromonitorBurstCooldownSeconds, Is.EqualTo(6f));
+            Assert.That(balance.EjectorRangeMeters, Is.EqualTo(3f));
+            Assert.That(balance.EjectorSuckSeconds, Is.EqualTo(0.9f));
+            Assert.That(balance.EjectorBlowSeconds, Is.EqualTo(1.2f));
         }
 
         [Test]
@@ -225,12 +271,18 @@ namespace GoldTon.Tests.EditMode
 
             long regularDg = 0L;
             long richDg = 0L;
-            foreach (DepositView deposit in session.Deposits)
+            long porogDg = 0L;
+            for (int d = 0; d < session.Deposits.Length; d++)
             {
+                DepositView deposit = session.Deposits[d];
                 DepositGrid grid = deposit.CreateGrid(balance);
                 if (deposit.IsRich)
                 {
                     richDg += grid.RemainingGoldDg;
+                }
+                else if (d >= 4)
+                {
+                    porogDg += grid.RemainingGoldDg;
                 }
                 else
                 {
@@ -240,27 +292,39 @@ namespace GoldTon.Tests.EditMode
 
             long richNuggetsDg = 0L;
             long surfaceNuggetsDg = 0L;
+            long porogNuggetsDg = 0L;
             for (int i = 0; i < session.Nuggets.Length; i++)
             {
                 if (i < 6)
                 {
                     surfaceNuggetsDg += session.Nuggets[i].GoldDg;
                 }
-                else
+                else if (i < 12)
                 {
                     richNuggetsDg += session.Nuggets[i].GoldDg;
+                }
+                else
+                {
+                    porogNuggetsDg += session.Nuggets[i].GoldDg;
                 }
             }
 
             long totalDg = regularDg + richDg + surfaceNuggetsDg + richNuggetsDg;
-            Debug.Log($"[Stage32Stock] regularDg={regularDg} richDg={richDg} surfaceNuggetsDg={surfaceNuggetsDg} richNuggetsDg={richNuggetsDg} totalDg={totalDg} totalGrams={(totalDg / 10f).ToString("0.0")}");
+            long porogTotalDg = porogDg + porogNuggetsDg;
+            Debug.Log($"[Stage32Stock] regularDg={regularDg} richDg={richDg} surfaceNuggetsDg={surfaceNuggetsDg} richNuggetsDg={richNuggetsDg} totalDg={totalDg} totalGrams={(totalDg / 10f).ToString("0.0")} porogDg={porogDg} porogNuggetsDg={porogNuggetsDg} porogTotalGrams={(porogTotalDg / 10f).ToString("0.0")}");
 
             Assert.That(regularDg, Is.InRange(11000L, 13000L), "Three regular deposits hold about 1.1-1.3 kg.");
             Assert.That(richDg, Is.InRange(400L, 720L), "Rich pocket holds 40-72 g of fine gold.");
             Assert.That(surfaceNuggetsDg, Is.EqualTo(SurfaceNuggetsTotalDg));
             Assert.That(richNuggetsDg, Is.EqualTo(RichNuggetsTotalDg));
+            Assert.That(porogNuggetsDg, Is.EqualTo(PorogNuggetsTotalDg));
             Assert.That(totalDg, Is.InRange(12200L, 13600L), "Verkhovye stock should be about 1.3 kg (GDD 13.1).");
             Assert.That(totalDg, Is.GreaterThan((long)(balance.GoalGoldDg * 1.15)), "The world must hold ~30 % more gold than the 1 kg goal.");
+
+            // Full version Act 2 stock: the Porog must comfortably cover the remaining ~19 kg up to the 20 kg goal.
+            long remainingToAct2GoalDg = balance.GoalAct2GoldDg - totalDg;
+            Assert.That(porogTotalDg, Is.GreaterThan((long)(remainingToAct2GoalDg * 1.8)), "The Porog holds roughly twice the gold still needed for 20 kg (tuning assumption).");
+            Assert.That(porogTotalDg, Is.LessThan((long)(remainingToAct2GoalDg * 3.2)), "The Porog is not flooded with gold either (tuning assumption).");
         }
 
         [Test]
@@ -322,6 +386,52 @@ namespace GoldTon.Tests.EditMode
             Material water = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Project/Materials/Stage1/Water.mat");
             Assert.That(water, Is.Not.Null);
             Assert.That(water.GetTexture("_BaseMap"), Is.Not.Null, "Water material must use the ripple texture for flow animation.");
+        }
+
+        [Test]
+        public void Stage33PorogWorld_HasAct2Gate_Deposits_EastRamp_AndToolsLockedUntilOneKilogram()
+        {
+            EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            GameSession session = Object.FindAnyObjectByType<GameSession>();
+            BalanceConfig balance = AssetDatabase.LoadAssetAtPath<BalanceConfig>(BalancePath);
+
+            // The boulder jam blocks the valley at x ~ 18.75 until the 1 kg goal is closed.
+            GameObject gate = GameObject.Find("Act2Gate");
+            Assert.That(gate, Is.Not.Null, "Act2Gate (boulder jam) is missing.");
+            Assert.That(gate.activeSelf, Is.True, "The gate starts closed.");
+            Transform blockerTransform = gate.transform.Find("GateBlocker");
+            Assert.That(blockerTransform, Is.Not.Null, "The jam needs an invisible blocker.");
+            BoxCollider blocker = blockerTransform.GetComponent<BoxCollider>();
+            Assert.That(blocker, Is.Not.Null);
+            Assert.That(blocker.bounds.center.x, Is.InRange(18f, 19.5f), "The jam sits between the Verkhovye and the Porog.");
+            Assert.That(blocker.bounds.size.z, Is.GreaterThan(22f), "The jam spans the whole valley (south bank, river, north bank).");
+            Assert.That(gate.transform.childCount, Is.GreaterThanOrEqualTo(11), "Invisible blocker + boulders.");
+
+            // Soften rules from the generated grids: clay and dense gravel start hard, pebbles are loose.
+            DepositGrid clay = session.Deposits[4].CreateGrid(balance);
+            DepositGrid dense = session.Deposits[5].CreateGrid(balance);
+            DepositGrid pebbles = session.Deposits[6].CreateGrid(balance);
+            Assert.That(clay.IsHardAt(0), Is.True);
+            Assert.That(dense.IsHardAt(0), Is.True);
+            Assert.That(pebbles.IsSoftenableMaterial, Is.False);
+            Assert.That(clay.CanPanTake(0), Is.False, "The pan never takes clay.");
+            Assert.That(clay.CanShovelTake(0), Is.False);
+            Assert.That(dense.CanShovelTake(0), Is.False);
+            Assert.That(pebbles.CanPanTake(0), Is.True);
+            Assert.That(pebbles.CanShovelTake(0), Is.True);
+
+            // The river and the water zone now run through the Porog, and the east ramp leads to its north bank.
+            Assert.That(session.WaterZone.Area.IsNear(new Vector3(40f, 0f, 7f), 0.01f), Is.True, "The river extends through the Porog.");
+            Assert.That(session.WaterZone.Area.IsNear(new Vector3(19f, 0f, 2.5f), 0.01f), Is.True);
+            GameObject eastRamp = GameObject.Find("NorthRampEast");
+            Assert.That(eastRamp, Is.Not.Null, "The Porog needs a ramp up to the north bank.");
+            Assert.That(eastRamp.GetComponent<BoxCollider>(), Is.Not.Null);
+            Assert.That(eastRamp.transform.position.x, Is.GreaterThan(40f));
+
+            // Act 2 tools stay locked until the Verkhovye is closed (goal 7 = 1 kg).
+            Assert.That(session.IsToolUnlocked(ToolId.Ejector), Is.False);
+            Assert.That(session.IsToolUnlocked(ToolId.Hydromonitor), Is.False);
+            Assert.That(session.DisplayGoalGoldDg, Is.EqualTo(balance.GoalGoldDg), "The HUD starts with the 1 kg Verkhovye target.");
         }
 
         [Test]

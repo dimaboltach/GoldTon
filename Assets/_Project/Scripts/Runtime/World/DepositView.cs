@@ -61,6 +61,12 @@ namespace GoldTon.World
         public void ConfigureRich(bool isRich, int portionsMin, int portionsMax, int goldMinDg, int goldMaxDg)
         {
             _isRich = isRich;
+            ConfigureRanges(portionsMin, portionsMax, goldMinDg, goldMaxDg);
+        }
+
+        /// <summary>Overrides the BalanceConfig cell ranges for this deposit (rich pocket, Act 2 clay / dense gravel / pebbles).</summary>
+        public void ConfigureRanges(int portionsMin, int portionsMax, int goldMinDg, int goldMaxDg)
+        {
             _portionsMin = portionsMin;
             _portionsMax = portionsMax;
             _goldMinDg = goldMinDg;
@@ -82,7 +88,7 @@ namespace GoldTon.World
         /// </summary>
         public DepositGrid CreateGrid(BalanceConfig balance)
         {
-            if (!_isRich)
+            if (_portionsMin <= 0 && _portionsMax <= 0 && _goldMinDg <= 0 && _goldMaxDg <= 0)
             {
                 return DepositGrid.Create(_columns, _rows, _seed, balance, _digMaterial);
             }
@@ -91,10 +97,10 @@ namespace GoldTon.World
                 _columns,
                 _rows,
                 _seed,
-                _portionsMin > 0 ? _portionsMin : balance.RichCellPortionsMin,
-                _portionsMax > 0 ? _portionsMax : balance.RichCellPortionsMax,
-                _goldMinDg > 0 ? _goldMinDg : balance.RichPortionGoldMinDg,
-                _goldMaxDg > 0 ? _goldMaxDg : balance.RichPortionGoldMaxDg,
+                _portionsMin > 0 ? _portionsMin : balance.CellPortionsMin,
+                _portionsMax > 0 ? _portionsMax : balance.CellPortionsMax,
+                _goldMinDg > 0 ? _goldMinDg : balance.CellPortionGoldMinDg,
+                _goldMaxDg > 0 ? _goldMaxDg : balance.CellPortionGoldMaxDg,
                 _digMaterial);
         }
 

@@ -13,6 +13,7 @@ MonoBehaviour:
   m_Name: BalanceConfig
   m_EditorClassIdentifier: Game.Runtime::GoldTon.Economy.BalanceConfig
   _goalGoldDg: 10000
+  _goalAct2GoldDg: 200000
   _walkSpeed: 4.16
   _waterWalkSpeed: 3.12
   _jumpHeightMeters: 0.75
@@ -49,6 +50,7 @@ MonoBehaviour:
   _xpRichNest: 50
   _xpFishBase: 40
   _xpCloseVerkhovye: 100
+  _xpClosePorog: 200
   _fishCatchWindowSeconds: 10
   _fishInitialDelaySeconds: 12
   _fishReturnDelaySeconds: 60
@@ -71,6 +73,18 @@ MonoBehaviour:
   _panMiniNuggetGoldMaxDg: 30
   _maxHeaps: 3
   _heapMergeRadiusMeters: 2.5
+  _clayPortionsMin: 3
+  _clayPortionsMax: 4
+  _clayPortionGoldMinDg: 900
+  _clayPortionGoldMaxDg: 1150
+  _densePortionsMin: 4
+  _densePortionsMax: 5
+  _densePortionGoldMinDg: 720
+  _densePortionGoldMaxDg: 940
+  _pebblesPortionsMin: 4
+  _pebblesPortionsMax: 5
+  _pebblesPortionGoldMinDg: 600
+  _pebblesPortionGoldMaxDg: 780
   _hydromonitorRangeMeters: 5.5
   _hydromonitorSoftenSeconds: 1.6
   _hydromonitorBurstRadiusMeters: 2.2

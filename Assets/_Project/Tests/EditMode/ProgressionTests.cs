@@ -229,7 +229,7 @@ namespace GoldTon.Tests.EditMode
             GoalView first = goals.GetCurrentGoal();
             Assert.That(first.Number, Is.EqualTo(1));
             Assert.That(first.Title, Is.EqualTo("Первые крупинки"));
-            Assert.That(first.Total, Is.EqualTo(7));
+            Assert.That(first.Total, Is.EqualTo(9), "Seven Verkhovye goals + two Porog goals of the full version.");
 
             // Buying an upgrade before goal 4 is active must count retroactively.
             goals.RegisterPurchase();
@@ -264,13 +264,54 @@ namespace GoldTon.Tests.EditMode
             Assert.That(goals.GetCurrentGoal().Number, Is.EqualTo(7));
 
             goals.RegisterTotalGold(balance.GoalGoldDg - 1);
-            Assert.That(goals.AllDone, Is.False);
+            Assert.That(goals.IsCompleted(6), Is.False);
             goals.RegisterTotalGold(balance.GoalGoldDg);
-            Assert.That(goals.AllDone, Is.True);
+            Assert.That(goals.IsCompleted(6), Is.True, "1 kg closes the Verkhovye but does not end the full version.");
+            Assert.That(goals.AllDone, Is.False);
             Assert.That(goals.CompletedCount, Is.EqualTo(7));
             Assert.That(completed, Is.EqualTo(new[] { 0, 1, 2, 3, 4, 5, 6 }));
+            Assert.That(goals.ActiveIndex, Is.EqualTo(7));
+
+            // Act 2 "Porog": goal 8 = soften a hard cell, goal 9 = 20 kg mined in total.
+            GoalView softenGoal = goals.GetCurrentGoal();
+            Assert.That(softenGoal.Number, Is.EqualTo(8));
+            Assert.That(softenGoal.Total, Is.EqualTo(9));
+            Assert.That(softenGoal.Title, Is.EqualTo("Глина и плотный гравий"));
+            goals.RegisterSoften();
+            Assert.That(goals.IsCompleted(7), Is.True);
+            Assert.That(goals.ActiveIndex, Is.EqualTo(8));
+            GoalView porogGoal = goals.GetCurrentGoal();
+            Assert.That(porogGoal.Number, Is.EqualTo(9));
+            Assert.That(porogGoal.ProgressText, Is.EqualTo("1 000 / 20 000 г"));
+
+            goals.RegisterTotalGold(balance.GoalAct2GoldDg - 1);
+            Assert.That(goals.IsCompleted(8), Is.False);
+            goals.RegisterTotalGold(balance.GoalAct2GoldDg);
+            Assert.That(goals.AllDone, Is.True);
+            Assert.That(goals.CompletedCount, Is.EqualTo(9));
+            Assert.That(completed, Is.EqualTo(new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8 }));
             Assert.That(goals.GetCurrentGoal().AllDone, Is.True);
-            Assert.That(goals.GetCurrentGoal().ProgressText, Is.EqualTo("Верховье пройдено"));
+            Assert.That(goals.GetCurrentGoal().ProgressText, Is.EqualTo("Порог пройден"));
+
+            // Softening before Act 2 opens is remembered and credited retroactively once goal 8 becomes active.
+            var retro = new GoalSystem(balance);
+            retro.RegisterSoften();
+            Assert.That(retro.ActiveIndex, Is.EqualTo(0), "Goal 8 waits for the seven Verkhovye goals.");
+            for (int i = 0; i < balance.GoalNuggets; i++)
+            {
+                retro.RegisterNugget();
+            }
+
+            retro.RegisterPanGold(balance.GoalPanGoldDg);
+            retro.RegisterSluiceInstalled();
+            retro.RegisterWashedLoads(balance.GoalSluiceLoads);
+            retro.RegisterPurchase();
+            retro.RegisterRichTaken();
+            retro.RegisterSkillPointsSpent(1);
+            retro.RegisterTotalGold(balance.GoalGoldDg);
+            Assert.That(retro.IsCompleted(6), Is.True);
+            Assert.That(retro.IsCompleted(7), Is.True, "A soften registered earlier completes goal 8 right after goal 7.");
+            Assert.That(retro.ActiveIndex, Is.EqualTo(8));
         }
     }
 }

@@ -37,7 +37,8 @@ namespace GoldTon.Goals
     /// </summary>
     public sealed class GoalSystem
     {
-        public const int GoalCount = 7;
+        // 7 goals of the Verkhovye (demo, GDD 11.3) + 2 Act 2 "Porog" goals of the full version.
+        public const int GoalCount = 9;
 
         private const int GoalFirstNuggets = 0;
         private const int GoalPanGold = 1;
@@ -46,6 +47,8 @@ namespace GoldTon.Goals
         private const int GoalRichPocket = 4;
         private const int GoalFirstSkill = 5;
         private const int GoalOneKilogram = 6;
+        private const int GoalSoften = 7;
+        private const int GoalPorogGold = 8;
 
         private static readonly string[] Titles =
         {
@@ -55,7 +58,9 @@ namespace GoldTon.Goals
             "Первое улучшение",
             "Богатое гнездо",
             "Первое очко",
-            "Тонна? Пока килограмм"
+            "Тонна? Пока килограмм",
+            "Глина и плотный гравий",
+            "Порог пройден"
         };
 
         private readonly BalanceConfig _balance;
@@ -69,6 +74,7 @@ namespace GoldTon.Goals
         private bool _richTaken;
         private int _skillPointsSpent;
         private long _totalGoldDg;
+        private bool _softenRegistered;
 
         public GoalSystem(BalanceConfig balance)
         {
@@ -139,7 +145,8 @@ namespace GoldTon.Goals
             bool richTaken,
             int purchases,
             int skillPointsSpent,
-            long totalGoldDg)
+            long totalGoldDg,
+            bool softenRegistered = false)
         {
             _activeIndex = Math.Max(0, Math.Min(activeIndex, GoalCount));
             for (int i = 0; i < GoalCount; i++)
@@ -155,6 +162,7 @@ namespace GoldTon.Goals
             _purchases = Math.Max(0, purchases);
             _skillPointsSpent = Math.Max(0, skillPointsSpent);
             _totalGoldDg = Math.Max(0L, totalGoldDg);
+            _softenRegistered = softenRegistered;
         }
 
         public static string GetTitle(int index)
@@ -220,6 +228,20 @@ namespace GoldTon.Goals
             FishCaught = true;
         }
 
+        public bool SoftenRegistered => _softenRegistered;
+
+        /// <summary>Act 2 goal: the player softened at least one hard clay / dense gravel cell.</summary>
+        public void RegisterSoften()
+        {
+            if (_softenRegistered)
+            {
+                return;
+            }
+
+            _softenRegistered = true;
+            Update();
+        }
+
         public void RestoreFishCaught(bool caught)
         {
             FishCaught = caught;
@@ -280,6 +302,10 @@ namespace GoldTon.Goals
                     return _skillPointsSpent >= 1;
                 case GoalOneKilogram:
                     return _totalGoldDg >= _balance.GoalGoldDg;
+                case GoalSoften:
+                    return _softenRegistered;
+                case GoalPorogGold:
+                    return _totalGoldDg >= _balance.GoalAct2GoldDg;
                 default:
                     return false;
             }
@@ -292,7 +318,7 @@ namespace GoldTon.Goals
         {
             if (_activeIndex >= GoalCount)
             {
-                return new GoalView(GoalCount, GoalCount, Titles[GoalCount - 1], 1f, "Верховье пройдено", true);
+                return new GoalView(GoalCount, GoalCount, Titles[GoalCount - 1], 1f, "Порог пройден", true);
             }
 
             switch (_activeIndex)
@@ -309,8 +335,12 @@ namespace GoldTon.Goals
                     return new GoalView(5, GoalCount, Titles[4], 0f, "Вскройте богатый карман у старых корней", false);
                 case GoalFirstSkill:
                     return new GoalView(6, GoalCount, Titles[5], 0f, "Вложите первое очко навыка (K)", false);
-                default:
+                case GoalOneKilogram:
                     return new GoalView(7, GoalCount, Titles[6], Clamp01((float)_totalGoldDg / _balance.GoalGoldDg), $"{FormatWholeGrams(_totalGoldDg)} / {FormatWholeGrams(_balance.GoalGoldDg)} г", false);
+                case GoalSoften:
+                    return new GoalView(8, GoalCount, Titles[7], 0f, "Размягчите глину или плотный гравий (гидромонитор, слот 5)", false);
+                default:
+                    return new GoalView(9, GoalCount, Titles[8], Clamp01((float)_totalGoldDg / _balance.GoalAct2GoldDg), $"{FormatWholeGrams(_totalGoldDg)} / {FormatWholeGrams(_balance.GoalAct2GoldDg)} г", false);
             }
         }
 
@@ -328,7 +358,20 @@ namespace GoldTon.Goals
 
         private static string FormatWholeGrams(long dg)
         {
-            return (dg / 10L).ToString();
+            // Whole grams with thin-space thousands grouping ("1 000", "20 000") to match the HUD gold block.
+            string digits = (dg / 10L).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var builder = new System.Text.StringBuilder(digits.Length + (digits.Length / 3));
+            for (int i = 0; i < digits.Length; i++)
+            {
+                if (i > 0 && ((digits.Length - i) % 3) == 0)
+                {
+                    builder.Append(' ');
+                }
+
+                builder.Append(digits[i]);
+            }
+
+            return builder.ToString();
         }
     }
 }
