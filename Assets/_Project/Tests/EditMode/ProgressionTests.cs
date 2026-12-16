@@ -74,13 +74,13 @@ namespace GoldTon.Tests.EditMode
             Assert.That(PlayerProgression.GetUpgradeDef(5).Name, Is.EqualTo("Плазменный резак"));
 
             ledger.AddGold(100000L);
-            Assert.That(progression.GetUpgradePrice(0), Is.EqualTo(160));
+            Assert.That(progression.GetUpgradePrice(0), Is.EqualTo(240));
             Assert.That(progression.TryBuyUpgrade(0), Is.True);
             Assert.That(progression.GetUpgradeLevel(0), Is.EqualTo(1));
             Assert.That(progression.PickPowerBp, Is.EqualTo(1000));
             Assert.That(progression.PickRadiusBp, Is.EqualTo(600));
             Assert.That(progression.GetToolPowerBp(ToolId.Pick), Is.EqualTo(1000));
-            Assert.That(progression.GetUpgradePrice(0), Is.EqualTo(320), "Each level doubles the price.");
+            Assert.That(progression.GetUpgradePrice(0), Is.EqualTo(480), "Each level doubles the price.");
 
             // Buy the pick to max: 5 levels, then the card is maxed out.
             for (int i = 0; i < 4; i++)
@@ -215,9 +215,9 @@ namespace GoldTon.Tests.EditMode
             BalanceConfig balance = CreateBalance();
             var ledger = new GoldLedger();
             var progression = new PlayerProgression(balance, ledger);
-            Assert.That(progression.GetUpgradePrice(0), Is.EqualTo(160), "Pick starts at 160 dg (16 g).");
-            Assert.That(progression.GetUpgradePrice(2), Is.EqualTo(560), "Jackhammer starts at 560 dg — the key to hard rock.");
-            Assert.That(progression.GetUpgradePrice(5), Is.EqualTo(2400), "Cutter starts at 2400 dg (240 g) for the Heart.");
+            Assert.That(progression.GetUpgradePrice(0), Is.EqualTo(240), "Pick starts at 240 dg (24 g).");
+            Assert.That(progression.GetUpgradePrice(2), Is.EqualTo(840), "Jackhammer starts at 840 dg — the key to hard rock.");
+            Assert.That(progression.GetUpgradePrice(5), Is.EqualTo(3600), "Cutter starts at 3600 dg (360 g) for the Heart.");
             Assert.That(progression.GetUpgradeLevel(1), Is.EqualTo(0), "The shovel is locked until its card is bought.");
 
             ledger.AddGold(1000000L);
@@ -235,13 +235,13 @@ namespace GoldTon.Tests.EditMode
             }
 
             Assert.That(purchases, Is.EqualTo(PlayerProgression.TotalUpgradePurchases), "All 55 upgrades can be bought.");
-            Assert.That(total, Is.EqualTo(199950L), "Full upgrade set costs 199 950 dg (~20 kg) with x2.0 price growth.");
+            Assert.That(total, Is.EqualTo(299925L), "Full upgrade set costs 299 925 dg (~30 kg) with x2.0 price growth.");
             Assert.That(progression.TotalUpgradeLevels, Is.EqualTo(55));
 
             var grid = new GoldTon.World.MountainGrid();
             Debug.Log($"[Economy] totalUpgradeCostDg={total} mountainGoldDg={grid.InitialGoldDg} ratio={(grid.InitialGoldDg / (double)total):0.00}");
-            Assert.That(grid.InitialGoldDg, Is.GreaterThanOrEqualTo(total), "Maxing all 55 upgrades must be possible with the gold in the mountain.");
-            Assert.That(grid.InitialGoldDg, Is.LessThanOrEqualTo(total * 2L), "And it must require mining most of the mountain's gold, not a tiny corner of it.");
+            Assert.That(grid.InitialGoldDg, Is.GreaterThanOrEqualTo(total * 8L), "The big mountain holds far more gold than all upgrades cost: it is a real mountain to work through, not a finite shopping list.");
+            Assert.That(grid.InitialGoldDg, Is.LessThanOrEqualTo(total * 12L), "But not an absurdly bottomless pile either.");
         }
 
         [Test]

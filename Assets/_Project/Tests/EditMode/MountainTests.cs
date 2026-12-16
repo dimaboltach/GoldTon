@@ -27,18 +27,22 @@ namespace GoldTon.Tests.EditMode
             Assert.That(first.CountMaterial(RockMaterial.GoldVein), Is.GreaterThan(30), "Ore veins must be present.");
             Assert.That(first.CountMaterial(RockMaterial.Crystal), Is.GreaterThan(20), "Crystal geodes must be present.");
             Assert.That(first.CountMaterial(RockMaterial.HeartGold), Is.GreaterThan(3), "The Heart of the mountain must exist.");
-            Assert.That(first.InitialGoldDg, Is.InRange(320000L, 390000L), "The mountain holds ~35 kg of gold: enough for all upgrades (~20 kg), but only if a real part of the mountain is mined out.");
+            Assert.That(first.InitialGoldDg, Is.InRange(2800000L, 3400000L), "The big mountain (52 x 38 x 52 m) holds ~312 kg of gold: plenty for all upgrades (~30 kg) and hours of digging.");
 
             // The summit is high above the meadow and solid; the heart chamber is hollow air with the heart core inside.
             float summit = first.GetSurfaceY(MountainGrid.MountainCenter.x, MountainGrid.MountainCenter.z);
             Assert.That(summit, Is.GreaterThan(14f), "The mountain should be at least ~15 m tall.");
             MountainGrid.WorldToVoxel(new Vector3(0f, summit - 1f, 8f), out int sx, out int sy, out int sz);
             Assert.That(first.IsSolid(sx, sy, sz), Is.True, "The summit column is solid rock.");
+            Assert.That(summit, Is.GreaterThan(28f), "The mountain is much bigger now: ~34 m tall.");
+            Assert.That(summit, Is.LessThanOrEqualTo(37f));
             MountainGrid.WorldToVoxel(new Vector3(1.75f, 2.25f, 8.25f), out int ax, out int ay, out int az);
             Assert.That(first.GetMaterial(ax, ay, az), Is.EqualTo(RockMaterial.Air), "The heart chamber must be hollow.");
             Assert.That(first.GetCaveIndexAt(ax, ay, az), Is.EqualTo(4), "The chamber air is tagged as the heart cave.");
-            Assert.That(first.GetMaterial(26, 7, 26), Is.EqualTo(RockMaterial.HeartGold), "The heart core sits at the centre of the chamber.");
-            Assert.That(first.GetMaterial(25, 2, 25), Is.EqualTo(RockMaterial.GoldVein), "A vein pedestal stands under the heart.");
+            MountainGrid.WorldToVoxel(MountainGrid.HeartCenter, out int hx, out int hy, out int hz);
+            Assert.That(first.GetMaterial(hx, hy, hz), Is.EqualTo(RockMaterial.HeartGold), "The heart core sits at the centre of the chamber.");
+            MountainGrid.WorldToVoxel(new Vector3(0f, 1.3f, 8f), out int px, out int py, out int pz);
+            Assert.That(first.GetMaterial(px, py, pz), Is.EqualTo(RockMaterial.GoldVein), "A vein pedestal stands under the heart.");
         }
 
         [Test]
@@ -104,7 +108,7 @@ namespace GoldTon.Tests.EditMode
             Assert.That(settled.DirtyMin.x, Is.LessThan(int.MaxValue));
 
             // Structural collapse: isolate a cube of rock from the ground and let the mountain settle.
-            int cx = 12, cz = 26;
+            int cx = 52, cz = 52;
             int top = 0;
             for (int y = MountainGrid.NY - 1; y >= 0; y--)
             {
@@ -250,8 +254,8 @@ namespace GoldTon.Tests.EditMode
             SurfaceNetsMesher.SectionSpanForVoxels(16, 16, MountainGrid.SectionsX, out first, out last);
             Assert.That(new[] { first, last }, Is.EqualTo(new[] { 1, 2 }));
 
-            SurfaceNetsMesher.SectionSpanForVoxels(51, 51, MountainGrid.SectionsX, out first, out last);
-            Assert.That(new[] { first, last }, Is.EqualTo(new[] { 6, 6 }), "The last voxel clamps to the last section.");
+            SurfaceNetsMesher.SectionSpanForVoxels(MountainGrid.NX - 1, MountainGrid.NX - 1, MountainGrid.SectionsX, out first, out last);
+            Assert.That(new[] { first, last }, Is.EqualTo(new[] { MountainGrid.SectionsX - 1, MountainGrid.SectionsX - 1 }), "The last voxel clamps to the last section.");
 
             SurfaceNetsMesher.SectionSpanForVoxels(8, 12, MountainGrid.SectionsY, out first, out last);
             Assert.That(first, Is.LessThanOrEqualTo(1));
@@ -320,6 +324,71 @@ namespace GoldTon.Tests.EditMode
             Assert.That(ToolCatalog.CanBreak(ToolId.Pick, RockMaterial.HeartGold, pickPower), Is.False, "The Heart cannot be chipped with a pickaxe.");
             Assert.That(ToolCatalog.CanBreak(ToolId.Cutter, RockMaterial.HeartGold, ToolCatalog.BasePower(ToolId.Cutter)), Is.True);
             Assert.That(ToolCatalog.CanBreak(ToolId.Dynamite, RockMaterial.HeartGold, ToolCatalog.BasePower(ToolId.Dynamite)), Is.True);
+        }
+
+        [Test]
+        public void MountainLayout_PickupsFloatInAir_WithSolidFloorBelow_OnTheBigMountain()
+        {
+            var grid = new MountainGrid();
+            Vector3[] artifacts = MountainLayout.GetArtifactPositions(grid);
+            Vector3[] nuggets = MountainLayout.GetNuggetPositions(grid);
+            Assert.That(artifacts.Length, Is.EqualTo(MountainLayout.ArtifactCount));
+            Assert.That(nuggets.Length, Is.EqualTo(MountainLayout.NuggetCount));
+
+            for (int i = 0; i < artifacts.Length; i++)
+            {
+                Vector3 p = artifacts[i];
+                Assert.That(grid.IsSolidWorld(p), Is.False, $"Artifact {i} at {p} is buried in rock.");
+                Assert.That(HasFloorBelow(grid, p, 2.0f), Is.True, $"Artifact {i} at {p} has no floor under it.");
+            }
+
+            for (int i = 0; i < nuggets.Length; i++)
+            {
+                Vector3 p = nuggets[i];
+                Assert.That(grid.IsSolidWorld(p), Is.False, $"Nugget {i} at {p} is buried in rock.");
+                bool meadow = p.y <= 0.3f;
+                Assert.That(meadow || HasFloorBelow(grid, p, 2.0f), Is.True, $"Nugget {i} at {p} has no floor under it.");
+            }
+
+            // Cave findings sit near their caves; the second heart-chamber finding and two slope findings are around the Heart.
+            for (int c = 0; c < grid.Caves.Length; c++)
+            {
+                CaveInfo cave = grid.Caves[c];
+                float summitAbove = grid.GetSurfaceY(cave.Center.x, cave.Center.z);
+                Assert.That(summitAbove, Is.GreaterThan(cave.Center.y + cave.Radius), $"Cave «{cave.Name}» must be fully enclosed by rock (surface {summitAbove:0.0} m).");
+            }
+        }
+
+        [Test]
+        public void Mountain_IsMuchBigger_AndAllStrataAreWellRepresented()
+        {
+            var grid = new MountainGrid();
+            Assert.That(MountainGrid.NX, Is.GreaterThanOrEqualTo(96), "The mountain is 52 m wide now.");
+            Assert.That(MountainGrid.NZ, Is.GreaterThanOrEqualTo(96));
+            Assert.That(MountainGrid.NY, Is.GreaterThanOrEqualTo(72));
+            Assert.That(grid.CountSolid(), Is.GreaterThan(120000), "~156 000 solid voxels: 8x the old mountain.");
+            int[] counts = grid.InitialCounts;
+            for (int material = (int)RockMaterial.Soil; material <= (int)RockMaterial.Basalt; material++)
+            {
+                Assert.That(counts[material], Is.GreaterThan(3000), $"Strata {RockCatalog.NameOf(material)} must be a substantial layer of the big mountain.");
+            }
+
+            Assert.That(counts[(int)RockMaterial.GoldVein], Is.GreaterThan(8000), "Many gold veins across the big mountain.");
+            Assert.That(counts[(int)RockMaterial.Crystal], Is.GreaterThan(800), "Crystal geodes are scattered through it.");
+            Assert.That(counts[(int)RockMaterial.HeartGold], Is.GreaterThan(10));
+        }
+
+        private static bool HasFloorBelow(MountainGrid grid, Vector3 position, float maxDistance)
+        {
+            for (float dy = 0.3f; dy <= maxDistance; dy += 0.25f)
+            {
+                if (grid.IsSolidWorld(position + (Vector3.down * dy)))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static bool TryFindVoxel(MountainGrid grid, RockMaterial material, out int fx, out int fy, out int fz)

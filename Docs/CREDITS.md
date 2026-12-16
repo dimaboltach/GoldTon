@@ -14,9 +14,10 @@
 | Ассет | Автор | Источник | Лицензия | Что изменено | Где используется |
 | --- | --- | --- | --- | --- | --- |
 | Nature Kit 2.1 (57 моделей: деревья, кусты, трава, цветы, камни, коряги, пни, лилии, грибы, скалы) | Kenney (kenney.nl) | https://kenney.nl/assets/nature-kit | CC0 (`Docs/licenses/Kenney/License_nature-kit.txt`) | Отобраны 57 FBX из 330; материалы заменены на палитру пилота (URP/Lit); масштаб нормализован в сцене; коллайдеры убраны | Берег, дальний берег, лес, камни, лилии, декор (`Assets/ThirdParty/KenneyNatureKit/`) |
-| Shovel | Quaternius (Poly Pizza) | https://poly.pizza/m/oNBQSf87ZJ | CC0 (`Docs/licenses/QuaterniusPolyPizza/`) | GLB → OBJ (`glb_to_obj.py`), палитра пилота | View-модель лопаты от первого лица |
+| Shovel | Quaternius (Poly Pizza) | https://poly.pizza/m/oNBQSf87ZJ | CC0 (`Docs/licenses/QuaterniusPolyPizza/`) | GLB → OBJ (`glb_to_obj.py`), палитра (Wood/AccentRed/Steel) | View-модель лопаты от первого лица (снова в v2.2) |
 | Pan | Quaternius (Poly Pizza) | https://poly.pizza/m/f9my9iJZMv | CC0 | GLB → OBJ, палитра пилота | View-модель лотка от первого лица |
 | Gold Rocks | Quaternius (Poly Pizza) | https://poly.pizza/m/49NgnJzOHc | CC0 | GLB → OBJ, палитра (Gold/Stone) | Визуал 6 самородков |
+| Pickaxe Wood | Quaternius (Poly Pizza) | https://poly.pizza/m/Ip2iXOq381 | CC0 (`Docs/licenses/QuaterniusPolyPizza/`) | GLB → OBJ (`glb_to_obj.py`), атлас `PickaxeWood_tex0.png`, материал `PickaxeWoodMat` (URP/Lit) | View-модель кирки от первого лица (v2.2) |
 | Tent, Barrel, Crate, Bonfire, Tree Stump with Moss | Quaternius (Poly Pizza) | https://poly.pizza/m/5Q7qIrfDxA · `ONdghDBByN` · `3VGWnZPXmG` · `Azj9hJwwwG` · `nFvEbUX6LE` | CC0 | GLB → OBJ, палитра пилота | Лагерь на южном берегу |
 | Gold ore | Quaternius (Poly Pizza) | https://poly.pizza/m/i1ic0r7FUI | CC0 | GLB → OBJ (с атласом `GoldOre_tex0`) | Скачан, в пилоте не размещён (запас для богатого кармана, этап 3) |
 | Fish | Quaternius (Poly Pizza) | https://poly.pizza/m/BEcU9rjiAq | CC0 | GLB → OBJ | Скачан, в пилоте не размещён (золотая рыбка — этап 3) |

@@ -3,9 +3,10 @@ using UnityEngine;
 namespace GoldTon.Player
 {
     /// <summary>
-    /// The visible miner body of the first-person player: torso, backpack, helmet, arms and legs built from primitives
-    /// under the walker root. The camera sits inside the head (back faces are culled, so it never blocks the view),
-    /// while the body casts a real shadow on the ground and is visible when looking down. Limbs swing with walking.
+    /// The player's miner body (torso, backpack, helmet, arms, legs built from primitives under the walker root).
+    /// It is rendered ONLY into the shadow map (materials use the GoldTon/ShadowOnly shader), so the player never
+    /// sees their own body in first person — but the body exists and casts a real moving shadow on the world,
+    /// with limbs swinging as the player walks and jumps.
     /// </summary>
     public sealed class FirstPersonBody : MonoBehaviour
     {
@@ -82,17 +83,6 @@ namespace GoldTon.Player
                 // Light airborne tuck: one leg forward, the other back.
                 legAngle = 16f;
                 armAngle = -12f;
-            }
-
-            // Looking steeply at your own feet: hide the body so the camera never stares into the chest geometry
-            // from a few centimetres away (the shadow stays when looking ahead; standard first-person trick).
-            if (_bodyRoot != null)
-            {
-                bool showBody = _walker == null || _walker.PitchDegrees < 55f;
-                if (_bodyRoot.gameObject.activeSelf != showBody)
-                {
-                    _bodyRoot.gameObject.SetActive(showBody);
-                }
             }
 
             if (_leftLeg != null) _leftLeg.localRotation = Quaternion.Euler(legAngle, 0f, 0f);

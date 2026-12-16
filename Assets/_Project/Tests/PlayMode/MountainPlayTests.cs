@@ -161,10 +161,10 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_root.Q("slot-item-3").ClassListContains("locked"), Is.True);
             Assert.That(LabelTexts(_root.Q("toasts")), Does.Contain("Инструменты покупаются в меню улучшений — Tab"));
 
-            // Earn enough for the shovel card (140 dg), buy it in the menu model and the slot unlocks with a toast.
-            _session.CreditGold(200L);
+            // Earn enough for the shovel card (210 dg), buy it in the menu model and the slot unlocks with a toast.
+            _session.CreditGold(300L);
             yield return null;
-            Assert.That(_session.Progression.TryBuyUpgrade(ToolCatalog.UpgradeCardIndex(ToolId.Shovel)), Is.True, "The shovel card costs 140 dg.");
+            Assert.That(_session.Progression.TryBuyUpgrade(ToolCatalog.UpgradeCardIndex(ToolId.Shovel)), Is.True, "The shovel card costs 210 dg.");
             yield return null;
             Assert.That(_session.IsToolUnlocked(ToolId.Shovel), Is.True, "Buying the shovel card unlocks slot 3.");
             Assert.That(_root.Q("slot-item-3").ClassListContains("locked"), Is.False);
@@ -254,15 +254,15 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.TryCollectArtifact(_session.Artifacts[0]), Is.True);
             yield return null;
             Assert.That(_session.Goals.IsCompleted(GoalSystem.GoalArtifact), Is.True, "Goal 5 (first finding).");
-            Assert.That(_session.Goals.ActiveIndex, Is.EqualTo(5));
+            Assert.That(_session.Goals.ActiveIndex, Is.GreaterThanOrEqualTo(5));
 
             // Goal 6: dig 5 m deep.
             float deepSurface = grid.GetSurfaceY(-2.0f, 5.0f);
             _session.Strike(new Vector3(-2.0f, 1.3f, 5.0f), 0.7f, 40f);
             yield return null;
             Assert.That(grid.DeepestDepthMeters, Is.GreaterThan(5f), $"Deepest depth {grid.DeepestDepthMeters:0.0} m");
-            Assert.That(_session.Goals.IsCompleted(GoalSystem.GoalDepth), Is.True, "Goal 6 (depth 5 m).");
-            Assert.That(_session.Goals.ActiveIndex, Is.EqualTo(6));
+            Assert.That(_session.Goals.IsCompleted(GoalSystem.GoalDepth), Is.True, "Goal 6 (depth 5 m already credited retroactively by the deep vein strike).");
+            Assert.That(_session.Goals.ActiveIndex, Is.GreaterThanOrEqualTo(6));
 
             // Goal 7: 1 kg of gold in total.
             long remaining = 10000L - _session.TotalGoldDg;
@@ -343,14 +343,17 @@ namespace GoldTon.Tests.PlayMode
             MountainView mountain = _session.Mountain;
             MountainGrid grid = _session.MtGrid;
 
-            // Voxel x = 8 sits exactly between section sx = 0 and sx = 1: both sections own border cubes there.
-            float worldX = MountainGrid.Origin.x + (8.5f * MountainGrid.VoxelSize);
+            // Voxel x = 56 (7 * 8) sits exactly between section sx = 6 and sx = 7: both own border cubes there.
+            const int borderVoxel = 56;
+            const int sxLeft = borderVoxel / MountainGrid.SectionSize - 1;
+            const int sxRight = borderVoxel / MountainGrid.SectionSize;
+            float worldX = MountainGrid.Origin.x + ((borderVoxel + 0.5f) * MountainGrid.VoxelSize);
             float targetZ = 0f;
             float surface = 0f;
-            for (float z = -3f; z <= 16f; z += 0.5f)
+            for (float z = -16f; z <= 34f; z += 0.5f)
             {
                 float s = grid.GetSurfaceY(worldX, z);
-                if (s >= 3f && s <= 9f)
+                if (s >= 3f && s <= 10f)
                 {
                     targetZ = z;
                     surface = s;
@@ -358,17 +361,17 @@ namespace GoldTon.Tests.PlayMode
                 }
             }
 
-            Assert.That(surface, Is.GreaterThan(0f), "A slope spot at voxel x = 8 must exist.");
+            Assert.That(surface, Is.GreaterThan(0f), "A slope spot at voxel x = 56 must exist.");
             Vector3 point = new Vector3(worldX, surface - 0.35f, targetZ);
             MountainGrid.WorldToVoxel(point, out int vx, out int vy, out int vz);
-            Assert.That(vx, Is.EqualTo(8));
+            Assert.That(vx, Is.EqualTo(borderVoxel));
 
             int syBase = Mathf.Clamp(vy / MountainGrid.SectionSize, 0, MountainGrid.SectionsY - 1);
             int szBase = Mathf.Clamp(vz / MountainGrid.SectionSize, 0, MountainGrid.SectionsZ - 1);
 
-            // Snapshot the meshes of the sections around the strike on both sides of the x = 8 border.
+            // Snapshot the meshes of the sections around the strike on both sides of the border.
             var before = new Dictionary<string, int>();
-            for (int sx = 0; sx <= 1; sx++)
+            for (int sx = sxLeft; sx <= sxRight; sx++)
             {
                 for (int sy = Mathf.Max(0, syBase - 1); sy <= Mathf.Min(MountainGrid.SectionsY - 1, syBase + 1); sy++)
                 {
@@ -396,18 +399,13 @@ namespace GoldTon.Tests.PlayMode
             int changedRight = 0;
             foreach (KeyValuePair<string, int> entry in before)
             {
-                int sx = entry.Key[0] - '0';
-                Mesh mesh = mountain.GetSectionMesh(sx, int.Parse(entry.Key.Split('_')[1]), int.Parse(entry.Key.Split('_')[2]));
-                if (mesh == null)
+                string[] parts = entry.Key.Split('_');
+                int sx = int.Parse(parts[0]);
+                Mesh mesh = mountain.GetSectionMesh(sx, int.Parse(parts[1]), int.Parse(parts[2]));
+                bool changed = mesh == null || mesh.vertexCount != entry.Value;
+                if (changed)
                 {
-                    if (sx == 0) changedLeft++;
-                    else changedRight++;
-                    continue;
-                }
-
-                if (mesh.vertexCount != entry.Value)
-                {
-                    if (sx == 0) changedLeft++;
+                    if (sx == sxLeft) changedLeft++;
                     else changedRight++;
                 }
             }
@@ -430,9 +428,28 @@ namespace GoldTon.Tests.PlayMode
             }
 
             Assert.That(body.BodyRoot.GetComponentsInChildren<Collider>(true).Length, Is.EqualTo(0), "The body must not block raycasts or movement.");
+            for (int i = 0; i < bodyRenderers.Length; i++)
+            {
+                Material material = bodyRenderers[i].sharedMaterial;
+                Assert.That(material, Is.Not.Null, "Body part " + bodyRenderers[i].name + " has no material.");
+                Assert.That(material.shader.name, Is.EqualTo("GoldTon/ShadowOnly"), "The player never sees their own body: it renders only into the shadow map.");
+            }
+
             Light sun = RenderSettings.sun;
             Assert.That(sun, Is.Not.Null, "A shadow-casting sun is required for the player shadow.");
             Assert.That(sun.shadows, Is.Not.EqualTo(LightShadows.None));
+
+            // The camera capsule reaches above the eye so the near plane can never poke through rock (no see-through).
+            CharacterController controller = _walker.GetComponent<CharacterController>();
+            Assert.That(controller.height, Is.GreaterThanOrEqualTo(_session.Balance.EyeHeight + 0.25f), "Capsule top must sit above the eye camera.");
+
+            // Rock is rendered two-sided: even a clipped camera sees rock instead of the sky through the mountain.
+            Material[] rockMaterials = _session.Mountain.RockMaterials;
+            Assert.That(rockMaterials.Length, Is.EqualTo(9));
+            for (int i = 0; i < rockMaterials.Length; i++)
+            {
+                Assert.That(rockMaterials[i].GetFloat("_Cull"), Is.EqualTo(0f), "Rock material " + rockMaterials[i].name + " must be double-sided.");
+            }
 
             FirstPersonViewTools viewTools = Object.FindAnyObjectByType<FirstPersonViewTools>();
             Assert.That(viewTools, Is.Not.Null);
@@ -476,7 +493,7 @@ namespace GoldTon.Tests.PlayMode
             DigResult dug = _session.Strike(new Vector3(2.0f, surface - 0.3f, 2.5f), 0.5f, 6f);
             _session.TryCollectNugget(_session.Nuggets[1]);
             _session.TryCollectArtifact(_session.Artifacts[4]);
-            _session.CreditGold(200L);
+            _session.CreditGold(300L);
             Assert.That(_session.Progression.TryBuyUpgrade(ToolCatalog.UpgradeCardIndex(ToolId.Shovel)), Is.True, "Buy the shovel card before saving.");
             yield return null;
 

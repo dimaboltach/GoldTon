@@ -45,8 +45,8 @@ namespace GoldTon.Tests.PlayMode
             yield return null;
 
             _walker.LockCursor();
-            // Flat open meadow south-west of the mountain, facing east (+X): free path with no colliders around.
-            _walker.RestorePose(new Vector3(0.5f, 0.02f, -12.5f), 90f, 0f);
+            // Flat open meadow south of the big mountain, facing east (+X): free path with no colliders around.
+            _walker.RestorePose(new Vector3(0.5f, 0.02f, -21.5f), 90f, 0f);
             Physics.SyncTransforms();
             yield return null;
             yield return WaitForGrounded(3f);

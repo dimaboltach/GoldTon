@@ -46,10 +46,18 @@ namespace GoldTon.Editor
             100, 250, 500, 850, 1300, 1900, 2700, 3700, 5000, 6700, 8900, 11700, 15200, 19500, 25000, 32000, 41000, 53000, 70000
         };
 
-        private static readonly int[] UpgradeBasePrices = { 160, 140, 560, 800, 1400, 2400, 90, 220, 160, 220, 300 };
+        private static readonly int[] UpgradeBasePrices = { 240, 210, 840, 1200, 2100, 3600, 135, 330, 240, 330, 450 };
 
-        private static readonly Vector3 SpawnPosition = new Vector3(-3f, 0.06f, -9.5f);
+        // The big mountain (base radius 23 m around (0, 0, 8)) leaves the old small-world layout inside its foot,
+        // so the camp, trees, boulders, decorations and the spawn are scaled around the mountain centre.
+        private const float WorldScale = 1.8f;
+        private static readonly Vector3 SpawnPosition = new Vector3(-5.4f, 0.06f, -23.5f);
         private const float SpawnYaw = 8f;
+
+        private static Vector3 WorldPos(float x, float z)
+        {
+            return new Vector3(x * WorldScale, 0f, MountainGrid.MountainCenter.z + ((z - MountainGrid.MountainCenter.z) * WorldScale));
+        }
 
         [MenuItem("GoldTon/Heart of the Mountain/Rebuild Scene")]
         public static void Build()
@@ -75,7 +83,7 @@ namespace GoldTon.Editor
 
             PlayerSettings.productName = "Сердце горы";
             PlayerSettings.companyName = "GoldTon";
-            PlayerSettings.bundleVersion = "2.1.0";
+            PlayerSettings.bundleVersion = "2.2.0";
 
             BalanceConfig balance = EnsureBalanceConfig();
             Dictionary<string, Material> materials = EnsureMaterials();
@@ -113,10 +121,11 @@ namespace GoldTon.Editor
                 artifacts[i] = BuildArtifact(environment, "Artifact_" + i, i, artifactPositions[i], materials);
             }
 
+            Vector3[] nuggetPositions = MountainLayout.GetNuggetPositions(layoutGrid);
             var nuggets = new NuggetView[MountainLayout.NuggetCount];
             for (int i = 0; i < MountainLayout.NuggetCount; i++)
             {
-                nuggets[i] = BuildNugget(environment, "Nugget_" + i, MountainLayout.NuggetPositions[i], MountainLayout.NuggetGoldDg[i], materials, palette);
+                nuggets[i] = BuildNugget(environment, "Nugget_" + i, nuggetPositions[i], MountainLayout.NuggetGoldDg[i], materials, palette);
             }
 
             var dynamicRoot = new GameObject("Dynamic").transform;
@@ -197,8 +206,8 @@ namespace GoldTon.Editor
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
             RenderSettings.fogColor = new Color(0.78f, 0.82f, 0.8f);
-            RenderSettings.fogStartDistance = 38f;
-            RenderSettings.fogEndDistance = 130f;
+            RenderSettings.fogStartDistance = 70f;
+            RenderSettings.fogEndDistance = 280f;
             RenderSettings.defaultReflectionMode = DefaultReflectionMode.Skybox;
             RenderSettings.reflectionIntensity = 0.55f;
             return light;
@@ -206,15 +215,16 @@ namespace GoldTon.Editor
 
         private static void BuildTerrain(Transform parent, Dictionary<string, Material> materials, Dictionary<string, Material> palette)
         {
-            // Flat meadow with collider top at y = 0.
-            CreateBox(parent, "Ground", new Vector3(0f, -0.5f, 8f), new Vector3(210f, 1f, 210f), materials["GroundGrass"], true);
+            // Flat meadow with collider top at y = 0 (the world is 380 m wide).
+            CreateBox(parent, "Ground", new Vector3(0f, -0.5f, 8f), new Vector3(380f, 1f, 380f), materials["GroundGrass"], true);
             // Trampled dirt patch around the camp and the first steps to the mountain.
-            CreateBox(parent, "CampDirt", new Vector3(-5.5f, 0.004f, -9.4f), new Vector3(11f, 0.008f, 6.2f), materials["PathDirt"], false);
+            Vector3 dirtCenter = WorldPos(-5.5f, -9.4f);
+            CreateBox(parent, "CampDirt", new Vector3(dirtCenter.x, 0.004f, dirtCenter.z), new Vector3(11f * WorldScale, 0.008f, 6.2f * WorldScale), materials["PathDirt"], false);
 
             // Distant silhouette hills (skyline only, no colliders).
             (float x, float z, float h, float yaw)[] hills =
             {
-                (-72f, 96f, 32f, 20f), (68f, 104f, 36f, 140f), (102f, 6f, 28f, 260f), (-100f, -2f, 26f, 80f), (10f, 122f, 42f, 310f)
+                (-140f, 152f, 56f, 20f), (132f, 164f, 62f, 140f), (178f, 8f, 48f, 260f), (-174f, 0f, 46f, 80f), (12f, 192f, 70f, 310f)
             };
             for (int i = 0; i < hills.Length; i++)
             {
@@ -222,11 +232,11 @@ namespace GoldTon.Editor
                 PlaceModel(parent, KenneyModelFolder + "rock_largeA.fbx", "FarHill_" + i, new Vector3(hill.x, 0f, hill.z), hill.h, hill.yaw, palette, materials["FarHill"]);
             }
 
-            // Invisible play-area boundary (x -28..28, z -24..36): a roomier meadow around the mountain.
-            CreateInvisibleWall(parent, "Boundary_West", new Vector3(-28f, 3f, 6f), new Vector3(1f, 8f, 60f), Quaternion.identity);
-            CreateInvisibleWall(parent, "Boundary_East", new Vector3(28f, 3f, 6f), new Vector3(1f, 8f, 60f), Quaternion.identity);
-            CreateInvisibleWall(parent, "Boundary_South", new Vector3(0f, 3f, -24f), new Vector3(58f, 8f, 1f), Quaternion.identity);
-            CreateInvisibleWall(parent, "Boundary_North", new Vector3(0f, 3f, 36f), new Vector3(58f, 8f, 1f), Quaternion.identity);
+            // Invisible play-area boundary (x -40..40, z -38..54): a wide meadow around the big mountain.
+            CreateInvisibleWall(parent, "Boundary_West", new Vector3(-40f, 5f, 8f), new Vector3(1f, 12f, 94f), Quaternion.identity);
+            CreateInvisibleWall(parent, "Boundary_East", new Vector3(40f, 5f, 8f), new Vector3(1f, 12f, 94f), Quaternion.identity);
+            CreateInvisibleWall(parent, "Boundary_South", new Vector3(0f, 5f, -38f), new Vector3(82f, 12f, 1f), Quaternion.identity);
+            CreateInvisibleWall(parent, "Boundary_North", new Vector3(0f,5f, 54f), new Vector3(82f, 12f, 1f), Quaternion.identity);
         }
 
         private static void BuildCamp(Transform parent, Dictionary<string, Material> materials, Dictionary<string, Material> palette)
@@ -234,16 +244,17 @@ namespace GoldTon.Editor
             var camp = new GameObject("Camp").transform;
             camp.SetParent(parent, false);
             Material fallback = materials["DefaultMat"];
-            PlaceModel(camp, QuaterniusModelFolder + "Tent.obj", "Tent", new Vector3(-8.4f, 0f, -10.6f), 1.9f, 30f, palette, fallback, true, true);
-            PlaceModel(camp, QuaterniusModelFolder + "Barrel.obj", "Barrel", new Vector3(-6.8f, 0f, -11.4f), 0.95f, 15f, palette, fallback, true, true);
-            PlaceModel(camp, QuaterniusModelFolder + "Crate.obj", "Crate", new Vector3(-6.0f, 0f, -10.9f), 0.62f, -20f, palette, fallback, true, true);
-            PlaceModel(camp, QuaterniusModelFolder + "TreeStumpMoss.obj", "Stump", new Vector3(-5.4f, 0f, -10.2f), 0.5f, 40f, palette, fallback, true, true);
-            PlaceModel(camp, QuaterniusModelFolder + "Bonfire.obj", "Bonfire", new Vector3(-6.4f, 0f, -8.5f), 0.24f, 0f, palette, fallback, true, false);
-            PlaceModel(camp, KenneyModelFolder + "log.fbx", "SitLog", new Vector3(-7.5f, 0f, -8.2f), 0.34f, 96f, palette, fallback, true, true);
+            PlaceModel(camp, QuaterniusModelFolder + "Tent.obj", "Tent", WorldPos(-8.4f, -10.6f), 2.1f, 30f, palette, fallback, true, true);
+            PlaceModel(camp, QuaterniusModelFolder + "Barrel.obj", "Barrel", WorldPos(-6.8f, -11.4f), 1.0f, 15f, palette, fallback, true, true);
+            PlaceModel(camp, QuaterniusModelFolder + "Crate.obj", "Crate", WorldPos(-6.0f, -10.9f), 0.68f, -20f, palette, fallback, true, true);
+            PlaceModel(camp, QuaterniusModelFolder + "TreeStumpMoss.obj", "Stump", WorldPos(-5.4f, -10.2f), 0.55f, 40f, palette, fallback, true, true);
+            PlaceModel(camp, QuaterniusModelFolder + "Bonfire.obj", "Bonfire", WorldPos(-6.4f, -8.5f), 0.3f, 0f, palette, fallback, true, false);
+            PlaceModel(camp, KenneyModelFolder + "log.fbx", "SitLog", WorldPos(-7.5f, -8.2f), 0.4f, 96f, palette, fallback, true, true);
 
             var fireLightObject = new GameObject("CampfireLight");
             fireLightObject.transform.SetParent(camp, false);
-            fireLightObject.transform.position = new Vector3(-6.4f, 0.55f, -8.5f);
+            Vector3 firePosition = WorldPos(-6.4f, -8.5f);
+            fireLightObject.transform.position = new Vector3(firePosition.x, 0.55f, firePosition.z);
             Light fireLight = fireLightObject.AddComponent<Light>();
             fireLight.type = LightType.Point;
             fireLight.color = new Color(1f, 0.62f, 0.3f);
@@ -272,9 +283,10 @@ namespace GoldTon.Editor
             for (int i = 0; i < trees.Length; i++)
             {
                 var t = trees[i];
-                var basePosition = new Vector3(t.x, 0f, t.z);
-                PlaceModel(decor, KenneyModelFolder + t.model + ".fbx", "Tree_" + i, basePosition, t.h, t.yaw, palette, fallback);
-                AddTrunkCollider(decor, "Tree_" + i, basePosition, t.h);
+                var basePosition = WorldPos(t.x, t.z);
+                float treeHeight = t.h * 1.55f;
+                PlaceModel(decor, KenneyModelFolder + t.model + ".fbx", "Tree_" + i, basePosition, treeHeight, t.yaw, palette, fallback);
+                AddTrunkCollider(decor, "Tree_" + i, basePosition, treeHeight);
             }
 
             // Big boulders and logs at the foot of the mountain.
@@ -286,24 +298,24 @@ namespace GoldTon.Editor
             for (int i = 0; i < rocks.Length; i++)
             {
                 var r = rocks[i];
-                PlaceModel(decor, KenneyModelFolder + r.model + ".fbx", "Boulder_" + i, new Vector3(r.x, 0f, r.z), r.h, r.yaw, palette, fallback, true, true);
+                PlaceModel(decor, KenneyModelFolder + r.model + ".fbx", "Boulder_" + i, WorldPos(r.x, r.z), r.h * 1.7f, r.yaw, palette, fallback, true, true);
             }
 
-            PlaceModel(decor, KenneyModelFolder + "log_large.fbx", "Log_A", new Vector3(11.6f, 0f, -7.2f), 0.5f, 24f, palette, fallback, true, true);
-            PlaceModel(decor, KenneyModelFolder + "stump_old.fbx", "Stump_A", new Vector3(-11.8f, 0f, -4.0f), 0.7f, 60f, palette, fallback, true, true);
+            PlaceModel(decor, KenneyModelFolder + "log_large.fbx", "Log_A", WorldPos(11.6f, -7.2f), 0.75f, 24f, palette, fallback, true, true);
+            PlaceModel(decor, KenneyModelFolder + "stump_old.fbx", "Stump_A", WorldPos(-11.8f, -4.0f), 0.95f, 60f, palette, fallback, true, true);
 
             // Grass, bushes, flowers and pebbles in a ring around the mountain (outside the playable foot, inside the boundary).
             string[] bushModels = { "plant_bush", "plant_bushDetailed", "plant_bushSmall" };
             string[] grassModels = { "grass", "grass_large", "grass_leafs" };
             string[] flowerModels = { "flower_yellowA", "flower_purpleA", "flower_redA" };
             string[] pebbleModels = { "rock_smallA", "rock_smallC", "rock_smallE", "rock_smallF", "stone_smallA" };
-            PlaceRingScatter(decor, rng, "Bush", bushModels, 46, 12.4f, 26.8f, 0.5f, 0.95f, palette, fallback);
-            PlaceRingScatter(decor, rng, "Grass", grassModels, 230, 11.8f, 27.2f, 0.22f, 0.38f, palette, fallback);
-            PlaceRingScatter(decor, rng, "Flower", flowerModels, 64, 11.8f, 27.0f, 0.24f, 0.34f, palette, fallback);
-            PlaceRingScatter(decor, rng, "Pebble", pebbleModels, 50, 11.8f, 26.4f, 0.18f, 0.36f, palette, fallback);
+            PlaceRingScatter(decor, rng, "Bush", bushModels, 86, 25.4f, 41.5f, 0.65f, 1.25f, palette, fallback);
+            PlaceRingScatter(decor, rng, "Grass", grassModels, 430, 24.8f, 42.0f, 0.28f, 0.5f, palette, fallback);
+            PlaceRingScatter(decor, rng, "Flower", flowerModels, 118, 24.8f, 41.8f, 0.3f, 0.44f, palette, fallback);
+            PlaceRingScatter(decor, rng, "Pebble", pebbleModels, 94, 24.8f, 41.2f, 0.24f, 0.48f, palette, fallback);
 
             // Small patch of ferns / grass near the camp edge.
-            PlaceRingScatter(decor, rng, "CampGrass", grassModels, 30, 11.5f, 26.5f, 0.2f, 0.34f, palette, fallback);
+            PlaceRingScatter(decor, rng, "CampGrass", grassModels, 46, 24.6f, 41.5f, 0.24f, 0.4f, palette, fallback);
         }
 
         private static void PlaceRingScatter(Transform parent, System.Random rng, string prefix, string[] models, int count, float minRadius, float maxRadius, float heightMin, float heightMax, Dictionary<string, Material> palette, Material fallback)
@@ -318,19 +330,19 @@ namespace GoldTon.Editor
                 float x = MountainGrid.MountainCenter.x + (Mathf.Cos(angle) * radius);
                 float z = MountainGrid.MountainCenter.z + (Mathf.Sin(angle) * radius);
                 // Keep the camp, the spawn and the southern approach clear.
-                if (x > -12.5f && x < 2.5f && z < -5.5f)
+                if (x > -22f && x < -1f && z < -15f)
                 {
                     continue;
                 }
 
-                if (Mathf.Abs(x) > 27.4f || z < -23.2f || z > 35.0f)
+                if (Mathf.Abs(x) > 39.4f || z < -37.2f || z > 53.2f)
                 {
                     continue;
                 }
 
                 // Leave a clear belt right at the mountain foot so the start is readable.
                 float footDistance = Mathf.Sqrt((x * x) + ((z - 8f) * (z - 8f)));
-                if (footDistance < 11.8f)
+                if (footDistance < 24.8f)
                 {
                     continue;
                 }
@@ -420,7 +432,7 @@ namespace GoldTon.Editor
             cameraComponent.backgroundColor = new Color(0.615f, 0.698f, 0.749f, 1f);
             cameraComponent.fieldOfView = balance.FieldOfView;
             cameraComponent.nearClipPlane = 0.05f;
-            cameraComponent.farClipPlane = 220f;
+            cameraComponent.farClipPlane = 460f;
             cameraObject.AddComponent<AudioListener>();
             AddUrpCameraData(cameraObject);
             EnablePostProcessing(cameraObject);
@@ -523,10 +535,13 @@ namespace GoldTon.Editor
             Part(root.transform, "HelmetBand", PrimitiveType.Cube, new Vector3(0f, 1.735f, -0.04f), new Vector3(0.295f, 0.03f, 0.22f), Vector3.zero, m["Boots"]);
 
             SetLayerRecursive(root, layer);
+            Material shadowOnly = m["ShadowBody"];
             foreach (Renderer renderer in root.GetComponentsInChildren<Renderer>(true))
             {
+                // The player never sees their own body: every part renders only into the shadow map.
+                renderer.sharedMaterial = shadowOnly;
                 renderer.shadowCastingMode = ShadowCastingMode.On;
-                renderer.receiveShadows = true;
+                renderer.receiveShadows = false;
             }
         }
 
@@ -589,36 +604,23 @@ namespace GoldTon.Editor
 
         private static GameObject BuildPickViewModel(Transform pivot, Dictionary<string, Material> m, int layer)
         {
-            GameObject root = NewModelRoot(pivot, "Pick", new Vector3(-0.02f, 0.02f, 0f), new Vector3(0f, 0f, -4f));
-            root.transform.localScale = Vector3.one * 0.9f;
-            Part(root.transform, "Grip", PrimitiveType.Cube, new Vector3(0f, -0.11f, 0.03f), new Vector3(0.052f, 0.16f, 0.052f), new Vector3(24f, 0f, 0f), m["WoodDark"]);
-            Part(root.transform, "Handle", PrimitiveType.Cube, new Vector3(0f, 0.19f, 0.13f), new Vector3(0.042f, 0.72f, 0.042f), new Vector3(24f, 0f, 0f), m["Wood"]);
-            Part(root.transform, "HeadSocket", PrimitiveType.Cube, new Vector3(0f, 0.465f, 0.25f), new Vector3(0.135f, 0.10f, 0.11f), new Vector3(24f, 0f, 0f), m["IronDark"]);
-            // Two curved tapered picks forming the classic crescent head.
-            Part(root.transform, "PickLeftA", PrimitiveType.Cube, new Vector3(-0.125f, 0.43f, 0.215f), new Vector3(0.25f, 0.062f, 0.07f), new Vector3(24f, 0f, -18f), m["Steel"]);
-            Part(root.transform, "PickLeftB", PrimitiveType.Cube, new Vector3(-0.27f, 0.385f, 0.18f), new Vector3(0.17f, 0.042f, 0.052f), new Vector3(24f, 0f, -40f), m["Steel"]);
-            Part(root.transform, "PickRightA", PrimitiveType.Cube, new Vector3(0.125f, 0.43f, 0.215f), new Vector3(0.25f, 0.062f, 0.07f), new Vector3(24f, 0f, 18f), m["Steel"]);
-            Part(root.transform, "PickRightB", PrimitiveType.Cube, new Vector3(0.27f, 0.385f, 0.18f), new Vector3(0.17f, 0.042f, 0.052f), new Vector3(24f, 0f, 40f), m["Steel"]);
-            Part(root.transform, "Collar", PrimitiveType.Cube, new Vector3(0f, 0.44f, 0.228f), new Vector3(0.075f, 0.035f, 0.075f), new Vector3(24f, 0f, 0f), m["Gold"]);
+            // Quaternius «Pickaxe Wood» (CC0, poly.pizza): wooden handle + curved stone head, 384 verts, original atlas.
+            // Yaw is chosen relative to the shoulder pivot so the pickaxe crescent lies across the screen (both horns visible).
+            GameObject root = NewModelRoot(pivot, "Pick", new Vector3(0.01f, -0.27f, 0.08f), new Vector3(0f, -10f, -12f));
+            var palette = new Dictionary<string, Material> { { "Atlas", m["PickaxeWoodMat"] } };
+            InstantiateLocalModel(root.transform, QuaterniusModelFolder + "PickaxeWood.obj", "PickaxeWood_Visual", 0.66f, palette, m["PickaxeWoodMat"], layer);
             return FinishModel(root, layer);
         }
 
         private static GameObject BuildShovelViewModel(Transform pivot, Dictionary<string, Material> m, int layer)
         {
-            // Held across the body: the D-handle sits at the right hand (bottom right), the steel blade points up-left into view.
-            GameObject root = NewModelRoot(pivot, "Shovel", new Vector3(-0.16f, 0.20f, 0.08f), Vector3.zero);
-            root.transform.localRotation = Quaternion.FromToRotation(Vector3.up, new Vector3(0.62f, -0.44f, -0.52f).normalized) * Quaternion.Euler(0f, 0f, 65f);
-            root.transform.localScale = Vector3.one * 0.62f;
-            Part(root.transform, "Shaft", PrimitiveType.Cube, new Vector3(0f, 0.14f, 0.02f), new Vector3(0.045f, 1.04f, 0.045f), new Vector3(14f, 0f, 0f), m["Wood"]);
-            Part(root.transform, "GripTop", PrimitiveType.Cube, new Vector3(0f, 0.69f, 0.155f), new Vector3(0.18f, 0.048f, 0.052f), new Vector3(14f, 0f, 0f), m["WoodDark"]);
-            Part(root.transform, "GripLeft", PrimitiveType.Cube, new Vector3(-0.072f, 0.62f, 0.137f), new Vector3(0.042f, 0.17f, 0.042f), new Vector3(14f, 0f, 0f), m["WoodDark"]);
-            Part(root.transform, "GripRight", PrimitiveType.Cube, new Vector3(0.072f, 0.62f, 0.137f), new Vector3(0.042f, 0.17f, 0.042f), new Vector3(14f, 0f, 0f), m["WoodDark"]);
-            Part(root.transform, "Collar", PrimitiveType.Cube, new Vector3(0f, 0.02f, -0.01f), new Vector3(0.075f, 0.09f, 0.075f), new Vector3(14f, 0f, 0f), m["IronDark"]);
-            // Wide steel blade with a rib and a footrest step.
-            Part(root.transform, "Blade", PrimitiveType.Cube, new Vector3(0f, -0.27f, -0.085f), new Vector3(0.32f, 0.36f, 0.03f), new Vector3(14f, 0f, 0f), m["Steel"]);
-            Part(root.transform, "BladeTip", PrimitiveType.Cube, new Vector3(0f, -0.49f, -0.142f), new Vector3(0.23f, 0.16f, 0.028f), new Vector3(14f, 0f, 0f), m["Steel"]);
-            Part(root.transform, "BladeRib", PrimitiveType.Cube, new Vector3(0f, -0.27f, -0.105f), new Vector3(0.06f, 0.36f, 0.036f), new Vector3(14f, 0f, 0f), m["IronDark"]);
-            Part(root.transform, "Footrest", PrimitiveType.Cube, new Vector3(0f, -0.115f, -0.05f), new Vector3(0.21f, 0.035f, 0.075f), new Vector3(14f, 0f, 0f), m["IronDark"]);
+            // Quaternius «Shovel» (CC0, poly.pizza): D-grip, red shaft, steel spade. Held diagonally: blade low-left, shaft to the right hand.
+            GameObject root = NewModelRoot(pivot, "Shovel", new Vector3(-0.14f, 0.22f, 0.10f), new Vector3(4f, -20f, -68f));
+            var palette = new Dictionary<string, Material>
+            {
+                { "DarkWood", m["Wood"] }, { "Red", m["AccentRed"] }, { "Grey", m["Steel"] }
+            };
+            InstantiateLocalModel(root.transform, QuaterniusModelFolder + "Shovel.obj", "Shovel_Visual", 0.95f, palette, m["Steel"], layer);
             return FinishModel(root, layer);
         }
 
@@ -759,7 +761,8 @@ namespace GoldTon.Editor
             bigShape.radius = 0.5f;
 
             // Campfire flame.
-            ParticleSystem fire = CreateParticleSystem(fxObject.transform, "CampfireFlame", new Vector3(-6.4f, 0.22f, -8.5f), materials["ParticleFlame"], true, true);
+            Vector3 campfire = WorldPos(-6.4f, -8.5f);
+            ParticleSystem fire = CreateParticleSystem(fxObject.transform, "CampfireFlame", new Vector3(campfire.x, 0.3f, campfire.z), materials["ParticleFlame"], true, true);
             fire.transform.rotation = Quaternion.Euler(-90f, 0f, 0f);
             var fireMain = fire.main;
             fireMain.startLifetime = new ParticleSystem.MinMaxCurve(0.5f, 1.0f);
@@ -774,7 +777,7 @@ namespace GoldTon.Editor
             fireShape.radius = 0.1f;
 
             // Floating dust motes in the sunlight around the mountain.
-            ParticleSystem motes = CreateParticleSystem(fxObject.transform, "DustMotes", new Vector3(0f, 4f, 6f), materials["ParticleStar"], true, true);
+            ParticleSystem motes = CreateParticleSystem(fxObject.transform, "DustMotes", new Vector3(0f, 9f, 4f), materials["ParticleStar"], true, true);
             var moteMain = motes.main;
             moteMain.startLifetime = new ParticleSystem.MinMaxCurve(4f, 7f);
             moteMain.startSpeed = new ParticleSystem.MinMaxCurve(0.02f, 0.08f);
@@ -990,6 +993,18 @@ namespace GoldTon.Editor
             materials["RockCrystal"] = CreateLitFlat("RockCrystal", "#5FD2E6", 0.1f, 0.5f, 1f, new Color(0.12f, 0.42f, 0.52f));
             materials["RockHeartGold"] = CreateLitFlat("RockHeartGold", "#FFD24A", 0.35f, 0.6f, 1f, new Color(0.55f, 0.38f, 0.08f));
 
+            // Two-sided rock: even if the camera ever gets close to or clips a wall (tight tunnel, low ceiling),
+            // the rock back faces are still drawn and the mountain never becomes see-through.
+            string[] twoSidedRock = { "RockSoil", "RockSandstone", "RockClay", "RockShale", "RockGranite", "RockBasalt", "RockGoldVein", "RockCrystal", "RockHeartGold" };
+            for (int i = 0; i < twoSidedRock.Length; i++)
+            {
+                Material rockMaterial = materials[twoSidedRock[i]];
+                rockMaterial.SetFloat("_Cull", 0f);
+                EditorUtility.SetDirty(rockMaterial);
+            }
+
+            materials["ShadowBody"] = CreateShadowOnlyMaterial("ShadowBody");
+
             // Palette for models / props.
             materials["Gold"] = CreateLitFlat("Gold", "#F5B93A", 0.55f, 0.7f, 1f, new Color(0.32f, 0.2f, 0.04f));
             materials["Highlight"] = CreateLitFlat("Highlight", "#FFE169", 0.1f, 0.35f, 1f, new Color(0.9f, 0.62f, 0.15f));
@@ -1029,6 +1044,8 @@ namespace GoldTon.Editor
             materials["EmissionCyan"] = CreateLitFlat("EmissionCyan", "#5BE8FF", 0f, 0.4f, 1f, new Color(0.22f, 0.85f, 1.05f));
             materials["EmissionOrange"] = CreateLitFlat("EmissionOrange", "#FF9A3C", 0f, 0.4f, 1f, new Color(1.4f, 0.6f, 0.15f));
             materials["EmissionSpark"] = CreateLitFlat("EmissionSpark", "#FFE169", 0f, 0.4f, 1f, new Color(1.6f, 1.2f, 0.4f));
+            // Hand-picked CC0 model (Quaternius «Pickaxe Wood», CC0): keeps its original low-poly atlas texture.
+            materials["PickaxeWoodMat"] = CreateModelTextureMaterial("PickaxeWoodMat", QuaterniusModelFolder + "PickaxeWood_tex0.png");
 
             materials["ParticleDirt"] = CreateParticleMaterial("ParticleDirt", ParticleTexFolder + "dirt_01.png");
             materials["ParticleSpark"] = CreateParticleMaterial("ParticleSpark", ParticleTexFolder + "spark_01.png");
@@ -1086,6 +1103,131 @@ namespace GoldTon.Editor
                 material.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
             }
 
+            EditorUtility.SetDirty(material);
+            return material;
+        }
+
+        private static Material CreateModelTextureMaterial(string name, string texturePath)
+        {
+            Material material = GetOrCreateMaterial(name, LitShaderName);
+            Texture2D texture = AssetDatabase.LoadAssetAtPath<Texture2D>(texturePath);
+            if (texture == null)
+            {
+                Debug.LogWarning("[Act01SceneBuilder] Model texture missing: " + texturePath);
+            }
+            else
+            {
+                if (AssetImporter.GetAtPath(texturePath) is TextureImporter importer && (importer.filterMode != FilterMode.Bilinear || importer.wrapMode != TextureWrapMode.Clamp))
+                {
+                    importer.filterMode = FilterMode.Bilinear;
+                    importer.wrapMode = TextureWrapMode.Clamp;
+                    importer.SaveAndReimport();
+                    texture = AssetDatabase.LoadAssetAtPath<Texture2D>(texturePath);
+                }
+            }
+
+            material.SetTexture("_BaseMap", texture);
+            material.SetColor("_BaseColor", Color.white);
+            material.SetColor("_Color", Color.white);
+            material.SetFloat("_Metallic", 0.05f);
+            material.SetFloat("_Smoothness", 0.15f);
+            material.SetTextureScale("_BaseMap", Vector2.one);
+            material.DisableKeyword("_NORMALMAP");
+            material.DisableKeyword("_EMISSION");
+            material.enableInstancing = true;
+            ApplySurface(material, false);
+            EditorUtility.SetDirty(material);
+            return material;
+        }
+
+        /// <summary>
+        /// Instantiates a downloaded low-poly model under a view-model holder in the holder's local space:
+        /// bottom-centre at the holder origin, scaled to the target height, colliders removed, no shadow casting.
+        /// </summary>
+        private static GameObject InstantiateLocalModel(Transform holder, string assetPath, string name, float targetHeight, Dictionary<string, Material> palette, Material fallback, int layer)
+        {
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
+            if (prefab == null)
+            {
+                Debug.LogWarning("[Act01SceneBuilder] Model missing: " + assetPath);
+                return null;
+            }
+
+            var instance = (GameObject)PrefabUtility.InstantiatePrefab(prefab, holder);
+            instance.name = name;
+            instance.transform.localPosition = Vector3.zero;
+            instance.transform.localRotation = Quaternion.identity;
+            instance.transform.localScale = Vector3.one;
+            Bounds bounds = ComputeLocalBounds(instance.transform);
+            float scale = targetHeight > 1e-4f && bounds.size.y > 1e-4f ? targetHeight / bounds.size.y : 1f;
+            instance.transform.localScale = new Vector3(scale, scale, scale);
+            instance.transform.localPosition = new Vector3(
+                -(bounds.min.x + bounds.max.x) * 0.5f * scale,
+                -bounds.min.y * scale,
+                -(bounds.min.z + bounds.max.z) * 0.5f * scale);
+            ApplyPalette(instance, palette, fallback, false, true);
+            foreach (Renderer renderer in instance.GetComponentsInChildren<Renderer>(true))
+            {
+                renderer.shadowCastingMode = ShadowCastingMode.Off;
+            }
+
+            foreach (Collider collider in instance.GetComponentsInChildren<Collider>(true))
+            {
+                UnityEngine.Object.DestroyImmediate(collider);
+            }
+
+            SetLayerRecursive(instance, layer);
+            return instance;
+        }
+
+        private static Bounds ComputeLocalBounds(Transform root)
+        {
+            bool has = false;
+            var result = new Bounds();
+            foreach (MeshFilter filter in root.GetComponentsInChildren<MeshFilter>(true))
+            {
+                Mesh mesh = filter.sharedMesh;
+                if (mesh == null) continue;
+                Bounds mb = mesh.bounds;
+                Vector3 center = mb.center;
+                Vector3 ext = mb.extents;
+                for (int i = 0; i < 8; i++)
+                {
+                    Vector3 corner = center + new Vector3((i & 1) == 0 ? -ext.x : ext.x, (i & 2) == 0 ? -ext.y : ext.y, (i & 4) == 0 ? -ext.z : ext.z);
+                    Vector3 local = root.InverseTransformPoint(filter.transform.TransformPoint(corner));
+                    if (!has)
+                    {
+                        result = new Bounds(local, Vector3.zero);
+                        has = true;
+                    }
+                    else
+                    {
+                        result.Encapsulate(local);
+                    }
+                }
+            }
+
+            return result;
+        }
+
+        /// <summary>Shadow-caster-only material for the player's body: invisible to the camera, casts a real shadow.</summary>
+        private static Material CreateShadowOnlyMaterial(string name)
+        {
+            Shader shader = Shader.Find("GoldTon/ShadowOnly") ?? Shader.Find(UnlitShaderName);
+            string path = MaterialFolder + "/" + name + ".mat";
+            Material material = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (material == null)
+            {
+                material = new Material(shader);
+                AssetDatabase.CreateAsset(material, path);
+            }
+            else if (material.shader != shader)
+            {
+                material.shader = shader;
+            }
+
+            material.SetColor("_BaseColor", new Color(0.36f, 0.36f, 0.36f, 1f));
+            material.enableInstancing = true;
             EditorUtility.SetDirty(material);
             return material;
         }

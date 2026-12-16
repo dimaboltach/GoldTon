@@ -88,9 +88,9 @@ namespace GoldTon.Progression
         };
         // Base prices of the 11 cards [pick, shovel, jackhammer, dynamite, drill, cutter, hands, lamp, boots, luck, sense] (dg).
         // Tools after the pick are unlocked by buying their card (level 1). With price growth x2.0 per level the
-        // whole set of 55 purchases costs 199 950 dg (~20 kg of gold); the mountain holds ~35 kg, so maxing
-        // everything means mining more than half of its gold, mostly veins, crystals and deep rock.
-        private static readonly int[] DefaultBasePrices = { 160, 140, 560, 800, 1400, 2400, 90, 220, 160, 220, 300 };
+        // whole set of 55 purchases costs 299 925 dg (~30 kg of gold); the big mountain (52 x 38 x 52 m) holds
+        // ~312 kg, but its gold is spread through tens of thousands of voxels, so earning it takes hours of digging.
+        private static readonly int[] DefaultBasePrices = { 240, 210, 840, 1200, 2100, 3600, 135, 330, 240, 330, 450 };
         public const float DefaultPriceGrowth = 2.0f;
 
         private static readonly UpgradeDef[] UpgradeCatalog =

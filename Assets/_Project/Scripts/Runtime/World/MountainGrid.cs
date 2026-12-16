@@ -115,7 +115,7 @@ namespace GoldTon.World
     }
 
     /// <summary>
-    /// Deterministic voxel mountain (52 x 44 x 52 voxels of 0.5 m = 26 x 22 x 26 m).
+    /// Deterministic voxel mountain (104 x 76 x 104 voxels of 0.5 m = 52 x 38 x 52 m).
     /// Pure data + rules: generation of the shape, strata, ore veins, crystal geodes, caves and the Heart;
     /// sphere digging with hardness scaling, soft rock settling (soil/sandstone crumbles down into holes),
     /// structural collapse (rock disconnected from the ground falls off) and a compact RLE snapshot for saves.
@@ -123,15 +123,15 @@ namespace GoldTon.World
     public sealed class MountainGrid
     {
         public const int DefaultSeed = 7401;
-        public const int NX = 52;
-        public const int NY = 44;
-        public const int NZ = 52;
+        public const int NX = 104;
+        public const int NY = 76;
+        public const int NZ = 104;
         public const int SectionSize = 8;
         public const float VoxelSize = 0.5f;
-        public static readonly Vector3 Origin = new Vector3(-13f, 0f, -5f);
+        public static readonly Vector3 Origin = new Vector3(-26f, 0f, -18f);
         public static readonly Vector3 MountainCenter = new Vector3(0f, 0f, 8f);
-        public const float BaseRadius = 11.4f;
-        public const float MaxHeight = 19.0f;
+        public const float BaseRadius = 23.0f;
+        public const float MaxHeight = 34.5f;
         public static readonly Vector3 HeartCenter = new Vector3(0f, 3.6f, 8f);
         public const float HeartRadius = 1.15f;
         public const float ChamberFloorY = 1.0f;
@@ -170,10 +170,10 @@ namespace GoldTon.World
             _visit = new int[NX * NY * NZ];
             Caves = new[]
             {
-                new CaveInfo { Index = 1, Name = "Верхняя пещера", Center = new Vector3(1.8f, 10.8f, 10.4f), Radius = 2.2f },
-                new CaveInfo { Index = 2, Name = "Нижний грот", Center = new Vector3(5.2f, 4.6f, 10.6f), Radius = 2.3f },
-                new CaveInfo { Index = 3, Name = "Старая выработка", Center = new Vector3(-5.6f, 6.6f, 8.6f), Radius = 2.4f },
-                new CaveInfo { Index = 4, Name = "Сердце горы", Center = new Vector3(0f, 3.0f, 8.0f), Radius = 3.0f }
+                new CaveInfo { Index = 1, Name = "Верхняя пещера", Center = new Vector3(3.5f, 19.5f, 11.5f), Radius = 3.4f },
+                new CaveInfo { Index = 2, Name = "Нижний грот", Center = new Vector3(9.5f, 9.0f, 13.0f), Radius = 3.8f },
+                new CaveInfo { Index = 3, Name = "Старая выработка", Center = new Vector3(-10.0f, 13.0f, 9.5f), Radius = 3.6f },
+                new CaveInfo { Index = 4, Name = "Сердце горы", Center = new Vector3(0f, 3.0f, 8.0f), Radius = 3.2f }
             };
             Generate();
         }
@@ -781,23 +781,28 @@ namespace GoldTon.World
             var shapes = new List<CaveShape>
             {
                 // The heart chamber and the hidden caves; tunnels connect cave 1 with cave 3 and cave 2 with the chamber.
-                new CaveShape(4, new Vector3(0f, 3.0f, 8f), new Vector3(0f, 3.0f, 8f), 3.0f, 3.0f),
-                new CaveShape(1, new Vector3(1.8f, 10.8f, 10.4f), new Vector3(1.8f, 10.8f, 10.4f), 2.2f, 2.2f),
-                new CaveShape(1, new Vector3(1.8f, 10.8f, 10.4f), new Vector3(-5.6f, 6.6f, 8.6f), 1.05f, 1.05f),
-                new CaveShape(2, new Vector3(5.2f, 4.6f, 10.6f), new Vector3(5.2f, 4.6f, 10.6f), 2.3f, 2.3f),
-                new CaveShape(2, new Vector3(5.2f, 4.6f, 10.6f), new Vector3(2.3f, 3.3f, 8.9f), 0.95f, 0.95f),
-                new CaveShape(3, new Vector3(-5.6f, 6.6f, 8.6f), new Vector3(-5.6f, 6.6f, 8.6f), 2.4f, 2.4f)
+                new CaveShape(4, new Vector3(0f, 3.0f, 8f), new Vector3(0f, 3.0f, 8f), 3.2f, 3.2f),
+                new CaveShape(1, new Vector3(3.5f, 19.5f, 11.5f), new Vector3(3.5f, 19.5f, 11.5f), 3.4f, 3.4f),
+                new CaveShape(1, new Vector3(3.5f, 19.5f, 11.5f), new Vector3(-10.0f, 13.0f, 9.5f), 1.3f, 1.3f),
+                new CaveShape(2, new Vector3(9.5f, 9.0f, 13.0f), new Vector3(9.5f, 9.0f, 13.0f), 3.8f, 3.8f),
+                new CaveShape(2, new Vector3(9.5f, 9.0f, 13.0f), new Vector3(2.6f, 3.9f, 9.0f), 1.15f, 1.15f),
+                new CaveShape(3, new Vector3(-10.0f, 13.0f, 9.5f), new Vector3(-10.0f, 13.0f, 9.5f), 3.6f, 3.6f)
             };
+            // Ten crystal geodes scattered through the big mountain (some sit on cave walls as crystal outcrops).
             Vector3[] geodes =
             {
-                new Vector3(2.9f, 11.3f, 11.3f),
-                new Vector3(6.3f, 5.0f, 11.4f),
-                new Vector3(-6.6f, 7.0f, 9.3f),
-                new Vector3(-2.6f, 5.2f, 4.8f),
-                new Vector3(4.2f, 8.6f, 5.4f),
-                new Vector3(2.4f, 2.4f, 5.4f)
+                new Vector3(6.0f, 23.0f, 12.0f),
+                new Vector3(13.5f, 9.5f, 14.5f),
+                new Vector3(-12.5f, 14.5f, 10.5f),
+                new Vector3(-5.5f, 9.0f, 3.0f),
+                new Vector3(8.5f, 15.0f, 4.0f),
+                new Vector3(4.5f, 3.2f, -1.5f),
+                new Vector3(-14.5f, 5.0f, 8.5f),
+                new Vector3(1.5f, 27.5f, 9.0f),
+                new Vector3(15.5f, 4.0f, 7.0f),
+                new Vector3(-3.0f, 8.5f, 20.0f)
             };
-            float[] geodeRadii = { 1.1f, 1.2f, 1.15f, 1.5f, 1.4f, 1.3f };
+            float[] geodeRadii = { 1.6f, 1.9f, 1.8f, 2.2f, 2.1f, 2.0f, 1.8f, 1.5f, 1.7f, 1.9f };
 
             var heights = new float[NX * NZ];
             for (int z = 0; z < NZ; z++)
@@ -809,18 +814,18 @@ namespace GoldTon.World
                     float dx = wx - MountainCenter.x;
                     float dz = wz - MountainCenter.z;
                     float dist = Mathf.Sqrt((dx * dx) + (dz * dz));
-                    float radius = BaseRadius * (0.93f + (0.14f * Noise2(wx * 0.09f, wz * 0.09f, Seed + 5)));
+                    float radius = BaseRadius * (0.94f + (0.12f * Noise2(wx * 0.055f, wz * 0.055f, Seed + 5)));
                     float t = 1f - (dist / radius);
                     float h = 0f;
                     if (t > 0f)
                     {
-                        h = (MaxHeight * Mathf.Pow(t, 0.92f))
-                            + ((Noise2(wx * 0.22f, wz * 0.22f, Seed + 9) - 0.5f) * 2.8f * t)
-                            + ((Noise2(wx * 0.55f, wz * 0.55f, Seed + 11) - 0.5f) * 0.9f * t);
+                        h = (MaxHeight * Mathf.Pow(t, 0.9f))
+                            + ((Noise2(wx * 0.11f, wz * 0.11f, Seed + 9) - 0.5f) * 5.0f * t)
+                            + ((Noise2(wx * 0.28f, wz * 0.28f, Seed + 11) - 0.5f) * 1.8f * t);
                     }
 
-                    bool insideMargin = x >= 2 && x <= NX - 3 && z >= 2 && z <= NZ - 3;
-                    h = insideMargin ? Mathf.Clamp(h, 0f, 21f) : 0f;
+                    bool insideMargin = x >= 3 && x <= NX - 4 && z >= 3 && z <= NZ - 4;
+                    h = insideMargin ? Mathf.Clamp(h, 0f, 36.0f) : 0f;
                     heights[x + (NX * z)] = h;
                 }
             }
@@ -847,15 +852,15 @@ namespace GoldTon.World
                         }
 
                         float depthBelow = surface - wy;
-                        float wobble = ((Noise2(wx * 0.33f, wz * 0.33f, Seed + 21) - 0.5f) * 2.2f)
-                            + ((Noise3(wx * 0.25f, wy * 0.25f, wz * 0.25f, Seed + 23) - 0.5f) * 1.6f);
+                        float wobble = ((Noise2(wx * 0.33f, wz * 0.33f, Seed + 21) - 0.5f) * 2.6f)
+                            + ((Noise3(wx * 0.25f, wy * 0.25f, wz * 0.25f, Seed + 23) - 0.5f) * 2.0f);
                         float d = depthBelow + wobble;
                         RockMaterial material;
-                        if (d < 1.0f) material = RockMaterial.Soil;
-                        else if (d < 3.6f) material = RockMaterial.Sandstone;
-                        else if (d < 6.2f) material = RockMaterial.Clay;
-                        else if (d < 9.2f) material = RockMaterial.Shale;
-                        else if (d < 13.5f) material = RockMaterial.Granite;
+                        if (d < 1.2f) material = RockMaterial.Soil;
+                        else if (d < 4.4f) material = RockMaterial.Sandstone;
+                        else if (d < 8.4f) material = RockMaterial.Clay;
+                        else if (d < 13.0f) material = RockMaterial.Shale;
+                        else if (d < 19.0f) material = RockMaterial.Granite;
                         else material = RockMaterial.Basalt;
 
                         // Ore veins: thin noisy sheets in the deeper strata, plus a decent chance in clay.

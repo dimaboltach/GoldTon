@@ -863,7 +863,7 @@ namespace GoldTon
 
         private bool IsValidPlayerPosition(Vector3 position)
         {
-            if (position.x < -27f || position.x > 27f || position.z < -23f || position.z > 35f || position.y < -2f || position.y > 26f)
+            if (position.x < -39f || position.x > 39f || position.z < -37f || position.z > 53f || position.y < -2f || position.y > 40f)
             {
                 return false;
             }

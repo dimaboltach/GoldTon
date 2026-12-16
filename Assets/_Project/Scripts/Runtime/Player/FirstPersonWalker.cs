@@ -60,8 +60,10 @@ namespace GoldTon.Player
             }
 
             _characterController = GetComponent<CharacterController>();
-            _characterController.height = _balance.EyeHeight;
-            _characterController.center = new Vector3(0f, _balance.EyeHeight * 0.5f, 0f);
+            // The capsule reaches 0.32 m above the eye, so the camera near plane can never poke through rock
+            // when standing under a low ceiling or against a freshly dug wall (the old see-through artifact).
+            _characterController.height = _balance.EyeHeight + 0.32f;
+            _characterController.center = new Vector3(0f, _characterController.height * 0.5f, 0f);
             _characterController.stepOffset = 0.45f;
             _characterController.skinWidth = 0.04f;
             // High-FPS machines produce sub-millimetre per-frame moves; the default 1 mm threshold would drop them.

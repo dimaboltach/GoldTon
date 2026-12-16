@@ -93,6 +93,22 @@ project-specific instruction wins; call out the override when it matters.
   `Artifacts/screenshots/v2-{start,pick,shovel,jackhammer,drill,cutter,dynamite,shadow,tunnel}.png`;
   `-perfProbe`: FPS ≈740, draw calls 6761. Детали и допущения — в журнале
   `gamedesign/DEVELOPMENT_PLAN.md`.
+- **«Сердце горы» v2.2 (16.12.2026):** гора увеличена в 8 раз — 104×76×104
+  вокселей (52×38×52 м, ≈156 тыс. твёрдых, ≈312 кг золота, 447 секций, 10 жеод,
+  пещеры r 3,2–3,8 полностью под поверхностью, 45 тыс. квадов); мир ×1,8 (поляна
+  ±40 / −38…54, лагерь/деревья/декор масштабированы), `MountainLayout` считает
+  находки/самородки от пола пещер. «Прозрачная гора» закрыта полностью:
+  пересборка соседних секций, капсула `EyeHeight + 0,32` (глаз не на кромке),
+  каменные материалы двусторонние (`_Cull = 0`). Тело игрока только тенью:
+  шейдер `GoldTon/ShadowOnly` + материал `ShadowBody` (не видно от первого лица
+  никогда, но тень двигается). Модели из интернета (CC0, Quaternius/Poly Pizza):
+  кирка `PickaxeWood.obj` (+ атлас, материал `PickaxeWoodMat`) и лопата
+  `Shovel.obj` в первом лице (`InstantiateLocalModel`). Цены ×1,5 (55 покупок =
+  299 925 dg ≈ 30 кг при ≈312 кг в горе). **Проверка:** EditMode **21/21**,
+  PlayMode **13/13**; Release/Pilot v2.2.0; скриншоты
+  `Artifacts/screenshots/v3-{big-start,shadow-only,pick-real-model,shovel-real-model}.png`;
+  `-perfProbe`: FPS ≈293 (было ≈740 — оптимизировать draw calls). Детали — в
+  `gamedesign/DEVELOPMENT_PLAN.md`.
 - **Открытые вопросы к человеку:** принять пивот и допущения (размеры горы и
   баланс ≈160 кг, 10 целей, 11 карточек, формулировки «Фонарь»/«Крепкая
   обувь», езда по пещерам, звуки прежние); что дальше — визуальный/звуковой

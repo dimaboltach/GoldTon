@@ -26,7 +26,7 @@ namespace GoldTon.Economy
             100, 250, 500, 850, 1300, 1900, 2700, 3700, 5000, 6700, 8900, 11700, 15200, 19500, 25000, 32000, 41000, 53000, 70000
         };
         // Base prices of the 11 upgrade cards: 7 tools, 2 gear, 2 luck (dg).
-        [SerializeField] private int[] _upgradeBasePrices = { 160, 140, 560, 800, 1400, 2400, 90, 220, 160, 220, 300 };
+        [SerializeField] private int[] _upgradeBasePrices = { 240, 210, 840, 1200, 2100, 3600, 135, 330, 240, 330, 450 };
         [SerializeField] private float _upgradePriceGrowth = 2.0f;
         [SerializeField] private int _upgradeMaxLevel = 5;
         [SerializeField] private int _crownBranchPoints = 4;

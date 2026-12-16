@@ -82,27 +82,36 @@ namespace GoldTon.Tests.PlayMode
             _camera.transform.localRotation = Quaternion.Euler(-pitchUpDegrees, 0f, 0f);
         }
 
-        /// <summary>Finds a spot on the lower slope (1.2-3.2 m high) and aims the player at it from 2 m away.</summary>
+        /// <summary>Finds a spot on the lower slope (1.2-3.2 m high) around the big mountain and aims the player at it from 2 m outside.</summary>
         private bool AimAtLowSlope(out Vector3 target)
         {
             MountainGrid grid = _session.MtGrid;
-            for (float x = 4f; x <= 11f; x += 0.5f)
+            Vector3 center = MountainGrid.MountainCenter;
+            for (float radius = 15f; radius <= 23.5f; radius += 0.5f)
             {
-                for (float z = 0f; z <= 6f; z += 0.5f)
+                for (int step = 0; step < 48; step++)
                 {
+                    float angle = step * (Mathf.PI * 2f / 48f);
+                    float cos = Mathf.Cos(angle);
+                    float sin = Mathf.Sin(angle);
+                    float x = center.x + (cos * radius);
+                    float z = center.z + (sin * radius);
                     float surface = grid.GetSurfaceY(x, z);
-                    if (surface >= 1.2f && surface <= 3.2f)
+                    if (surface < 1.2f || surface > 3.2f)
                     {
-                        Vector3 feet = new Vector3(x, 0.06f, z - 2.0f);
-                        if (Physics.CheckSphere(feet + (Vector3.up * 0.9f), 0.4f))
-                        {
-                            continue;
-                        }
-
-                        target = new Vector3(x, surface - 0.35f, z);
-                        PlacePlayerLookingAt(feet, target);
-                        return true;
+                        continue;
                     }
+
+                    // Stand 2 m further from the centre (downhill, on the open meadow) and look up at the slope.
+                    Vector3 feet = new Vector3(center.x + (cos * (radius + 2.0f)), 0.06f, center.z + (sin * (radius + 2.0f)));
+                    if (Physics.CheckSphere(feet + (Vector3.up * 0.9f), 0.45f))
+                    {
+                        continue;
+                    }
+
+                    target = new Vector3(x, surface - 0.35f, z);
+                    PlacePlayerLookingAt(feet, target);
+                    return true;
                 }
             }
 
@@ -173,8 +182,8 @@ namespace GoldTon.Tests.PlayMode
             yield return PressKey(Key.Digit3);
             Assert.That(_session.SelectedTool, Is.EqualTo(ToolId.Pick), "The locked shovel cannot be selected yet.");
 
-            // Buy the shovel card (140 dg), then Digit 3 selects it.
-            _session.CreditGold(140L);
+            // Buy the shovel card (210 dg), then Digit 3 selects it.
+            _session.CreditGold(210L);
             Assert.That(_session.Progression.TryBuyUpgrade(ToolCatalog.UpgradeCardIndex(ToolId.Shovel)), Is.True);
             yield return null;
             Assert.That(_session.IsToolUnlocked(ToolId.Shovel), Is.True, "Buying the card unlocks the shovel.");
@@ -213,9 +222,9 @@ namespace GoldTon.Tests.PlayMode
         [UnityTest]
         public IEnumerator Dynamite_PlacesCharge_Explodes_AndEntersCooldown()
         {
-            // Buy the dynamite card (800 dg): tools after the pick unlock through the upgrade menu.
+            // Buy the dynamite card (1200 dg): tools after the pick unlock through the upgrade menu.
             MountainGrid grid = _session.MtGrid;
-            _session.CreditGold(800L);
+            _session.CreditGold(1200L);
             Assert.That(_session.IsToolUnlocked(ToolId.Dynamite), Is.False);
             Assert.That(_session.Progression.TryBuyUpgrade(ToolCatalog.UpgradeCardIndex(ToolId.Dynamite)), Is.True);
             yield return null;
