@@ -164,6 +164,36 @@ namespace GoldTon.Tests.EditMode
         }
 
         [Test]
+        public void SluiceCycle_ReportsLoadedWashedAndUnwashedProgress()
+        {
+            var cycle = new SluiceCycle(5, 12f);
+            cycle.TryAddLoad(40L);
+            cycle.TryAddLoad(55L);
+            cycle.TryAddLoad(60L);
+            Assert.That(cycle.LoadedGoldDg, Is.EqualTo(155L));
+            Assert.That(cycle.WashedGoldDg, Is.EqualTo(0L));
+            Assert.That(cycle.UnwashedGoldDg, Is.EqualTo(155L));
+            Assert.That(cycle.WashedLoadsInTrough, Is.EqualTo(0));
+
+            cycle.Tick(12f);
+            Assert.That(cycle.ConcentrateDg, Is.EqualTo(40L));
+            Assert.That(cycle.WashedGoldDg, Is.EqualTo(40L));
+            Assert.That(cycle.UnwashedGoldDg, Is.EqualTo(115L));
+            Assert.That(cycle.LoadedGoldDg, Is.EqualTo(155L));
+            Assert.That(cycle.WashedLoadsInTrough, Is.EqualTo(1));
+
+            cycle.Tick(12f);
+            Assert.That(cycle.WashedGoldDg, Is.EqualTo(95L));
+            Assert.That(cycle.UnwashedGoldDg, Is.EqualTo(60L));
+            Assert.That(cycle.WashedLoadsInTrough, Is.EqualTo(2));
+
+            Assert.That(cycle.TryCollect(out long collected), Is.True);
+            Assert.That(collected, Is.EqualTo(95L));
+            Assert.That(cycle.LoadedGoldDg, Is.EqualTo(60L), "Collected concentrate leaves the trough; the remaining load is still counted.");
+            Assert.That(cycle.WashedLoadsInTrough, Is.EqualTo(0));
+        }
+
+        [Test]
         public void SaveStore_WritesAtomically_BacksUp_AndFallsBackOnCorruption()
         {
             string directory = Path.Combine(Application.dataPath, "..", "Temp", "GoldTonSaveTests");

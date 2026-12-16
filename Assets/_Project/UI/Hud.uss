@@ -396,6 +396,8 @@
 }
 
 .hint-text {
+    flex-shrink: 1;
+    white-space: normal;
     font-size: 17px;
     color: #f2e9d4;
 }

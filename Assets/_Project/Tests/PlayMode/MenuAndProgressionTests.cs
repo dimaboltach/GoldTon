@@ -139,7 +139,7 @@ namespace GoldTon.Tests.PlayMode
             yield return PressKey(Key.Tab);
             Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Inventory));
             Assert.That(_session.IsMenuOpen, Is.True);
-            Assert.That(Time.timeScale, Is.EqualTo(0f));
+            Assert.That(Time.timeScale, Is.EqualTo(1f), "Tab does not pause the world: the river and the sluice keep running.");
             Assert.That(_walker.IsCursorLocked, Is.False);
             Assert.That(_root.Q<Label>(className: "win-title").text, Is.EqualTo("СНАРЯЖЕНИЕ"));
 
@@ -187,7 +187,7 @@ namespace GoldTon.Tests.PlayMode
 
             yield return PressKey(Key.K);
             Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Skills));
-            Assert.That(Time.timeScale, Is.EqualTo(0f));
+            Assert.That(Time.timeScale, Is.EqualTo(1f), "K does not pause the world.");
             Assert.That(_root.Q<Label>(className: "win-title").text, Is.EqualTo("НАВЫКИ"));
 
             // With free points every affordable node shows an inline "+" button (clicking it invests a point).
@@ -236,9 +236,10 @@ namespace GoldTon.Tests.PlayMode
             PlayModeTestUtils.UnlockShovelAndSluice(_session);
             yield return null;
 
-            // B → panel, Enter → placement mode, Esc → cancels the placement (no pause menu opens).
+            // B → panel (the world keeps running), Enter → placement mode, Esc → cancels the placement (no pause menu opens).
             yield return PressKey(Key.B);
             Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Build));
+            Assert.That(Time.timeScale, Is.EqualTo(1f), "B does not pause the world either.");
             yield return PressKey(Key.Enter);
             Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None));
             Assert.That(_session.IsBuildMode, Is.True);
@@ -417,6 +418,39 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.Heaps.Count, Is.EqualTo(0));
             yield return null;
             Assert.That(_session.HeapViews.Count, Is.EqualTo(0));
+        }
+
+        [UnityTest]
+        public IEnumerator MenusKeepWorldRunning_SluiceWashesWhileInventoryIsOpen()
+        {
+            PlayModeTestUtils.UnlockShovelAndSluice(_session);
+            yield return null;
+            Assert.That(_session.TryEnterBuildMode(), Is.True);
+            Assert.That(_session.TryInstallSluice(_session.Anchors[0]), Is.True);
+            Assert.That(_session.TryAddSluiceLoad(60L), Is.True);
+            Assert.That(_session.SluiceCycle.ConcentrateDg, Is.EqualTo(0L));
+
+            // Open the upgrade menu: the world must keep running (no pause), only player input is blocked.
+            yield return PressKey(Key.Tab);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Inventory));
+            Assert.That(_session.IsMenuOpen, Is.True);
+            Assert.That(Time.timeScale, Is.EqualTo(1f));
+
+            float oldScale = Time.timeScale;
+            Time.timeScale = 20f;
+            float until = Time.realtimeSinceStartup + 4f;
+            while (_session.SluiceCycle.ConcentrateDg < 60L && Time.realtimeSinceStartup < until)
+            {
+                yield return null;
+            }
+
+            Time.timeScale = oldScale;
+            Assert.That(_session.SluiceCycle.ConcentrateDg, Is.EqualTo(60L), "The sluice keeps washing while the inventory is open.");
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Inventory));
+            yield return PressKey(Key.Tab);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None));
+            Assert.That(_session.IsMenuOpen, Is.False);
+            Assert.That(_walker.IsCursorLocked, Is.True);
         }
 
         [UnityTest]

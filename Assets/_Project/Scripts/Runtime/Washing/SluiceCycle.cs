@@ -72,6 +72,45 @@ namespace GoldTon.Washing
 
         public long ConcentrateDg { get; private set; }
 
+        /// <summary>Total gold of every load currently in the trough (washed concentrate + loads still washing).</summary>
+        public long LoadedGoldDg
+        {
+            get
+            {
+                long total = 0L;
+                for (int i = 0; i < _loads.Count; i++)
+                {
+                    total += _loads[i].GoldDg;
+                }
+
+                return total;
+            }
+        }
+
+        /// <summary>Gold already washed and waiting in the concentrate (same as ConcentrateDg, explicit name for the HUD).</summary>
+        public long WashedGoldDg => ConcentrateDg;
+
+        /// <summary>Gold still being washed (or queued) inside the trough.</summary>
+        public long UnwashedGoldDg => Math.Max(0L, LoadedGoldDg - ConcentrateDg);
+
+        /// <summary>Number of fully washed loads still lying in the trough.</summary>
+        public int WashedLoadsInTrough
+        {
+            get
+            {
+                int count = 0;
+                for (int i = 0; i < _loads.Count; i++)
+                {
+                    if (_loads[i].IsWashed)
+                    {
+                        count++;
+                    }
+                }
+
+                return count;
+            }
+        }
+
         /// <summary>
         /// Total number of loads fully washed during this cycle (used by goal 3 and stats).
         /// </summary>

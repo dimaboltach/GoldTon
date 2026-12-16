@@ -112,7 +112,7 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Build), "B must open the build panel.");
             Assert.That(_session.IsMenuOpen, Is.True);
             Assert.That(_session.IsBuildMode, Is.False, "Placement mode starts only after choosing the sluice in the panel.");
-            Assert.That(Time.timeScale, Is.EqualTo(0f), "The world is paused while a full-screen menu is open.");
+            Assert.That(Time.timeScale, Is.EqualTo(1f), "The build panel does not pause the world.");
 
             yield return PressKey(Key.Enter);
             Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None));
@@ -427,7 +427,8 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(washingCard.HintStatus, Does.StartWith("Промывается " + HudFormatting.FormatGrams(loadDg) + " г · осталось 12 с").Or.StartWith("Промывается " + HudFormatting.FormatGrams(loadDg) + " г · осталось 11 с"));
             Assert.That(washingCard.HasHintProgress, Is.True);
             Assert.That(washingCard.HintProgress, Is.GreaterThanOrEqualTo(0f));
-            Assert.That(washingCard.HintRows.Count, Is.EqualTo(0));
+            Assert.That(washingCard.HintRows.Count, Is.EqualTo(1));
+            Assert.That(washingCard.HintRows[0].Segments[0].Text, Is.EqualTo("Готово 0,0 г из " + HudFormatting.FormatGrams(loadDg) + " г · загрузок промыто: 0/1"));
 
             // UI Toolkit shows the same card.
             VisualElement card = _root.Q("hint-card");
@@ -472,9 +473,10 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(readyCard.HintKind, Is.EqualTo(HudHintKind.Sluice));
             Assert.That(readyCard.HintTitleRest, Is.EqualTo("· загрузки 1/5"));
             Assert.That(readyCard.HintStatus, Is.Null, "No washing status when nothing is being washed.");
-            Assert.That(readyCard.HintRows.Count, Is.EqualTo(1));
-            Assert.That(readyCard.HintRows[0].Segments[0].Key, Is.EqualTo("E"));
-            Assert.That(readyCard.HintRows[0].Segments[0].Text, Is.EqualTo("Забрать концентрат · " + HudFormatting.FormatGrams(loadDg) + " г"));
+            Assert.That(readyCard.HintRows.Count, Is.EqualTo(2));
+            Assert.That(readyCard.HintRows[0].Segments[0].Text, Is.EqualTo("Готово " + HudFormatting.FormatGrams(loadDg) + " г из " + HudFormatting.FormatGrams(loadDg) + " г · загрузок промыто: 1/1"));
+            Assert.That(readyCard.HintRows[1].Segments[0].Key, Is.EqualTo("E"));
+            Assert.That(readyCard.HintRows[1].Segments[0].Text, Is.EqualTo("Забрать концентрат · " + HudFormatting.FormatGrams(loadDg) + " г"));
 
             // E collects the concentrate.
             yield return PressKey(Key.E);

@@ -867,27 +867,15 @@ namespace GoldTon.Player
                 return;
             }
 
-            if (cycle.IsFull)
-            {
-                _draft.SetHint(HudHintKind.Sluice, "ЖЕЛОБ ПОЛОН", $"· {cycle.LoadCount}/{cycle.Capacity}");
-                if (cycle.IsWashing && cycle.ConcentrateDg == 0)
-                {
-                    SetSluiceWashingStatus(cycle);
-                }
-
-                if (cycle.ConcentrateDg > 0)
-                {
-                    AddCollectRow(cycle.ConcentrateDg);
-                }
-
-                return;
-            }
-
-            _draft.SetHint(HudHintKind.Sluice, "ЖЕЛОБ", $"· загрузки {cycle.LoadCount}/{cycle.Capacity}");
+            _draft.SetHint(HudHintKind.Sluice, cycle.IsFull ? "ЖЕЛОБ ПОЛОН" : "ЖЕЛОБ", $"· загрузки {cycle.LoadCount}/{cycle.Capacity}");
             if (cycle.IsWashing)
             {
                 SetSluiceWashingStatus(cycle);
             }
+
+            // Progress of everything loaded into the trough: ready concentrate vs total loaded gold, washed loads count.
+            string progress = $"Готово {HudFormatting.FormatGrams(cycle.WashedGoldDg)} г из {HudFormatting.FormatGrams(cycle.LoadedGoldDg)} г · загрузок промыто: {cycle.WashedLoadsInTrough}/{cycle.LoadCount}";
+            _draft.Rows.Add(new HudHintRow(HudHintSegment.PlainText(progress)));
 
             if (cycle.ConcentrateDg > 0)
             {

@@ -389,7 +389,13 @@ namespace GoldTon.UI
             _session.CancelModes();
             _session.NotifyMenuOpen(true);
             _session.Walker?.UnlockCursor();
-            Time.timeScale = 0f;
+            // Only the Esc pause menu and the final screen stop the world. Tab / K / B keep the river,
+            // the sluice washing, the fish window and active-skill timers running while the menu is open
+            // (feedback 16.12.2026); player input stays blocked through IsMenuOpen and the released cursor.
+            if (PausesWorld(screen))
+            {
+                Time.timeScale = 0f;
+            }
 
             switch (screen)
             {
@@ -425,6 +431,11 @@ namespace GoldTon.UI
 
             Rebuild();
             ScreenChanged?.Invoke();
+        }
+
+        private static bool PausesWorld(MenuScreen screen)
+        {
+            return screen == MenuScreen.Pause || screen == MenuScreen.Final;
         }
 
         public void CloseScreen()
@@ -1121,7 +1132,7 @@ namespace GoldTon.UI
             }
 
             window.Add(cards);
-            window.Add(BuildFoot("Мир на паузе · монеты списываются сразу · апгрейды не сбрасываются", new[] { "TAB", "Закрыть" }, new[] { "ESC", "Назад" }));
+            window.Add(BuildFoot("Мир продолжает идти · монеты списываются сразу · апгрейды не сбрасываются", new[] { "TAB", "Закрыть" }, new[] { "ESC", "Назад" }));
             layer.Add(window);
             return layer;
         }
