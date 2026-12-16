@@ -20,7 +20,9 @@ namespace GoldTon.Tests.EditMode
     {
         private const string ScenePath = "Assets/_Project/Scenes/Act01_Verkhovye.unity";
         private const string BalancePath = "Assets/_Project/Settings/BalanceConfig.asset";
-        private const long NuggetsTotalDg = 225L;
+        private const long SurfaceNuggetsTotalDg = 225L;
+        private const long RichNuggetsTotalDg = 200L;
+        private const long NuggetsTotalDg = SurfaceNuggetsTotalDg + RichNuggetsTotalDg;
 
         [Test]
         public void Scene_ContainsStageOneRig()
@@ -40,14 +42,24 @@ namespace GoldTon.Tests.EditMode
             Assert.That(Camera.main.transform.IsChildOf(session.Walker.transform), Is.True);
             Assert.That(Camera.main.fieldOfView, Is.InRange(70f, 80f));
 
-            Assert.That(session.Deposits.Length, Is.EqualTo(2));
+            Assert.That(session.Deposits.Length, Is.EqualTo(4), "Three regular deposits + the rich pocket.");
             Assert.That(session.Deposits[0].Seed, Is.Not.EqualTo(session.Deposits[1].Seed));
-            Assert.That(session.Deposits[0].transform.childCount, Is.EqualTo(24));
-            Assert.That(session.Deposits[1].transform.childCount, Is.EqualTo(24));
+            for (int d = 0; d < 3; d++)
+            {
+                DepositView deposit = session.Deposits[d];
+                Assert.That(deposit.IsRich, Is.False);
+                Assert.That(deposit.Columns, Is.EqualTo(10));
+                Assert.That(deposit.Rows, Is.EqualTo(5));
+                Assert.That(deposit.transform.childCount, Is.EqualTo(50));
+            }
+
+            DepositView rich = session.Deposits[3];
+            Assert.That(rich.IsRich, Is.True, "The fourth deposit is the rich pocket.");
+            Assert.That(rich.transform.childCount, Is.EqualTo(3));
+            Assert.That(rich.transform.position.z, Is.GreaterThan(14f), "The rich pocket sits on the north bank at the old roots.");
+
             foreach (DepositView deposit in session.Deposits)
             {
-                Assert.That(deposit.Columns, Is.EqualTo(6));
-                Assert.That(deposit.Rows, Is.EqualTo(4));
                 Assert.That(deposit.GetComponent<Collider>(), Is.Null, "The deposit root must not have a whole-deposit collider: dug-out cells would stay solid.");
                 foreach (Transform cell in deposit.transform)
                 {
@@ -55,7 +67,17 @@ namespace GoldTon.Tests.EditMode
                 }
             }
 
-            Assert.That(session.Nuggets.Length, Is.EqualTo(6));
+            Assert.That(session.Nuggets.Length, Is.EqualTo(12), "Six surface nuggets + six rich-pocket nuggets.");
+            for (int i = 0; i < 6; i++)
+            {
+                Assert.That(session.Nuggets[i].transform.position.y, Is.LessThan(0.5f), "First six nuggets are the surface ones (beach and river bed).");
+            }
+
+            for (int i = 6; i < 12; i++)
+            {
+                Assert.That(session.Nuggets[i].transform.position.z, Is.GreaterThan(14f), "Rich-pocket nuggets lie on the north bank.");
+                Assert.That(session.Nuggets[i].transform.position.y, Is.GreaterThan(1f));
+            }
             long nuggetSum = 0L;
             foreach (NuggetView nugget in session.Nuggets)
             {
@@ -165,12 +187,12 @@ namespace GoldTon.Tests.EditMode
             Assert.That(balance.ShovelDigSeconds, Is.EqualTo(1.2f));
             Assert.That(balance.ShovelLoadPortions, Is.EqualTo(2));
             Assert.That(balance.ShovelRangeMeters, Is.EqualTo(2.2f));
-            Assert.That(balance.DepositColumns, Is.EqualTo(6));
-            Assert.That(balance.DepositRows, Is.EqualTo(4));
+            Assert.That(balance.DepositColumns, Is.EqualTo(10));
+            Assert.That(balance.DepositRows, Is.EqualTo(5));
             Assert.That(balance.CellPortionsMin, Is.EqualTo(3));
             Assert.That(balance.CellPortionsMax, Is.EqualTo(4));
-            Assert.That(balance.CellPortionGoldMinDg, Is.EqualTo(18));
-            Assert.That(balance.CellPortionGoldMaxDg, Is.EqualTo(25));
+            Assert.That(balance.CellPortionGoldMinDg, Is.EqualTo(20));
+            Assert.That(balance.CellPortionGoldMaxDg, Is.EqualTo(26));
             Assert.That(balance.SluiceCapacityLoads, Is.EqualTo(5));
             Assert.That(balance.SluiceWashSeconds, Is.EqualTo(12f));
             Assert.That(balance.InteractionRangeMeters, Is.EqualTo(3f));
@@ -197,26 +219,93 @@ namespace GoldTon.Tests.EditMode
             GameSession session = Object.FindAnyObjectByType<GameSession>();
             Assert.That(session, Is.Not.Null);
 
-            long depositsDg = 0L;
+            long regularDg = 0L;
+            long richDg = 0L;
             foreach (DepositView deposit in session.Deposits)
             {
-                DepositGrid grid = DepositGrid.Create(deposit.Columns, deposit.Rows, deposit.Seed, balance);
-                depositsDg += grid.RemainingGoldDg;
+                DepositGrid grid = deposit.CreateGrid(balance);
+                if (deposit.IsRich)
+                {
+                    richDg += grid.RemainingGoldDg;
+                }
+                else
+                {
+                    regularDg += grid.RemainingGoldDg;
+                }
             }
 
-            long nuggetsDg = 0L;
-            foreach (NuggetView nugget in session.Nuggets)
+            long richNuggetsDg = 0L;
+            long surfaceNuggetsDg = 0L;
+            for (int i = 0; i < session.Nuggets.Length; i++)
             {
-                nuggetsDg += nugget.GoldDg;
+                if (i < 6)
+                {
+                    surfaceNuggetsDg += session.Nuggets[i].GoldDg;
+                }
+                else
+                {
+                    richNuggetsDg += session.Nuggets[i].GoldDg;
+                }
             }
 
-            long totalDg = depositsDg + nuggetsDg;
-            Debug.Log($"[Stage1Stock] depositsDg={depositsDg} nuggetsDg={nuggetsDg} totalDg={totalDg} totalGrams={(totalDg / 10f).ToString("0.0")}");
+            long totalDg = regularDg + richDg + surfaceNuggetsDg + richNuggetsDg;
+            Debug.Log($"[Stage32Stock] regularDg={regularDg} richDg={richDg} surfaceNuggetsDg={surfaceNuggetsDg} richNuggetsDg={richNuggetsDg} totalDg={totalDg} totalGrams={(totalDg / 10f).ToString("0.0")}");
 
-            Assert.That(depositsDg, Is.InRange(3300L, 4300L), "Two deposits should hold about 330-430 g.");
-            Assert.That(nuggetsDg, Is.EqualTo(NuggetsTotalDg));
-            Assert.That(totalDg, Is.InRange(3500L, 4400L), "Stage 1 stock should be about 400 g.");
-            Assert.That(totalDg, Is.LessThan(balance.GoalGoldDg), "1 kg must be unreachable in stage 1.");
+            Assert.That(regularDg, Is.InRange(11000L, 13000L), "Three regular deposits hold about 1.1-1.3 kg.");
+            Assert.That(richDg, Is.InRange(400L, 720L), "Rich pocket holds 40-72 g of fine gold.");
+            Assert.That(surfaceNuggetsDg, Is.EqualTo(SurfaceNuggetsTotalDg));
+            Assert.That(richNuggetsDg, Is.EqualTo(RichNuggetsTotalDg));
+            Assert.That(totalDg, Is.InRange(12200L, 13600L), "Verkhovye stock should be about 1.3 kg (GDD 13.1).");
+            Assert.That(totalDg, Is.GreaterThan((long)(balance.GoalGoldDg * 1.15)), "The world must hold ~30 % more gold than the 1 kg goal.");
+        }
+
+        [Test]
+        public void Stage32World_HasNorthBankRamp_RichHint_HeapFishAndMiniTemplates()
+        {
+            Scene scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            GameSession session = Object.FindAnyObjectByType<GameSession>();
+
+            // North bank top is walkable and the ramp reaches it at the east end.
+            GameObject northTop = GameObject.Find("NorthBankTop");
+            Assert.That(northTop, Is.Not.Null);
+            BoxCollider northTopCollider = northTop.GetComponent<BoxCollider>();
+            Assert.That(northTopCollider, Is.Not.Null, "North bank top needs a collider so the player can walk to the rich pocket.");
+            Assert.That(northTopCollider.bounds.max.y, Is.EqualTo(1.04f).Within(0.02f));
+            Assert.That(northTopCollider.bounds.max.z, Is.GreaterThan(16f));
+            GameObject ramp = GameObject.Find("NorthRamp");
+            Assert.That(ramp, Is.Not.Null, "The ramp up to the north bank is missing.");
+            BoxCollider rampCollider = ramp.GetComponent<BoxCollider>();
+            Assert.That(rampCollider, Is.Not.Null);
+            Assert.That(ramp.transform.localEulerAngles.x, Is.EqualTo(326.5f).Within(0.5f).Or.EqualTo(-33.5f).Within(0.5f));
+
+            // Runtime content templates wired through ConfigureExtras.
+            Transform dynamicRoot = GameObject.Find("Dynamic").transform;
+            Assert.That(dynamicRoot, Is.Not.Null);
+            Transform heapTemplate = dynamicRoot.Find("HeapTemplate");
+            Assert.That(heapTemplate, Is.Not.Null);
+            Assert.That(heapTemplate.GetComponent<HeapView>(), Is.Not.Null);
+            Assert.That(heapTemplate.gameObject.activeSelf, Is.False, "Heap template must stay inactive until a dump happens.");
+            Transform miniTemplate = dynamicRoot.Find("MiniNuggetTemplate");
+            Assert.That(miniTemplate, Is.Not.Null);
+            Assert.That(miniTemplate.GetComponent<NuggetView>(), Is.Not.Null);
+            Assert.That(miniTemplate.gameObject.activeSelf, Is.False);
+
+            Transform fish = dynamicRoot.Find("GoldenFish");
+            Assert.That(fish, Is.Not.Null, "Golden fish view is missing.");
+            FishView fishView = fish.GetComponent<FishView>();
+            Assert.That(fishView, Is.Not.Null);
+            Assert.That(fish.GetComponent<SphereCollider>().enabled, Is.False, "Fish collider is enabled only during the active catch window.");
+
+            Transform environment = GameObject.Find("Environment").transform;
+            Transform richHint = environment.Find("RichHint");
+            Assert.That(richHint, Is.Not.Null, "Rich pocket sparkle hint is missing.");
+            Assert.That(richHint.gameObject.activeSelf, Is.False, "Rich sparkles appear only after goal 4.");
+
+            // Anchors moved behind the deposits.
+            foreach (SluiceAnchorView anchor in session.Anchors)
+            {
+                Assert.That(anchor.transform.position.z, Is.LessThan(-1.4f));
+            }
         }
 
         [Test]

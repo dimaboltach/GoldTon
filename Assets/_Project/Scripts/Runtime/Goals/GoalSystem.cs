@@ -105,6 +105,58 @@ namespace GoldTon.Goals
             return index >= 0 && index < GoalCount && _completed[index];
         }
 
+        public long PanGoldDg => _panGoldDg;
+
+        public int WashedLoads => _washedLoads;
+
+        public int NuggetsCollected => _nuggetsCollected;
+
+        public bool SluiceInstalled => _sluiceInstalled;
+
+        public bool RichTaken => _richTaken;
+
+        public int Purchases => _purchases;
+
+        public int SkillPointsSpent => _skillPointsSpent;
+
+        public long TotalGoldDg => _totalGoldDg;
+
+        public bool[] GetCompletedSnapshot()
+        {
+            var copy = new bool[GoalCount];
+            Array.Copy(_completed, copy, copy.Length);
+            return copy;
+        }
+
+        /// <summary>Restores the whole goal chain from a save without raising events.</summary>
+        public void RestoreState(
+            int activeIndex,
+            bool[] completed,
+            long panGoldDg,
+            int washedLoads,
+            int nuggetsCollected,
+            bool sluiceInstalled,
+            bool richTaken,
+            int purchases,
+            int skillPointsSpent,
+            long totalGoldDg)
+        {
+            _activeIndex = Math.Max(0, Math.Min(activeIndex, GoalCount));
+            for (int i = 0; i < GoalCount; i++)
+            {
+                _completed[i] = completed != null && i < completed.Length && completed[i];
+            }
+
+            _panGoldDg = Math.Max(0L, panGoldDg);
+            _washedLoads = Math.Max(0, washedLoads);
+            _nuggetsCollected = Math.Max(0, nuggetsCollected);
+            _sluiceInstalled = sluiceInstalled;
+            _richTaken = richTaken;
+            _purchases = Math.Max(0, purchases);
+            _skillPointsSpent = Math.Max(0, skillPointsSpent);
+            _totalGoldDg = Math.Max(0L, totalGoldDg);
+        }
+
         public static string GetTitle(int index)
         {
             return Titles[index];
@@ -159,6 +211,18 @@ namespace GoldTon.Goals
 
             _richTaken = true;
             Update();
+        }
+
+        public bool FishCaught { get; private set; }
+
+        public void RegisterFishCaught()
+        {
+            FishCaught = true;
+        }
+
+        public void RestoreFishCaught(bool caught)
+        {
+            FishCaught = caught;
         }
 
         public void RegisterSkillPointsSpent(int totalSpent)

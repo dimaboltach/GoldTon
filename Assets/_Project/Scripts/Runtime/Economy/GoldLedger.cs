@@ -60,5 +60,17 @@ namespace GoldTon.Economy
             _coins -= priceCoins;
             return true;
         }
+
+        /// <summary>Restores a saved ledger state (total mined gold and spendable coins).</summary>
+        public void Restore(long totalGoldDg, long coins)
+        {
+            if (totalGoldDg < 0 || coins < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(totalGoldDg), "Saved gold must not be negative.");
+            }
+
+            TotalGoldDg = totalGoldDg;
+            _coins = coins;
+        }
     }
 }

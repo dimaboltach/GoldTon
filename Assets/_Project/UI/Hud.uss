@@ -1106,6 +1106,7 @@
 
 .build-icon-image { width: 36px; height: 36px; -unity-background-scale-mode: scale-to-fit; }
 .build-icon--gold-mine { background-image: url("Icons/ui-gold/gold-mine.png"); }
+.build-icon--muted-mine { background-image: url("Icons/ui-muted/gold-mine.png"); }
 .build-icon--muted-bucket { background-image: url("Icons/ui-muted/beach-bucket.png"); }
 .build-icon--muted-stack { background-image: url("Icons/ui-muted/gold-stack.png"); }
 .build-icon--cream-mine { background-image: url("Icons/ui-cream/gold-mine.png"); }
@@ -1275,5 +1276,6 @@
 .stat-label { margin-top: 4px; font-size: 13.5px; -unity-font-style: bold; color: rgba(242, 233, 212, 0.62); }
 
 .final-actions { flex-direction: row; align-items: center; margin-top: 26px; }
+.final-confirm { width: 680px; margin-top: 18px; }
 .final-actions .btn { margin-left: 7px; margin-right: 7px; }
 .final-note { margin-top: 24px; font-size: 14.5px; color: rgba(242, 233, 212, 0.52); -unity-text-align: upper-center; }

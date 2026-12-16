@@ -1,6 +1,7 @@
 using System.Collections;
 using GoldTon.Player;
 using GoldTon.Progression;
+using GoldTon.World;
 using GoldTon.UI;
 using NUnit.Framework;
 using UnityEngine;
@@ -31,7 +32,7 @@ namespace GoldTon.Tests.PlayMode
         [UnitySetUp]
         public IEnumerator SetUp()
         {
-            Time.timeScale = 1f;
+            PlayModeTestUtils.CleanPersistentState();
             _previousBackgroundBehavior = InputSystem.settings.backgroundBehavior;
             _previousUpdateMode = InputSystem.settings.updateMode;
             _previousEditorBehavior = InputSystem.settings.editorInputBehaviorInPlayMode;
@@ -77,6 +78,7 @@ namespace GoldTon.Tests.PlayMode
             InputSystem.settings.backgroundBehavior = _previousBackgroundBehavior;
             InputSystem.settings.editorInputBehaviorInPlayMode = _previousEditorBehavior;
             _walker?.UnlockCursor();
+            PlayModeTestUtils.CleanPersistentState();
             yield return null;
         }
 
@@ -89,7 +91,7 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_root.Q<Label>("goal-text").text, Is.EqualTo("0 / 5 самородков"));
             Assert.That(_root.Q("slots").childCount, Is.EqualTo(7), "The HUD must show 7 tool slots.");
             Assert.That(_root.Q("slot-item-1").ClassListContains("selected"), Is.True);
-            Assert.That(_root.Q("slot-item-3").ClassListContains("locked"), Is.False);
+            Assert.That(_root.Q("slot-item-3").ClassListContains("locked"), Is.True, "The shovel slot is locked until goal 2.");
             Assert.That(_root.Q("slot-item-4").ClassListContains("locked"), Is.True);
             Assert.That(_root.Q<Label>("level-text").text, Is.EqualTo("Ур. 1 · 0 / 50 XP"));
 
@@ -104,22 +106,26 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Меню"));
             Assert.That(_root.Q<Label>("context-hint").text, Is.EqualTo("WASD — идти · ЛКМ — подобрать самородок"));
 
-            // Nugget: +2,5 г, goal progress and a gold toast.
+            // Nugget: +2,5 г, +20 XP, goal progress, a reward toast and an XP toast.
             Assert.That(_session.TryCollectNugget(_session.Nuggets[0]), Is.True);
             yield return null;
             Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo("2,5"));
             Assert.That(_root.Q<Label>("coins-value").text, Is.EqualTo("25"));
             Assert.That(_root.Q<Label>("goal-text").text, Is.EqualTo("1 / 5 самородков"));
             Assert.That(ToastTexts(), Does.Contain("+2,5 г"));
+            Assert.That(ToastTexts(), Does.Contain("Самородок +2,5 г"));
+            Assert.That(ToastTexts(), Does.Contain("+20 XP"));
+            Assert.That(_session.Progression.Xp, Is.EqualTo(22), "2 XP from 2.5 g of gold + 20 XP per nugget.");
+            Assert.That(_root.Q<Label>("level-text").text, Is.EqualTo("Ур. 1 · 22 / 50 XP"));
 
-            // 50 g of gold gives 50 XP → level 2, one skill point and a level-up toast.
+            // Reaching 50 g in total adds exactly the missing 50 XP (gold XP accrues per full gram): level 2, one point, a level-up toast.
             _session.CreditGold(500);
             yield return null;
             Assert.That(_session.Progression.Level, Is.EqualTo(2));
             Assert.That(_session.Progression.FreePoints, Is.EqualTo(1));
             Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo("52,5"));
             Assert.That(_root.Q<Label>("coins-value").text, Is.EqualTo("525"));
-            Assert.That(_root.Q<Label>("level-text").text, Is.EqualTo("Ур. 2 · 52 / 150 XP"), "52.5 g of gold = 52 XP (full grams only).");
+            Assert.That(_root.Q<Label>("level-text").text, Is.EqualTo("Ур. 2 · 72 / 150 XP"));
             Assert.That(ToastTexts(), Does.Contain("Новый уровень!"));
         }
 
@@ -227,6 +233,9 @@ namespace GoldTon.Tests.PlayMode
         [UnityTest]
         public IEnumerator BuildMenu_EscCancel_AndPauseMenuSettings_WithKeyboard()
         {
+            PlayModeTestUtils.UnlockShovelAndSluice(_session);
+            yield return null;
+
             // B → panel, Enter → placement mode, Esc → cancels the placement (no pause menu opens).
             yield return PressKey(Key.B);
             Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Build));
@@ -306,7 +315,172 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_walker.IsCursorLocked, Is.True);
         }
 
+        [UnityTest]
+        public IEnumerator Goal2_UnlocksShovelAndSluice_AndBuildPanelReflectsLockState()
+        {
+            // Before goal 2 the build panel offers the sluice as locked (no install button).
+            yield return PressKey(Key.B);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Build));
+            Assert.That(LabelTexts(_root.Q("overlay-root")), Does.Contain("Откроется после цели 2"));
+            Assert.That(ButtonTexts(_root.Q("overlay-root")), Does.Not.Contain("Установить"));
+            yield return PressKey(Key.Escape);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None));
+
+            // Completing goals 1-2 unlocks the shovel slot and the sluice, shows the unlock toast.
+            PlayModeTestUtils.UnlockShovelAndSluice(_session);
+            yield return null;
+            Assert.That(_root.Q("slot-item-3").ClassListContains("locked"), Is.False);
+            Assert.That(ToastTexts(), Does.Contain("Открыто: Лопата (3) и Желоб (B)"));
+
+            yield return PressKey(Key.B);
+            Assert.That(ButtonTexts(_root.Q("overlay-root")), Does.Contain("Установить"));
+            yield return PressKey(Key.Enter);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None));
+            Assert.That(_session.IsBuildMode, Is.True);
+            yield return PressKey(Key.Escape);
+            Assert.That(_session.IsBuildMode, Is.False);
+        }
+
+        [UnityTest]
+        public IEnumerator Fish_AppearsAfterGoal3_CatchStartsFeverAndAwardsXp()
+        {
+            PlayModeTestUtils.UnlockShovelAndSluice(_session);
+            yield return null;
+            Assert.That(_session.FishEvent.Stage, Is.EqualTo(FishStage.Locked), "The fish is locked until goal 3 (sluice + 3 washed loads).");
+
+            // Complete goal 3: install the sluice, load 3 loads and let them wash (sped up), then the fish appears.
+            Assert.That(_session.TryEnterBuildMode(), Is.True);
+            Assert.That(_session.TryInstallSluice(_session.Anchors[0]), Is.True);
+            Assert.That(_session.TryAddSluiceLoad(50L), Is.True);
+            Assert.That(_session.TryAddSluiceLoad(50L), Is.True);
+            Assert.That(_session.TryAddSluiceLoad(50L), Is.True);
+
+            Time.timeScale = 20f;
+            float until = Time.realtimeSinceStartup + 6f;
+            while (_session.FishEvent.Stage != FishStage.Active && Time.realtimeSinceStartup < until)
+            {
+                yield return null;
+            }
+
+            Time.timeScale = 1f;
+            yield return null;
+            Assert.That(_session.Goals.IsCompleted(2), Is.True, "Three fully washed loads complete goal 3.");
+            Assert.That(_session.FishEvent.Stage, Is.EqualTo(FishStage.Active));
+            Assert.That(ToastTexts(), Does.Contain("Золотая рыбка! Успейте поймать"));
+            Transform fishRoot = GameObject.Find("Dynamic").transform.Find("GoldenFish");
+            Assert.That(fishRoot, Is.Not.Null);
+            Assert.That(fishRoot.Find("Visual").gameObject.activeSelf, Is.True, "The golden fish becomes visible at the water edge.");
+            Assert.That(fishRoot.GetComponent<SphereCollider>().enabled, Is.True);
+
+            int xpBefore = _session.Progression.Xp;
+            Assert.That(_session.TryCatchFish(), Is.True);
+            yield return null;
+
+            Assert.That(_session.Goals.FishCaught, Is.True);
+            Assert.That(_session.FishEvent.Stage, Is.EqualTo(FishStage.Caught));
+            Assert.That(_session.IsFeverActive, Is.True, "Catching the fish starts the 20 s fever.");
+            Assert.That(_session.Progression.Xp, Is.EqualTo(xpBefore + 40), "Catch XP: +40 (no Рыбак ranks).");
+            Assert.That(ToastTexts(), Does.Contain("Золотая рыбка!"));
+            Assert.That(_root.Q<Label>("context-hint").text, Does.StartWith("Лихорадка! ×1,5 к золоту"));
+            Assert.That(fishRoot.Find("Visual").gameObject.activeSelf, Is.False);
+            Assert.That(fishRoot.GetComponent<SphereCollider>().enabled, Is.False);
+            Assert.That(_session.TryCatchFish(), Is.False, "The fish is caught once per demo.");
+        }
+
+        [UnityTest]
+        public IEnumerator Heaps_DumpTakePortions_AndShowHeapView()
+        {
+            Vector3 dumpPoint = new Vector3(1.5f, 0f, -3.6f);
+            int heapIndex = _session.DumpHeap(dumpPoint, 50L, 2, out bool merged);
+            Assert.That(heapIndex, Is.EqualTo(0));
+            Assert.That(merged, Is.False);
+            yield return null;
+            Assert.That(_session.Heaps.Count, Is.EqualTo(1));
+            Assert.That(_session.HeapViews.Count, Is.EqualTo(1));
+            Assert.That(_session.HeapViews[0].gameObject.activeSelf, Is.True);
+            Assert.That(_session.HeapViews[0].transform.position, Is.EqualTo(dumpPoint));
+
+            long portion = _session.TakePanPortionFromHeap(0, out Vector3 heapPosition);
+            Assert.That(portion, Is.EqualTo(25L));
+            Assert.That(heapPosition, Is.EqualTo(dumpPoint));
+            Assert.That(_session.Heaps.Count, Is.EqualTo(1));
+
+            // Returning the portion (RMB tails) puts it back into the same heap.
+            _session.ReturnPanPortionToHeap(heapPosition, portion);
+            Assert.That(_session.Heaps.Count, Is.EqualTo(1));
+            Assert.That(_session.Heaps.Heaps[0].TotalGoldDg, Is.EqualTo(50L));
+
+            // A shovel load takes up to two portions and the emptied heap disappears.
+            long load = _session.TakeShovelLoadFromHeap(0, out int taken);
+            Assert.That(taken, Is.EqualTo(2));
+            Assert.That(load, Is.EqualTo(50L));
+            Assert.That(_session.Heaps.Count, Is.EqualTo(0));
+            yield return null;
+            Assert.That(_session.HeapViews.Count, Is.EqualTo(0));
+        }
+
+        [UnityTest]
+        public IEnumerator SaveLoad_PersistsProgressAndWorldAcrossReload()
+        {
+            PlayModeTestUtils.UnlockShovelAndSluice(_session);
+            yield return null;
+
+            Assert.That(_session.TryEnterBuildMode(), Is.True);
+            Assert.That(_session.TryInstallSluice(_session.Anchors[1]), Is.True);
+            Assert.That(_session.Progression.TryBuyUpgrade(0), Is.True, "Руки level 1 costs 80 coins.");
+            Assert.That(_session.Progression.TryInvestSkill(3), Is.True, "Набитая рука rank 1 from the level-2 point.");
+            Assert.That(_session.TakePanPortionFromCell(1, 0), Is.GreaterThan(0L));
+            _session.DumpHeap(new Vector3(1.5f, 0f, -3.6f), 50L, 2, out _);
+
+            long totalGold = _session.TotalGoldDg;
+            long coins = _session.Coins;
+            int level = _session.Progression.Level;
+            int xp = _session.Progression.Xp;
+            int portionsCell0 = _session.GetCell(1, 0).PortionsRemaining;
+            Assert.That(coins, Is.EqualTo(595L));
+            Assert.That(_session.SaveNow(false), Is.True, "Explicit save must succeed.");
+
+            // Reload the scene: GameSession must load the save in Awake and show it in the HUD.
+            SceneManager.LoadScene("Act01_Verkhovye", LoadSceneMode.Single);
+            yield return null;
+            yield return null;
+
+            _session = Object.FindAnyObjectByType<GameSession>();
+            _root = Object.FindAnyObjectByType<UIDocument>().rootVisualElement;
+            Assert.That(_session, Is.Not.Null);
+            Assert.That(_session.TotalGoldDg, Is.EqualTo(totalGold));
+            Assert.That(_session.Coins, Is.EqualTo(coins));
+            Assert.That(_session.Progression.Level, Is.EqualTo(level));
+            Assert.That(_session.Progression.Xp, Is.EqualTo(xp));
+            Assert.That(_session.Progression.GetUpgradeLevel(0), Is.EqualTo(1));
+            Assert.That(_session.Progression.GetSkillRank(3), Is.EqualTo(1));
+            Assert.That(_session.IsSluiceUnlocked, Is.True);
+            Assert.That(_session.IsToolUnlocked(ToolId.Shovel), Is.True);
+            Assert.That(_session.Goals.ActiveIndex, Is.EqualTo(2));
+            Assert.That(_session.IsSluiceInstalled, Is.True, "The installed sluice is restored.");
+            Assert.That(_session.InstalledPad, Is.EqualTo(_session.Anchors[1]));
+            Assert.That(_session.GetCell(1, 0).PortionsRemaining, Is.EqualTo(portionsCell0), "Partially dug cells keep their remaining portions.");
+            Assert.That(_session.Heaps.Count, Is.EqualTo(1), "Heaps are restored.");
+            Assert.That(_session.HeapViews.Count, Is.EqualTo(1));
+
+            Assert.That(_root.Q<Label>("coins-value").text, Is.EqualTo(HudFormatting.FormatInteger(coins)));
+            Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo(HudFormatting.FormatGrams(totalGold)));
+            Assert.That(_root.Q("slot-item-3").ClassListContains("locked"), Is.False, "The unlocked shovel stays unlocked after load.");
+        }
+
         // ------------------------------------------------------------------ Helpers
+
+        private static string[] ButtonTexts(VisualElement root)
+        {
+            var buttons = root.Query<Button>().ToList();
+            var result = new string[buttons.Count];
+            for (int i = 0; i < buttons.Count; i++)
+            {
+                result[i] = buttons[i].text;
+            }
+
+            return result;
+        }
 
         private IEnumerator PressKey(Key key)
         {

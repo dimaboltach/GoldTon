@@ -123,6 +123,10 @@ namespace GoldTon.Audio
             _session.GoldCredited += OnGoldCredited;
             _session.ToolChanged += OnToolChanged;
             _session.SluiceChanged += OnSluiceChanged;
+            _session.LevelGained += OnLevelGained;
+            _session.GoalCompleted += OnGoalCompleted;
+            _session.FishAppeared += OnFishAppeared;
+            _session.FishCaught += OnFishCaught;
             _isSubscribed = true;
         }
 
@@ -137,7 +141,31 @@ namespace GoldTon.Audio
             _session.GoldCredited -= OnGoldCredited;
             _session.ToolChanged -= OnToolChanged;
             _session.SluiceChanged -= OnSluiceChanged;
+            _session.LevelGained -= OnLevelGained;
+            _session.GoalCompleted -= OnGoalCompleted;
+            _session.FishAppeared -= OnFishAppeared;
+            _session.FishCaught -= OnFishCaught;
             _isSubscribed = false;
+        }
+
+        private void OnLevelGained(int level)
+        {
+            PlayRandom(_uiClips, 0.4f, 1.18f, 1.26f);
+        }
+
+        private void OnGoalCompleted(int index)
+        {
+            PlayRandom(_uiClips, 0.36f, 1.06f, 1.12f);
+        }
+
+        private void OnFishAppeared()
+        {
+            PlayRandom(_sluiceClips, 0.42f, 0.78f, 0.9f);
+        }
+
+        private void OnFishCaught()
+        {
+            PlayRandom(_coinClips, 0.62f, 1.1f, 1.2f);
         }
 
         private static void EnsureLooping(AudioSource source)

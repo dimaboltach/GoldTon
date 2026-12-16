@@ -148,6 +148,33 @@ namespace GoldTon.Deposits
             return goldDg;
         }
 
+        public int[] GetPortionsSnapshot()
+        {
+            var copy = new int[_portionsRemaining.Length];
+            Array.Copy(_portionsRemaining, copy, copy.Length);
+            return copy;
+        }
+
+        /// <summary>
+        /// Restores remaining portions per cell from a save (portion gold per cell is deterministic from the seed).
+        /// </summary>
+        public void RestorePortions(int[] portionsRemaining)
+        {
+            if (portionsRemaining == null || portionsRemaining.Length != _portionsRemaining.Length)
+            {
+                throw new ArgumentException("Saved portion count does not match the grid size.", nameof(portionsRemaining));
+            }
+
+            long remaining = 0L;
+            for (int i = 0; i < _portionsRemaining.Length; i++)
+            {
+                _portionsRemaining[i] = Math.Max(0, portionsRemaining[i]);
+                remaining += (long)_portionsRemaining[i] * _portionGoldDg[i];
+            }
+
+            RemainingGoldDg = remaining;
+        }
+
         private void ValidateIndex(int cellIndex)
         {
             if (cellIndex < 0 || cellIndex >= _portionsRemaining.Length)

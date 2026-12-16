@@ -12,7 +12,7 @@ using UnityEngine.UIElements;
 namespace GoldTon.Tests.PlayMode
 {
     /// <summary>
-    /// Integration checks for the stage 1 scene: rig wiring, sluice economy flow and HUD events.
+    /// Integration checks for the Act01 scene: rig wiring, sluice economy flow and HUD events.
     /// </summary>
     public sealed class Stage1IntegrationTests
     {
@@ -23,7 +23,7 @@ namespace GoldTon.Tests.PlayMode
         [UnitySetUp]
         public IEnumerator SetUp()
         {
-            Time.timeScale = 1f;
+            PlayModeTestUtils.CleanPersistentState();
             SceneManager.LoadScene("Act01_Verkhovye", LoadSceneMode.Single);
             yield return null;
             yield return null;
@@ -55,6 +55,7 @@ namespace GoldTon.Tests.PlayMode
                 _session.Walker.UnlockCursor();
             }
 
+            PlayModeTestUtils.CleanPersistentState();
             yield return null;
         }
 
@@ -66,15 +67,23 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.TotalGoldDg, Is.EqualTo(0L));
             Assert.That(_session.Coins, Is.EqualTo(0L));
             Assert.That(_session.SelectedTool, Is.EqualTo(GoldTon.ToolId.Hands));
-            Assert.That(_session.Deposits.Length, Is.EqualTo(2));
-            Assert.That(_session.DepositGrids.Length, Is.EqualTo(2));
-            Assert.That(_session.DepositGrids[0].CellCount, Is.EqualTo(24));
-            Assert.That(_session.DepositGrids[1].CellCount, Is.EqualTo(24));
-            Assert.That(_session.Nuggets.Length, Is.EqualTo(6));
+            Assert.That(_session.Deposits.Length, Is.EqualTo(4), "Three regular deposits + the rich pocket.");
+            Assert.That(_session.DepositGrids.Length, Is.EqualTo(4));
+            Assert.That(_session.DepositGrids[0].CellCount, Is.EqualTo(50));
+            Assert.That(_session.DepositGrids[1].CellCount, Is.EqualTo(50));
+            Assert.That(_session.DepositGrids[2].CellCount, Is.EqualTo(50));
+            Assert.That(_session.DepositGrids[3].CellCount, Is.EqualTo(3));
+            Assert.That(_session.Nuggets.Length, Is.EqualTo(12));
             Assert.That(_session.Anchors.Length, Is.EqualTo(3));
             Assert.That(_session.IsSluiceInstalled, Is.False);
             Assert.That(_session.SluiceCycle, Is.Not.Null);
             Assert.That(_session.SluiceCycle.LoadCount, Is.EqualTo(0));
+
+            // Start state (GDD 11.2): hands + pan are open, the shovel (slot 3) and the sluice are closed until goal 2.
+            Assert.That(_session.IsToolUnlocked(GoldTon.ToolId.Hands), Is.True);
+            Assert.That(_session.IsToolUnlocked(GoldTon.ToolId.Pan), Is.True);
+            Assert.That(_session.IsToolUnlocked(GoldTon.ToolId.Shovel), Is.False);
+            Assert.That(_session.IsSluiceUnlocked, Is.False);
 
             Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo("0,0"));
             Assert.That(_root.Q<Label>("total-goal").text, Is.EqualTo("/ 1 000 г"));
@@ -82,6 +91,8 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_root.Q("slot-item-1").ClassListContains("selected"), Is.True);
             Assert.That(_root.Q("slot-item-2").ClassListContains("selected"), Is.False);
             Assert.That(_root.Q("slot-item-3").ClassListContains("selected"), Is.False);
+            Assert.That(_root.Q("slot-item-3").ClassListContains("locked"), Is.True, "The shovel slot starts locked.");
+            Assert.That(_root.Q("slot-item-4").ClassListContains("locked"), Is.True);
             Assert.That(_root.Q("hint-card").style.display.value, Is.EqualTo(DisplayStyle.None));
             Assert.That(_root.Q("crosshair-hand").style.display.value, Is.EqualTo(DisplayStyle.None));
             Assert.That(_root.Q("ring-mount").style.display.value, Is.EqualTo(DisplayStyle.None));
@@ -163,28 +174,44 @@ namespace GoldTon.Tests.PlayMode
         }
 
         [UnityTest]
-        public IEnumerator ToolSelection_UpdatesSlotHighlight()
+        public IEnumerator ToolSelection_UpdatesSlotHighlight_AndSkipsLockedShovel()
         {
             _session.SelectTool(GoldTon.ToolId.Pan);
             Assert.That(_root.Q("slot-item-2").ClassListContains("selected"), Is.True);
             Assert.That(_root.Q("slot-item-1").ClassListContains("selected"), Is.False);
 
+            // The shovel is locked until goal 2: cycling from the pan goes back to hands, selecting the shovel is ignored.
             _session.CycleTool(1);
-            Assert.That(_session.SelectedTool, Is.EqualTo(GoldTon.ToolId.Shovel));
-            Assert.That(_root.Q("slot-item-3").ClassListContains("selected"), Is.True);
+            Assert.That(_session.SelectedTool, Is.EqualTo(GoldTon.ToolId.Hands), "A locked shovel is skipped by cycling.");
+            Assert.That(_root.Q("slot-item-1").ClassListContains("selected"), Is.True);
 
+            _session.SelectTool(GoldTon.ToolId.Shovel);
+            Assert.That(_session.SelectedTool, Is.EqualTo(GoldTon.ToolId.Hands), "Selecting a locked tool does nothing.");
+            Assert.That(_root.Q("slot-item-3").ClassListContains("selected"), Is.False);
+
+            PlayModeTestUtils.UnlockShovelAndSluice(_session);
+            Assert.That(_session.IsToolUnlocked(GoldTon.ToolId.Shovel), Is.True);
+            Assert.That(_root.Q("slot-item-3").ClassListContains("locked"), Is.False, "Goal 2 unlocks the shovel slot.");
+            Assert.That(_root.Q("slot-item-4").ClassListContains("locked"), Is.True);
+
+            _session.SelectTool(GoldTon.ToolId.Shovel);
+            Assert.That(_root.Q("slot-item-3").ClassListContains("selected"), Is.True);
             _session.CycleTool(1);
             Assert.That(_session.SelectedTool, Is.EqualTo(GoldTon.ToolId.Hands));
             Assert.That(_root.Q("slot-item-1").ClassListContains("selected"), Is.True);
-
             _session.CycleTool(-1);
             Assert.That(_session.SelectedTool, Is.EqualTo(GoldTon.ToolId.Shovel));
+            Assert.That(_root.Q("slot-item-3").ClassListContains("selected"), Is.True);
             yield return null;
         }
 
         [UnityTest]
         public IEnumerator SluiceFlow_InstallDigWashCollectAndRemove()
         {
+            PlayModeTestUtils.UnlockShovelAndSluice(_session);
+            long goldBefore = _session.TotalGoldDg;
+            long coinsBefore = _session.Coins;
+
             // Build mode: install on the second pad.
             Assert.That(_session.TryEnterBuildMode(), Is.True);
             Assert.That(_session.IsBuildMode, Is.True);
@@ -201,18 +228,18 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.Anchors[1].transform.Find("Highlight").gameObject.activeSelf, Is.False);
             Assert.That(_session.TryEnterBuildMode(), Is.False, "Build mode must be refused when the sluice is already installed.");
 
-            // Dig five shovel loads from the sand deposit.
+            // Dig five shovel loads from the west deposit.
             long firstLoadDg = 0L;
             long expectedDugDg = 0L;
             int cellIndex = 0;
             for (int i = 0; i < 5; i++)
             {
-                while (cellIndex < 24 && _session.GetCell(0, cellIndex).IsEmpty)
+                while (cellIndex < 50 && _session.GetCell(0, cellIndex).IsEmpty)
                 {
                     cellIndex++;
                 }
 
-                Assert.That(cellIndex, Is.LessThan(24));
+                Assert.That(cellIndex, Is.LessThan(50));
                 DepositCell before = _session.GetCell(0, cellIndex);
                 long loadDg = _session.TakeShovelLoadFromCell(0, cellIndex, out int portionsTaken);
                 Assert.That(loadDg, Is.GreaterThan(0L));
@@ -258,10 +285,10 @@ namespace GoldTon.Tests.PlayMode
             // Collect the first washed load.
             long collectedDg = _session.CollectSluiceConcentrate();
             Assert.That(collectedDg, Is.EqualTo(firstLoadDg));
-            Assert.That(_session.TotalGoldDg, Is.EqualTo(firstLoadDg));
-            Assert.That(_session.Coins, Is.EqualTo(firstLoadDg));
-            Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo(HudFormatting.FormatGrams(firstLoadDg)));
-            Assert.That(_root.Q<Label>("coins-value").text, Is.EqualTo(HudFormatting.FormatInteger(firstLoadDg)));
+            Assert.That(_session.TotalGoldDg, Is.EqualTo(goldBefore + firstLoadDg));
+            Assert.That(_session.Coins, Is.EqualTo(coinsBefore + firstLoadDg));
+            Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo(HudFormatting.FormatGrams(_session.TotalGoldDg)));
+            Assert.That(_root.Q<Label>("coins-value").text, Is.EqualTo(HudFormatting.FormatInteger(_session.Coins)));
             Assert.That(_session.SluiceCycle.LoadCount, Is.EqualTo(4));
             Assert.That(_session.SluiceCycle.IsFull, Is.False);
             Assert.That(_session.SluiceCycle.CanAcceptLoad, Is.True);
@@ -281,12 +308,13 @@ namespace GoldTon.Tests.PlayMode
 
             long restDg = _session.CollectSluiceConcentrate();
             Assert.That(restDg, Is.EqualTo(expectedDugDg - firstLoadDg));
-            Assert.That(_session.TotalGoldDg, Is.EqualTo(expectedDugDg));
-            Assert.That(_session.Coins, Is.EqualTo(expectedDugDg));
+            Assert.That(_session.TotalGoldDg, Is.EqualTo(goldBefore + expectedDugDg));
+            Assert.That(_session.Coins, Is.EqualTo(coinsBefore + expectedDugDg));
             Assert.That(_session.SluiceCycle.IsEmpty, Is.True);
             Assert.That(_session.SluiceCycle.State, Is.EqualTo(SluiceState.Empty));
             Assert.That(_session.CollectSluiceConcentrate(), Is.EqualTo(0L));
-            Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo(HudFormatting.FormatGrams(expectedDugDg)));
+            Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo(HudFormatting.FormatGrams(_session.TotalGoldDg)));
+            Assert.That(_session.Goals.IsCompleted(2), Is.True, "5 washed loads complete goal 3.");
 
             // Now the empty sluice can be removed; the pad becomes free.
             Assert.That(_session.CanRemoveSluiceNow(), Is.True);

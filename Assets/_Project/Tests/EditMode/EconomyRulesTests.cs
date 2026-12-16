@@ -107,18 +107,29 @@ namespace GoldTon.Tests.EditMode
             Assert.That(balance.ShovelDigSeconds, Is.EqualTo(1.2f));
             Assert.That(balance.ShovelRangeMeters, Is.EqualTo(2.2f));
             Assert.That(balance.ShovelLoadPortions, Is.EqualTo(2));
-            Assert.That(balance.DepositColumns, Is.EqualTo(6));
-            Assert.That(balance.DepositRows, Is.EqualTo(4));
-            Assert.That(balance.CellPortionsMin, Is.InRange(2, 4));
-            Assert.That(balance.CellPortionsMax, Is.InRange(2, 4));
-            Assert.That(balance.CellPortionGoldMinDg, Is.InRange(15, 25));
-            Assert.That(balance.CellPortionGoldMaxDg, Is.InRange(15, 25));
+            Assert.That(balance.DepositColumns, Is.EqualTo(10));
+            Assert.That(balance.DepositRows, Is.EqualTo(5));
+            Assert.That(balance.DepositColumns * balance.DepositRows, Is.InRange(35, 50));
+            Assert.That(balance.CellPortionsMin, Is.EqualTo(3));
+            Assert.That(balance.CellPortionsMax, Is.EqualTo(4));
+            Assert.That(balance.CellPortionGoldMinDg, Is.EqualTo(20));
+            Assert.That(balance.CellPortionGoldMaxDg, Is.EqualTo(26));
             Assert.That(balance.SluiceCapacityLoads, Is.EqualTo(5));
             Assert.That(balance.SluiceWashSeconds, Is.EqualTo(12f));
             Assert.That(balance.InteractionRangeMeters, Is.EqualTo(3f));
             Assert.That(balance.WaterRangeMeters, Is.EqualTo(3f));
             Assert.That(balance.NuggetPickupRadiusMeters, Is.EqualTo(1.8f));
             Assert.That(balance.NuggetPickupSeconds, Is.EqualTo(0.25f));
+            Assert.That(balance.XpPerNugget, Is.EqualTo(20));
+            Assert.That(balance.XpFirstToolUse, Is.EqualTo(30));
+            Assert.That(balance.XpRichNest, Is.EqualTo(50));
+            Assert.That(balance.XpFishBase, Is.EqualTo(40));
+            Assert.That(balance.XpCloseVerkhovye, Is.EqualTo(100));
+            Assert.That(balance.FishCatchWindowSeconds, Is.EqualTo(10f));
+            Assert.That(balance.FeverSeconds, Is.EqualTo(20f));
+            Assert.That(balance.CrownSpeedBonusBp, Is.EqualTo(3000));
+            Assert.That(balance.CrownBreathBonusBp, Is.EqualTo(3500));
+            Assert.That(balance.MaxHeaps, Is.EqualTo(3));
         }
     }
 
@@ -135,9 +146,9 @@ namespace GoldTon.Tests.EditMode
             BalanceConfig balance = CreateBalance();
             DepositGrid grid = DepositGrid.Create(balance.DepositColumns, balance.DepositRows, 101, balance);
 
-            Assert.That(grid.Columns, Is.EqualTo(6));
-            Assert.That(grid.Rows, Is.EqualTo(4));
-            Assert.That(grid.CellCount, Is.EqualTo(24));
+            Assert.That(grid.Columns, Is.EqualTo(10));
+            Assert.That(grid.Rows, Is.EqualTo(5));
+            Assert.That(grid.CellCount, Is.EqualTo(50));
 
             long expectedTotal = 0L;
             for (int i = 0; i < grid.CellCount; i++)

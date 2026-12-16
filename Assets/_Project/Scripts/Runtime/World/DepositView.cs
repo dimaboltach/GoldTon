@@ -1,5 +1,6 @@
 using System;
 using GoldTon.Deposits;
+using GoldTon.Economy;
 using UnityEngine;
 
 namespace GoldTon.World
@@ -16,6 +17,13 @@ namespace GoldTon.World
         [SerializeField] private int _rows = 4;
         [SerializeField] private Vector2 _cellSize = new Vector2(0.75f, 0.75f);
         [SerializeField] private Transform[] _cellVisuals = Array.Empty<Transform>();
+        // Rich pocket (GDD 6.2, 13.1): darker gold-rich cells with their own generation ranges.
+        [SerializeField] private bool _isRich;
+        [SerializeField] private int _portionsMin;
+        [SerializeField] private int _portionsMax;
+        [SerializeField] private int _goldMinDg;
+        [SerializeField] private int _goldMaxDg;
+        [SerializeField] private Material _highlightMaterial;
 
         private DepositGrid _grid;
         private int[] _initialPortions;
@@ -23,7 +31,9 @@ namespace GoldTon.World
         private BoxCollider[] _cellColliders;
         private Vector3[] _baseLocalScales;
         private Vector3[] _baseLocalPositions;
+        private Material[][] _baseMaterials;
         private bool _isInitialized;
+        private bool _isHighlighted;
 
         public int Seed => _seed;
 
@@ -33,6 +43,8 @@ namespace GoldTon.World
 
         public Vector2 CellSize => _cellSize;
 
+        public bool IsRich => _isRich;
+
         public void Configure(int seed, int columns, int rows, Vector2 cellSize, Transform[] cellVisuals)
         {
             _seed = seed;
@@ -40,6 +52,77 @@ namespace GoldTon.World
             _rows = rows;
             _cellSize = cellSize;
             _cellVisuals = cellVisuals ?? Array.Empty<Transform>();
+        }
+
+        public void ConfigureRich(bool isRich, int portionsMin, int portionsMax, int goldMinDg, int goldMaxDg)
+        {
+            _isRich = isRich;
+            _portionsMin = portionsMin;
+            _portionsMax = portionsMax;
+            _goldMinDg = goldMinDg;
+            _goldMaxDg = goldMaxDg;
+        }
+
+        public void ConfigureHighlight(Material highlightMaterial)
+        {
+            _highlightMaterial = highlightMaterial;
+        }
+
+        /// <summary>
+        /// Creates the data grid for this deposit: the rich pocket uses its own ranges, regular deposits use BalanceConfig.
+        /// </summary>
+        public DepositGrid CreateGrid(BalanceConfig balance)
+        {
+            if (!_isRich)
+            {
+                return DepositGrid.Create(_columns, _rows, _seed, balance);
+            }
+
+            return new DepositGrid(
+                _columns,
+                _rows,
+                _seed,
+                _portionsMin > 0 ? _portionsMin : balance.RichCellPortionsMin,
+                _portionsMax > 0 ? _portionsMax : balance.RichCellPortionsMax,
+                _goldMinDg > 0 ? _goldMinDg : balance.RichPortionGoldMinDg,
+                _goldMaxDg > 0 ? _goldMaxDg : balance.RichPortionGoldMaxDg);
+        }
+
+        /// <summary>Highlights the rich cells for the "Золотой глаз" crown (F). No-op on regular deposits.</summary>
+        public void SetHighlighted(bool highlighted)
+        {
+            if (!_isInitialized || _isHighlighted == highlighted)
+            {
+                return;
+            }
+
+            _isHighlighted = highlighted;
+            if (!_isRich || _highlightMaterial == null || _cellRenderers == null)
+            {
+                return;
+            }
+
+            for (int i = 0; i < _cellRenderers.Length; i++)
+            {
+                MeshRenderer renderer = _cellRenderers[i];
+                if (renderer == null || _baseMaterials == null || _baseMaterials[i] == null)
+                {
+                    continue;
+                }
+
+                renderer.sharedMaterials = highlighted ? BuildHighlightMaterials(_baseMaterials[i].Length) : _baseMaterials[i];
+            }
+        }
+
+        private Material[] BuildHighlightMaterials(int length)
+        {
+            var materials = new Material[length];
+            for (int i = 0; i < length; i++)
+            {
+                materials[i] = _highlightMaterial;
+            }
+
+            return materials;
         }
 
         public void Initialize(DepositGrid grid)
@@ -58,12 +141,14 @@ namespace GoldTon.World
             _cellColliders = new BoxCollider[count];
             _baseLocalScales = new Vector3[count];
             _baseLocalPositions = new Vector3[count];
+            _baseMaterials = new Material[count][];
 
             for (int i = 0; i < count; i++)
             {
                 _initialPortions[i] = Mathf.Max(1, _grid.GetCell(i).PortionsRemaining);
                 Transform visual = _cellVisuals[i];
                 _cellRenderers[i] = visual != null ? visual.GetComponent<MeshRenderer>() : null;
+                _baseMaterials[i] = _cellRenderers[i] != null ? _cellRenderers[i].sharedMaterials : null;
                 _cellColliders[i] = EnsureCellCollider(visual);
                 _baseLocalScales[i] = visual != null ? visual.localScale : Vector3.one;
                 _baseLocalPositions[i] = visual != null ? visual.localPosition : Vector3.zero;

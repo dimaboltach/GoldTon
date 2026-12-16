@@ -265,6 +265,9 @@ namespace GoldTon.UI
             _session.LevelGained += OnLevelGained;
             _session.GoalCompleted += OnGoalCompleted;
             _session.SluiceChanged += OnSluiceChanged;
+            _session.ToastRequested += OnToastRequested;
+            _session.EffectsChanged += OnEffectsChanged;
+            _session.ToolUnlockChanged += OnToolUnlockChanged;
             _isSubscribed = true;
         }
 
@@ -283,7 +286,36 @@ namespace GoldTon.UI
             _session.LevelGained -= OnLevelGained;
             _session.GoalCompleted -= OnGoalCompleted;
             _session.SluiceChanged -= OnSluiceChanged;
+            _session.ToastRequested -= OnToastRequested;
+            _session.EffectsChanged -= OnEffectsChanged;
+            _session.ToolUnlockChanged -= OnToolUnlockChanged;
             _isSubscribed = false;
+        }
+
+        private void OnToastRequested(string text, ToastKind kind)
+        {
+            if (!_isBound)
+            {
+                return;
+            }
+
+            string toastClass = kind == ToastKind.Xp ? "toast--xp" : (kind == ToastKind.Gold ? "toast--gold" : null);
+            AddToast(text, toastClass, false);
+        }
+
+        private void OnEffectsChanged()
+        {
+            RefreshContextHint();
+        }
+
+        private void OnToolUnlockChanged()
+        {
+            if (!_isBound)
+            {
+                return;
+            }
+
+            RefreshSlots(_session.SelectedTool);
         }
 
         private void RefreshAllFromSession()
@@ -388,9 +420,37 @@ namespace GoldTon.UI
 
             string text = string.Empty;
             bool accent = false;
+
+            // Active timers replace the goal hint while they run (uses the existing context-hint block, GDD 4.8, 9.3).
+            ActiveSkills skills = _session.ActiveSkills;
+            if (_session.IsFeverActive)
+            {
+                text = $"Лихорадка! ×1,5 к золоту · ещё {ActiveSkills.CeilSeconds(skills.FeverRemaining)} с";
+                accent = true;
+            }
+            else if (skills != null && skills.IsActive(ActiveSkills.SlotSpeed))
+            {
+                text = $"Забойный азарт · ещё {ActiveSkills.CeilSeconds(skills.ActiveRemaining(ActiveSkills.SlotSpeed))} с";
+                accent = true;
+            }
+            else if (skills != null && skills.IsActive(ActiveSkills.SlotBreath))
+            {
+                text = $"Второе дыхание · ещё {ActiveSkills.CeilSeconds(skills.ActiveRemaining(ActiveSkills.SlotBreath))} с";
+                accent = true;
+            }
+            else if (skills != null && skills.IsActive(ActiveSkills.SlotSense))
+            {
+                text = $"Золотой глаз · ещё {ActiveSkills.CeilSeconds(skills.ActiveRemaining(ActiveSkills.SlotSense))} с";
+                accent = true;
+            }
+
             GoalSystem goals = _session.Goals;
             GoalView view = goals.GetCurrentGoal();
-            if (view.AllDone)
+            if (!string.IsNullOrEmpty(text))
+            {
+                // Timer lines take priority over the goal hint.
+            }
+            else if (view.AllDone)
             {
                 text = "Верховье пройдено · можно дособирать золото и улучшения";
                 accent = true;
@@ -522,6 +582,11 @@ namespace GoldTon.UI
                 return;
             }
 
+            RefreshSlots(tool);
+        }
+
+        private void RefreshSlots(ToolId tool)
+        {
             for (int i = 0; i < ToolSlotCount; i++)
             {
                 VisualElement item = _slotItems[i];
@@ -530,8 +595,10 @@ namespace GoldTon.UI
                     continue;
                 }
 
-                bool locked = i >= UnlockedToolSlots;
-                bool selected = !locked && (int)tool == i;
+                // Slot 3 (shovel) unlocks after goal 2; slots 4-7 belong to future acts.
+                bool unlocked = i == 0 || i == 1 || (i == 2 && _session != null && _session.IsToolUnlocked(ToolId.Shovel));
+                bool locked = !unlocked;
+                bool selected = unlocked && (int)tool == i;
                 item.EnableInClassList("selected", selected);
                 item.EnableInClassList("locked", locked);
                 if (_slotIcons[i] != null)

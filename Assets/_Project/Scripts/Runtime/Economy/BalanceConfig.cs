@@ -28,12 +28,13 @@ namespace GoldTon.Economy
         [SerializeField] private float _shovelRangeMeters = 2.2f;
 
         [Header("Deposit cells (GDD 13.1)")]
-        [SerializeField] private int _depositColumns = 6;
-        [SerializeField] private int _depositRows = 4;
+        // Three regular deposits x 50 cells (10 x 5) + the rich pocket give about 1.3 kg of gold in the Verkhovye.
+        [SerializeField] private int _depositColumns = 10;
+        [SerializeField] private int _depositRows = 5;
         [SerializeField] private int _cellPortionsMin = 3;
         [SerializeField] private int _cellPortionsMax = 4;
-        [SerializeField] private int _cellPortionGoldMinDg = 18;
-        [SerializeField] private int _cellPortionGoldMaxDg = 25;
+        [SerializeField] private int _cellPortionGoldMinDg = 20;
+        [SerializeField] private int _cellPortionGoldMaxDg = 26;
 
         [Header("Sluice (GDD 13.2)")]
         [SerializeField] private int _sluiceCapacityLoads = 5;
@@ -56,6 +57,52 @@ namespace GoldTon.Economy
         [SerializeField] private long _goalPanGoldDg = 500;
         [SerializeField] private int _goalSluiceLoads = 3;
         [SerializeField] private int _crownBranchPoints = 4;
+
+        [Header("XP sources (GDD 9.1)")]
+        [SerializeField] private int _xpPerNugget = 20;
+        [SerializeField] private int _xpFirstToolUse = 30;
+        [SerializeField] private int _xpRichNest = 50;
+        [SerializeField] private int _xpFishBase = 40;
+        [SerializeField] private int _xpCloseVerkhovye = 100;
+
+        [Header("Golden fish (GDD 6.5, 13.3)")]
+        [SerializeField] private float _fishCatchWindowSeconds = 10f;
+        [SerializeField] private float _fishInitialDelaySeconds = 12f;
+        [SerializeField] private float _fishReturnDelaySeconds = 60f;
+        [SerializeField] private float _fishCatchRangeMeters = 2.5f;
+        [SerializeField] private float _fishAppearMinDistance = 6f;
+        [SerializeField] private float _fishAppearMaxDistance = 10f;
+        [SerializeField] private float _feverSeconds = 20f;
+
+        [Header("Crown skills (GDD 9.3)")]
+        [SerializeField] private int _crownSpeedBonusBp = 3000;
+        [SerializeField] private float _crownSpeedSeconds = 8f;
+        [SerializeField] private float _crownSpeedCooldownSeconds = 60f;
+        [SerializeField] private float _crownSenseSeconds = 4f;
+        [SerializeField] private float _crownSenseCooldownSeconds = 25f;
+        [SerializeField] private float _crownSenseRadiusMeters = 8f;
+        [SerializeField] private int _crownBreathBonusBp = 3500;
+        [SerializeField] private float _crownBreathSeconds = 8f;
+        [SerializeField] private float _crownBreathCooldownSeconds = 45f;
+        [SerializeField] private int _holdDurationBonusBpPerRank = 1500;
+
+        [Header("Pan mini nuggets (GDD 6.4, 9.3)")]
+        [SerializeField] private int _panMiniNuggetChanceBp = 600;
+        [SerializeField] private int _panMiniNuggetGoldMinDg = 20;
+        [SerializeField] private int _panMiniNuggetGoldMaxDg = 30;
+
+        [Header("Heaps (GDD 6.3)")]
+        [SerializeField] private int _maxHeaps = 3;
+        [SerializeField] private float _heapMergeRadiusMeters = 2.5f;
+
+        [Header("Rich pocket (GDD 6.2, 13.1)")]
+        [SerializeField] private int _richCellPortionsMin = 3;
+        [SerializeField] private int _richCellPortionsMax = 4;
+        [SerializeField] private int _richPortionGoldMinDg = 45;
+        [SerializeField] private int _richPortionGoldMaxDg = 60;
+        [SerializeField] private int _richNuggetsCount = 6;
+        [SerializeField] private int _richNuggetGoldMinDg = 20;
+        [SerializeField] private int _richNuggetGoldMaxDg = 50;
 
         public long GoalGoldDg => _goalGoldDg;
         public float WalkSpeed => _walkSpeed;
@@ -88,5 +135,39 @@ namespace GoldTon.Economy
         public long GoalPanGoldDg => _goalPanGoldDg;
         public int GoalSluiceLoads => _goalSluiceLoads;
         public int CrownBranchPoints => _crownBranchPoints;
+        public int XpPerNugget => _xpPerNugget;
+        public int XpFirstToolUse => _xpFirstToolUse;
+        public int XpRichNest => _xpRichNest;
+        public int XpFishBase => _xpFishBase;
+        public int XpCloseVerkhovye => _xpCloseVerkhovye;
+        public float FishCatchWindowSeconds => _fishCatchWindowSeconds;
+        public float FishInitialDelaySeconds => _fishInitialDelaySeconds;
+        public float FishReturnDelaySeconds => _fishReturnDelaySeconds;
+        public float FishCatchRangeMeters => _fishCatchRangeMeters;
+        public float FishAppearMinDistance => _fishAppearMinDistance;
+        public float FishAppearMaxDistance => _fishAppearMaxDistance;
+        public float FeverSeconds => _feverSeconds;
+        public int CrownSpeedBonusBp => _crownSpeedBonusBp;
+        public float CrownSpeedSeconds => _crownSpeedSeconds;
+        public float CrownSpeedCooldownSeconds => _crownSpeedCooldownSeconds;
+        public float CrownSenseSeconds => _crownSenseSeconds;
+        public float CrownSenseCooldownSeconds => _crownSenseCooldownSeconds;
+        public float CrownSenseRadiusMeters => _crownSenseRadiusMeters;
+        public int CrownBreathBonusBp => _crownBreathBonusBp;
+        public float CrownBreathSeconds => _crownBreathSeconds;
+        public float CrownBreathCooldownSeconds => _crownBreathCooldownSeconds;
+        public int HoldDurationBonusBpPerRank => _holdDurationBonusBpPerRank;
+        public int PanMiniNuggetChanceBp => _panMiniNuggetChanceBp;
+        public int PanMiniNuggetGoldMinDg => _panMiniNuggetGoldMinDg;
+        public int PanMiniNuggetGoldMaxDg => _panMiniNuggetGoldMaxDg;
+        public int MaxHeaps => _maxHeaps;
+        public float HeapMergeRadiusMeters => _heapMergeRadiusMeters;
+        public int RichCellPortionsMin => _richCellPortionsMin;
+        public int RichCellPortionsMax => _richCellPortionsMax;
+        public int RichPortionGoldMinDg => _richPortionGoldMinDg;
+        public int RichPortionGoldMaxDg => _richPortionGoldMaxDg;
+        public int RichNuggetsCount => _richNuggetsCount;
+        public int RichNuggetGoldMinDg => _richNuggetGoldMinDg;
+        public int RichNuggetGoldMaxDg => _richNuggetGoldMaxDg;
     }
 }

@@ -55,6 +55,8 @@ namespace GoldTon.Editor
         private const float CellSize = 0.75f;
         private const int DepositSeedSand = 101;
         private const int DepositSeedGravel = 202;
+        private const int DepositSeedEast = 303;
+        private const int DepositSeedRich = 404;
 
         private sealed class SluiceMaterialPair
         {
@@ -109,30 +111,57 @@ namespace GoldTon.Editor
 
             WaterZone waterZone = BuildWaterZone();
 
-            DepositView[] deposits =
+            // Three regular deposits (10 x 5 cells each = 50, GDD 13.1 "35-50 cells") + the hidden rich pocket
+            // on the north bank at the old roots (3 x 1 rich cells, GDD 6.2, 13.1).
+            DepositView depositWest = BuildDeposit(environment, "Deposit_West", new Vector3(-6.0f, 0f, 0.63f), DepositSeedSand, balance.DepositColumns, balance.DepositRows, materials["DepositSand"]);
+            DepositView depositMid = BuildDeposit(environment, "Deposit_Mid", new Vector3(2.9f, 0f, 0.63f), DepositSeedGravel, balance.DepositColumns, balance.DepositRows, materials["DepositSand"]);
+            DepositView depositEast = BuildDeposit(environment, "Deposit_East", new Vector3(11.8f, 0f, 0.63f), DepositSeedEast, balance.DepositColumns, balance.DepositRows, materials["DepositGravel"]);
+            DepositView depositRich = BuildDeposit(environment, "Deposit_Rich", new Vector3(5.0f, NorthBankTopY, 15.25f), DepositSeedRich, 3, 1, materials["DepositRich"]);
+            depositRich.ConfigureRich(true, balance.RichCellPortionsMin, balance.RichCellPortionsMax, balance.RichPortionGoldMinDg, balance.RichPortionGoldMaxDg);
+            DepositView[] deposits = { depositWest, depositMid, depositEast, depositRich };
+            for (int i = 0; i < deposits.Length; i++)
             {
-                BuildDeposit(environment, "Deposit_Sand", new Vector3(2.8f, 0f, 1.0f), DepositSeedSand, balance.DepositColumns, balance.DepositRows, materials["DepositSand"]),
-                BuildDeposit(environment, "Deposit_Gravel", new Vector3(9.15f, 0f, 1.0f), DepositSeedGravel, balance.DepositColumns, balance.DepositRows, materials["DepositGravel"])
-            };
+                deposits[i].ConfigureHighlight(materials["Highlight"]);
+            }
 
             SluiceAnchorView[] anchors =
             {
-                BuildPad(environment, "SluicePad_1", new Vector3(-1.2f, 0f, -0.6f), materials),
-                BuildPad(environment, "SluicePad_2", new Vector3(5.8f, 0f, -0.6f), materials),
-                BuildPad(environment, "SluicePad_3", new Vector3(12.2f, 0f, -0.6f), materials)
+                BuildPad(environment, "SluicePad_1", new Vector3(-1.2f, 0f, -2.2f), materials),
+                BuildPad(environment, "SluicePad_2", new Vector3(5.8f, 0f, -2.2f), materials),
+                BuildPad(environment, "SluicePad_3", new Vector3(12.2f, 0f, -2.2f), materials)
             };
 
             SluiceView sluiceView = BuildSluice(materials);
 
+            // Six surface nuggets (2-5 g) + six rich-pocket nuggets on the north bank (GDD 6.4, 13.1).
+            float richGroundY = NorthBankTopY;
             NuggetView[] nuggets =
             {
-                BuildNugget(environment, "Nugget_1", new Vector3(-5.6f, 0.11f, 1.9f), 25L, 0f, materials, palette),
+                BuildNugget(environment, "Nugget_1", new Vector3(-11.0f, 0.11f, 1.9f), 25L, 0f, materials, palette),
                 BuildNugget(environment, "Nugget_2", new Vector3(-2.8f, -0.14f, 3.4f), 30L, RiverBedTopY, materials, palette),
-                BuildNugget(environment, "Nugget_3", new Vector3(0.2f, 0.12f, 2.1f), 35L, 0f, materials, palette),
+                BuildNugget(environment, "Nugget_3", new Vector3(0.2f, 0.12f, 2.7f), 35L, 0f, materials, palette),
                 BuildNugget(environment, "Nugget_4", new Vector3(4.0f, -0.14f, 4.4f), 40L, RiverBedTopY, materials, palette),
-                BuildNugget(environment, "Nugget_5", new Vector3(6.15f, 0.13f, 1.7f), 45L, 0f, materials, palette),
-                BuildNugget(environment, "Nugget_6", new Vector3(12.0f, -0.14f, 3.8f), 50L, RiverBedTopY, materials, palette)
+                BuildNugget(environment, "Nugget_5", new Vector3(6.9f, 0.13f, 2.75f), 45L, 0f, materials, palette),
+                BuildNugget(environment, "Nugget_6", new Vector3(12.0f, -0.14f, 3.8f), 50L, RiverBedTopY, materials, palette),
+                BuildNugget(environment, "Nugget_Rich1", new Vector3(3.55f, richGroundY + 0.11f, 15.55f), 20L, richGroundY, materials, palette),
+                BuildNugget(environment, "Nugget_Rich2", new Vector3(4.35f, richGroundY + 0.11f, 14.55f), 30L, richGroundY, materials, palette),
+                BuildNugget(environment, "Nugget_Rich3", new Vector3(5.55f, richGroundY + 0.11f, 15.9f), 30L, richGroundY, materials, palette),
+                BuildNugget(environment, "Nugget_Rich4", new Vector3(6.35f, richGroundY + 0.11f, 14.5f), 35L, richGroundY, materials, palette),
+                BuildNugget(environment, "Nugget_Rich5", new Vector3(2.8f, richGroundY + 0.11f, 14.9f), 40L, richGroundY, materials, palette),
+                BuildNugget(environment, "Nugget_Rich6", new Vector3(6.85f, richGroundY + 0.11f, 15.75f), 45L, richGroundY, materials, palette)
             };
+            for (int i = 0; i < nuggets.Length; i++)
+            {
+                nuggets[i].ConfigureHighlight(materials["Highlight"]);
+            }
+
+            // Runtime-spawned content: heap template, mini nugget template, golden fish, rich pocket sparkle hint.
+            var dynamicRoot = new GameObject("Dynamic").transform;
+            dynamicRoot.SetParent(environment, false);
+            HeapView heapTemplate = BuildHeapTemplate(dynamicRoot, materials);
+            NuggetView nuggetTemplate = BuildMiniNuggetTemplate(dynamicRoot, materials, palette);
+            FishView fishView = BuildFish(dynamicRoot, materials, out Transform fishVisual, out SphereCollider fishCollider, out ParticleSystem fishSplash, out ParticleSystem fishRipple);
+            GameObject richHint = BuildRichHint(environment, materials);
 
             FirstPersonWalker walker;
             PlayerTools playerTools;
@@ -147,8 +176,12 @@ namespace GoldTon.Editor
             GameObject sessionObject = new GameObject("GameSession");
             GameSession session = sessionObject.AddComponent<GameSession>();
             session.Configure(balance, walker, playerTools, playerCamera, deposits, nuggets, anchors, sluiceView, waterZone);
+            session.ConfigureExtras(heapTemplate, dynamicRoot, nuggetTemplate, richHint);
+            session.ConfigureRespawn(new Vector3(-7.0f, 0.02f, -5.2f), 14f);
             sessionObject.AddComponent<PilotPerfProbe>();
             viewTools.Configure(session, panView, panContent, shovelView, shovelArm, shovelPivot);
+            fishView.Configure(session, fishVisual, fishCollider, fishSplash, fishRipple);
+            richHint.SetActive(false);
 
             GameObject hudObject = new GameObject("HUD");
             StageAudio stageAudio = BuildAudio(session, walker);
@@ -369,6 +402,9 @@ namespace GoldTon.Editor
             materials["Ember"] = CreateLitFlat("Ember", "#E08A3C", 0f, 0.2f);
             // First-person hand of the character (bare skin tone of the view-model arm).
             materials["Hand"] = CreateLitFlat("Hand", "#DFB08F", 0f, 0.12f);
+            // Rich pocket cells (darker gold-bearing gravel) and the "Золотой глаз" crown highlight.
+            materials["DepositRich"] = CreateLitFlat("DepositRich", "#A8905A", 0f, 0.12f);
+            materials["Highlight"] = CreateLitFlat("Highlight", "#FFE169", 0.1f, 0.35f, 1f, new Color(1f, 0.72f, 0.18f));
             materials["PadHighlight"] = CreateUnlitMaterial("PadHighlight", "#58A6E8", 0.55f);
             materials["GhostFree"] = CreateUnlitMaterial("GhostFree", "#49A7FF", 0.62f);
             materials["GhostBlocked"] = CreateUnlitMaterial("GhostBlocked", "#E2574C", 0.62f);
@@ -771,7 +807,14 @@ namespace GoldTon.Editor
             // Far bank: calm earthen bank face with a grassy turf lip on top (collider matches the visible face,
             // so the player stops at the bank instead of walking inside decor rocks).
             CreateBox(parent, "NorthBank", new Vector3(RiverCenterX, 0.325f, 12.25f), new Vector3(RiverSizeX, 1.35f, 1.9f), materials["BankEarth"], true);
-            CreateBox(parent, "NorthBankTop", new Vector3(RiverCenterX, NorthBankTopY - 0.04f, 13.45f), new Vector3(RiverSizeX, 0.08f, 4.34f), materials["NorthBank"], false);
+            // North bank top is walkable: it now carries a collider and reaches the old roots (rich pocket, z up to 16.25).
+            CreateBox(parent, "NorthBankTop", new Vector3(RiverCenterX, NorthBankTopY - 0.04f, 13.75f), new Vector3(RiverSizeX, 0.08f, 5.0f), materials["NorthBank"], true);
+
+            // Wooden plank ramp at the east end: the way up to the north bank and the old roots.
+            // It starts on the river bed (y = -0.30) and meets the north bank top (y = 1.04) at z ~ 11.3.
+            CreateBox(parent, "NorthRamp", new Vector3(16.5f, 0.37f, 10.25f), new Vector3(2.3f, 0.2f, 2.72f), materials["Wood"], true, Quaternion.Euler(-33.5f, 0f, 0f));
+            CreateBox(parent, "NorthRampRailA", new Vector3(15.46f, 0.58f, 10.25f), new Vector3(0.12f, 0.26f, 2.72f), materials["WoodDark"], false, Quaternion.Euler(-33.5f, 0f, 0f));
+            CreateBox(parent, "NorthRampRailB", new Vector3(17.54f, 0.58f, 10.25f), new Vector3(0.12f, 0.26f, 2.72f), materials["WoodDark"], false, Quaternion.Euler(-33.5f, 0f, 0f));
 
             // Water surface visual (no collider).
             CreateBox(parent, "WaterSurface", new Vector3(RiverCenterX, WaterSurfaceY, RiverCenterZ), new Vector3(RiverSizeX - 0.04f, 0.02f, RiverSizeZ - 0.04f), materials["Water"], false);
@@ -782,7 +825,7 @@ namespace GoldTon.Editor
             // A few half-buried rocks at the foot of the far bank break the straight wall line
             // (they sit just behind the bank collider face, so no separate colliders are needed).
             string[] bankRocks = { "rock_largeA", "rock_largeC", "rock_largeE", "rock_smallC", "rock_largeA", "rock_largeE", "rock_largeC", "rock_smallC" };
-            float[] bankRockX = { -9.8f, -6.2f, -2.4f, 1.2f, 5.0f, 8.8f, 12.6f, 15.9f };
+            float[] bankRockX = { -9.8f, -6.2f, -2.4f, 1.2f, 5.0f, 8.8f, 12.6f, 14.4f };
             float[] bankRockH = { 1.05f, 1.2f, 0.9f, 0.85f, 1.15f, 0.95f, 1.2f, 1.0f };
             float[] bankRockYaw = { 20f, 140f, 260f, 75f, 300f, 185f, 40f, 230f };
             for (int i = 0; i < bankRockX.Length; i++)
@@ -791,10 +834,10 @@ namespace GoldTon.Editor
             }
 
             // Invisible boundaries around the playable rectangle.
-            CreateInvisibleWall(parent, "Boundary_West", new Vector3(-12.5f, 1.5f, 3f), new Vector3(1f, 4f, 20f), Quaternion.identity);
-            CreateInvisibleWall(parent, "Boundary_East", new Vector3(18.5f, 1.5f, 3f), new Vector3(1f, 4f, 20f), Quaternion.identity);
+            CreateInvisibleWall(parent, "Boundary_West", new Vector3(-12.5f, 1.9f, 5f), new Vector3(1f, 5f, 26f), Quaternion.identity);
+            CreateInvisibleWall(parent, "Boundary_East", new Vector3(18.5f, 1.9f, 5f), new Vector3(1f, 5f, 26f), Quaternion.identity);
             CreateInvisibleWall(parent, "Boundary_South", new Vector3(3f, 1.5f, -6.5f), new Vector3(34f, 4f, 1f), Quaternion.identity);
-            CreateInvisibleWall(parent, "Boundary_North", new Vector3(3f, 2.6f, 13.5f), new Vector3(34f, 4f, 1f), Quaternion.identity);
+            CreateInvisibleWall(parent, "Boundary_North", new Vector3(3f, 3f, 16.75f), new Vector3(34f, 6f, 1f), Quaternion.identity);
         }
 
         private static WaterZone BuildWaterZone()
@@ -867,8 +910,17 @@ namespace GoldTon.Editor
             for (int i = 0; i < northTrees.Length; i++)
             {
                 var t = northTrees[i];
-                PlaceModel(decor, KenneyModelFolder + t.model + ".fbx", "Tree_N" + i, new Vector3(t.x, NorthBankTopY, t.z), t.h, t.yaw, palette, fallback);
+                var northBase = new Vector3(t.x, NorthBankTopY, t.z);
+                PlaceModel(decor, KenneyModelFolder + t.model + ".fbx", "Tree_N" + i, northBase, t.h, t.yaw, palette, fallback);
+                AddTrunkCollider(decor, "Tree_N" + i, northBase, t.h);
             }
+
+            // Old roots on the north bank: a big oak and an old stump frame the hidden rich pocket.
+            var oldOakBase = new Vector3(2.35f, NorthBankTopY, 15.55f);
+            PlaceModel(decor, KenneyModelFolder + "tree_oak.fbx", "OldOak_Roots", oldOakBase, 7.4f, 205f, palette, fallback);
+            AddTrunkCollider(decor, "OldOak_Roots", oldOakBase, 7.4f);
+            PlaceModel(decor, KenneyModelFolder + "stump_old.fbx", "Stump_Roots", new Vector3(6.95f, NorthBankTopY, 15.15f), 0.72f, 15f, palette, fallback, true, true);
+            PlaceModel(decor, KenneyModelFolder + "log_large.fbx", "Log_Roots", new Vector3(8.2f, NorthBankTopY, 15.7f), 0.42f, 118f, palette, fallback, true, true);
 
             // Big rocks and logs (hand placed).
             (float x, float y, float z, string model, float h, float yaw)[] fixedRocks =
@@ -911,13 +963,14 @@ namespace GoldTon.Editor
             var blocked = new List<Rect>
             {
                 new Rect(-12.2f, -5.9f, 5.7f, 4.9f),   // camp
-                new Rect(0.0f, -1.05f, 5.65f, 4.1f),   // sand deposit
-                new Rect(5.95f, -1.05f, 5.65f, 4.1f),  // gravel deposit
-                new Rect(-2.45f, -1.5f, 2.5f, 1.9f),   // pad 1
-                new Rect(4.55f, -1.5f, 2.5f, 1.9f),    // pad 2
-                new Rect(10.95f, -1.5f, 2.5f, 1.9f)    // pad 3
+                new Rect(-10.0f, -1.5f, 8.0f, 4.3f),   // west deposit
+                new Rect(-1.1f, -1.5f, 8.0f, 4.3f),    // mid deposit
+                new Rect(7.8f, -1.5f, 8.0f, 4.3f),     // east deposit
+                new Rect(-1.75f, -2.9f, 2.5f, 1.9f),   // pad 1
+                new Rect(5.25f, -2.9f, 2.5f, 1.9f),    // pad 2
+                new Rect(11.65f, -2.9f, 2.5f, 1.9f)    // pad 3
             };
-            var spawn = new Vector3(-7f, 0f, -1f);
+            var spawn = new Vector3(-7.0f, 0f, -5.2f);
 
             string[] bushModels = { "plant_bush", "plant_bushDetailed", "plant_bushSmall" };
             ScatterModels(decor, rng, blocked, spawn, "Bush", bushModels, 16, -11.6f, 17.4f, -5.75f, 2.1f, 0.5f, 0.95f, palette, fallback, 1.2f);
@@ -932,6 +985,11 @@ namespace GoldTon.Editor
             {
                 float x = -11.4f + (float)(northRng.NextDouble() * 28.6);
                 float z = 11.75f + (float)(northRng.NextDouble() * 2.6);
+                if (IsNorthScatterBlocked(x, z))
+                {
+                    continue;
+                }
+
                 PlaceModel(decor, KenneyModelFolder + bushModels[i % bushModels.Length] + ".fbx", "Bush_N" + i, new Vector3(x, NorthBankTopY, z), 0.55f + (float)(northRng.NextDouble() * 0.4), (float)(northRng.NextDouble() * 360.0), palette, fallback);
             }
 
@@ -939,8 +997,45 @@ namespace GoldTon.Editor
             {
                 float x = -11.4f + (float)(northRng.NextDouble() * 28.6);
                 float z = 11.65f + (float)(northRng.NextDouble() * 2.8);
+                if (IsNorthScatterBlocked(x, z))
+                {
+                    continue;
+                }
+
                 PlaceModel(decor, KenneyModelFolder + new[] { "grass", "grass_large", "grass_leafs" }[i % 3] + ".fbx", "Grass_N" + i, new Vector3(x, NorthBankTopY, z), 0.26f + (float)(northRng.NextDouble() * 0.12), (float)(northRng.NextDouble() * 360.0), palette, fallback);
             }
+
+            // Extra greenery deeper on the north bank around the old roots (kept clear of the rich pocket and ramp landing).
+            for (int i = 0; i < 18; i++)
+            {
+                float x = -11.0f + (float)(northRng.NextDouble() * 28.0);
+                float z = 14.5f + (float)(northRng.NextDouble() * 1.6);
+                if (IsNorthScatterBlocked(x, z))
+                {
+                    continue;
+                }
+
+                string model = i % 3 == 0 ? bushModels[i % bushModels.Length] : new[] { "grass", "grass_large", "grass_leafs" }[i % 3];
+                float height = i % 3 == 0 ? 0.5f + (float)(northRng.NextDouble() * 0.3) : 0.24f + (float)(northRng.NextDouble() * 0.12);
+                PlaceModel(decor, KenneyModelFolder + model + ".fbx", "NorthDeep_" + i, new Vector3(x, NorthBankTopY, z), height, (float)(northRng.NextDouble() * 360.0), palette, fallback);
+            }
+        }
+
+        private static bool IsNorthScatterBlocked(float x, float z)
+        {
+            // Rich pocket and its roots area.
+            if (x > 3.2f && x < 8.6f && z > 14.2f)
+            {
+                return true;
+            }
+
+            // Ramp landing (top of the ramp) and its approach.
+            if (x > 15.0f && z < 13.4f)
+            {
+                return true;
+            }
+
+            return false;
         }
 
         private static Vector3 RandomPoint(System.Random rng, float minX, float maxX, float minZ, float maxZ)
@@ -1151,8 +1246,8 @@ namespace GoldTon.Editor
             var playerObject = new GameObject("Player");
             // Ignore Raycast layer: interaction rays must never hit the player's own CharacterController.
             playerObject.layer = LayerMask.NameToLayer("Ignore Raycast");
-            playerObject.transform.position = new Vector3(-7f, 0.02f, -1f);
-            playerObject.transform.rotation = Quaternion.Euler(0f, 51f, 0f);
+            playerObject.transform.position = new Vector3(-7.0f, 0.02f, -5.2f);
+            playerObject.transform.rotation = Quaternion.Euler(0f, 14f, 0f);
 
             playerObject.AddComponent<CharacterController>();
 
@@ -1476,6 +1571,210 @@ namespace GoldTon.Editor
             }
 
             return root.transform;
+        }
+
+        // ------------------------------------------------------------------ Stage 3.2 world content
+
+        private static HeapView BuildHeapTemplate(Transform parent, Dictionary<string, Material> materials)
+        {
+            var root = new GameObject("HeapTemplate");
+            root.transform.SetParent(parent, false);
+            SphereCollider collider = root.AddComponent<SphereCollider>();
+            collider.center = new Vector3(0f, 0.2f, 0f);
+            collider.radius = 0.46f;
+
+            Mesh domeMesh = SaveGeneratedMesh("HeapDome", BuildHeapDomeMesh());
+            var visual = new GameObject("Visual");
+            visual.transform.SetParent(root.transform, false);
+            var filter = visual.AddComponent<MeshFilter>();
+            filter.sharedMesh = domeMesh;
+            var renderer = visual.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = materials["DepositSand"];
+            renderer.shadowCastingMode = ShadowCastingMode.On;
+            renderer.receiveShadows = true;
+
+            HeapView view = root.AddComponent<HeapView>();
+            view.Configure(visual.transform);
+            view.SetAmount(1, 10);
+            root.SetActive(false);
+            return view;
+        }
+
+        private static Mesh BuildHeapDomeMesh()
+        {
+            const int segments = 12;
+            const int rings = 5;
+            const float radius = 0.62f;
+            const float height = 0.42f;
+            var vertices = new List<Vector3>();
+            var triangles = new List<int>();
+            for (int ring = 0; ring < rings; ring++)
+            {
+                float v0 = (float)ring / rings;
+                float v1 = (float)(ring + 1) / rings;
+                float y0 = height * Mathf.Cos(v0 * Mathf.PI * 0.5f);
+                float r0 = radius * Mathf.Sin(v0 * Mathf.PI * 0.5f);
+                float y1 = height * Mathf.Cos(v1 * Mathf.PI * 0.5f);
+                float r1 = radius * Mathf.Sin(v1 * Mathf.PI * 0.5f);
+                for (int seg = 0; seg < segments; seg++)
+                {
+                    float a0 = (Mathf.PI * 2f * seg) / segments;
+                    float a1 = (Mathf.PI * 2f * (seg + 1)) / segments;
+                    Vector3 p00 = new Vector3(r0 * Mathf.Cos(a0), y0, r0 * Mathf.Sin(a0));
+                    Vector3 p01 = new Vector3(r0 * Mathf.Cos(a1), y0, r0 * Mathf.Sin(a1));
+                    Vector3 p10 = new Vector3(r1 * Mathf.Cos(a0), y1, r1 * Mathf.Sin(a0));
+                    Vector3 p11 = new Vector3(r1 * Mathf.Cos(a1), y1, r1 * Mathf.Sin(a1));
+                    float mid = (a0 + a1) * 0.5f;
+                    Vector3 desired = new Vector3(Mathf.Cos(mid), 0.85f, Mathf.Sin(mid)).normalized;
+                    AddFacet(vertices, triangles, p00, p10, p11, desired);
+                    AddFacet(vertices, triangles, p00, p11, p01, desired);
+                }
+            }
+
+            for (int seg = 0; seg < segments; seg++)
+            {
+                float a0 = (Mathf.PI * 2f * seg) / segments;
+                float a1 = (Mathf.PI * 2f * (seg + 1)) / segments;
+                Vector3 p0 = new Vector3(radius * Mathf.Cos(a0), 0f, radius * Mathf.Sin(a0));
+                Vector3 p1 = new Vector3(radius * Mathf.Cos(a1), 0f, radius * Mathf.Sin(a1));
+                AddFacet(vertices, triangles, Vector3.zero, p1, p0, Vector3.down);
+            }
+
+            var mesh = new Mesh();
+            mesh.SetVertices(vertices);
+            mesh.SetTriangles(triangles, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        private static NuggetView BuildMiniNuggetTemplate(Transform parent, Dictionary<string, Material> materials, Dictionary<string, Material> palette)
+        {
+            var root = new GameObject("MiniNuggetTemplate");
+            root.transform.SetParent(parent, false);
+            SphereCollider sphere = root.AddComponent<SphereCollider>();
+            sphere.center = Vector3.zero;
+            sphere.radius = 0.15f;
+
+            NuggetView view = root.AddComponent<NuggetView>();
+            view.Configure(25L);
+            view.ConfigureHighlight(materials["Highlight"]);
+            PlaceModel(root.transform, QuaterniusModelFolder + "GoldRocks.obj", "GoldRocks_Visual", Vector3.zero, 0.12f, 40f, palette, materials["Stone"], false, false);
+            root.SetActive(false);
+            return view;
+        }
+
+        private static FishView BuildFish(
+            Transform parent,
+            Dictionary<string, Material> materials,
+            out Transform fishVisual,
+            out SphereCollider fishCollider,
+            out ParticleSystem splash,
+            out ParticleSystem ripple)
+        {
+            var root = new GameObject("GoldenFish");
+            root.transform.SetParent(parent, false);
+            FishView view = root.AddComponent<FishView>();
+
+            fishCollider = root.AddComponent<SphereCollider>();
+            fishCollider.center = Vector3.zero;
+            fishCollider.radius = 0.55f;
+            fishCollider.enabled = false;
+
+            var visualObject = new GameObject("Visual");
+            visualObject.transform.SetParent(root.transform, false);
+            fishVisual = visualObject.transform;
+
+            GameObject fishModelPrefab = LoadAsset(QuaterniusModelFolder + "Fish.obj");
+            if (fishModelPrefab != null)
+            {
+                var model = (GameObject)PrefabUtility.InstantiatePrefab(fishModelPrefab, visualObject.transform);
+                model.name = "Fish_Model";
+                model.transform.localPosition = new Vector3(0f, -0.05f, 0f);
+                model.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
+                model.transform.localScale = Vector3.one * 0.105f;
+                foreach (Renderer renderer in model.GetComponentsInChildren<Renderer>(true))
+                {
+                    Material[] mats = renderer.sharedMaterials;
+                    for (int i = 0; i < mats.Length; i++)
+                    {
+                        mats[i] = materials["Gold"];
+                    }
+
+                    renderer.sharedMaterials = mats;
+                    renderer.shadowCastingMode = ShadowCastingMode.Off;
+                    renderer.receiveShadows = false;
+                }
+
+                foreach (Collider collider in model.GetComponentsInChildren<Collider>(true))
+                {
+                    UnityEngine.Object.DestroyImmediate(collider);
+                }
+            }
+
+            splash = CreateParticleSystem(root.transform, "SplashBurst", Vector3.zero, materials["ParticleStar"], false, false);
+            splash.transform.localRotation = Quaternion.Euler(-90f, 0f, 0f);
+            var splashMain = splash.main;
+            splashMain.startLifetime = new ParticleSystem.MinMaxCurve(0.35f, 0.7f);
+            splashMain.startSpeed = new ParticleSystem.MinMaxCurve(1.4f, 3.0f);
+            splashMain.startSize = new ParticleSystem.MinMaxCurve(0.06f, 0.18f);
+            splashMain.startColor = new Color(0.82f, 0.95f, 1f, 0.95f);
+            splashMain.gravityModifier = 0.9f;
+            splashMain.maxParticles = 36;
+            var splashEmission = splash.emission;
+            splashEmission.rateOverTime = 0f;
+            splashEmission.SetBursts(new[] { new ParticleSystem.Burst(0f, 22) });
+            var splashShape = splash.shape;
+            splashShape.shapeType = ParticleSystemShapeType.Cone;
+            splashShape.angle = 32f;
+            splashShape.radius = 0.22f;
+
+            ripple = CreateParticleSystem(root.transform, "RippleLoop", Vector3.zero, materials["ParticleStar"], true, false);
+            ripple.transform.localRotation = Quaternion.Euler(-90f, 0f, 0f);
+            var rippleMain = ripple.main;
+            rippleMain.startLifetime = new ParticleSystem.MinMaxCurve(0.8f, 1.4f);
+            rippleMain.startSpeed = new ParticleSystem.MinMaxCurve(0.04f, 0.12f);
+            rippleMain.startSize = new ParticleSystem.MinMaxCurve(0.08f, 0.18f);
+            rippleMain.startColor = new Color(1f, 0.96f, 0.82f, 0.8f);
+            rippleMain.gravityModifier = 0f;
+            rippleMain.maxParticles = 24;
+            var rippleEmission = ripple.emission;
+            rippleEmission.rateOverTime = 7f;
+            var rippleShape = ripple.shape;
+            rippleShape.shapeType = ParticleSystemShapeType.Circle;
+            rippleShape.radius = 0.4f;
+
+            visualObject.SetActive(false);
+            return view;
+        }
+
+        private static GameObject BuildRichHint(Transform parent, Dictionary<string, Material> materials)
+        {
+            var hint = new GameObject("RichHint");
+            hint.transform.SetParent(parent, false);
+            hint.transform.position = new Vector3(5.0f, NorthBankTopY + 0.35f, 15.05f);
+            ParticleSystem sparkles = CreateParticleSystem(hint.transform, "RichSparkles", hint.transform.position, materials["ParticleSpark"], true, true);
+            var main = sparkles.main;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.9f, 1.8f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.03f, 0.14f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.07f, 0.16f);
+            main.startColor = new Color(1f, 0.84f, 0.36f, 1f);
+            main.gravityModifier = -0.02f;
+            main.maxParticles = 40;
+            var emission = sparkles.emission;
+            emission.rateOverTime = 9f;
+            var shape = sparkles.shape;
+            shape.shapeType = ParticleSystemShapeType.Box;
+            shape.scale = new Vector3(3.4f, 0.9f, 1.4f);
+            var colorOverLife = sparkles.colorOverLifetime;
+            colorOverLife.enabled = true;
+            var gradient = new Gradient();
+            gradient.SetKeys(
+                new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(new Color(1f, 0.82f, 0.4f), 1f) },
+                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.25f), new GradientAlphaKey(0f, 1f) });
+            colorOverLife.color = gradient;
+            hint.SetActive(false);
+            return hint;
         }
 
         // ------------------------------------------------------------------ Audio / FX

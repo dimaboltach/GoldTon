@@ -25,6 +25,17 @@ namespace GoldTon.Player
         private const string TextRemoveStatus = "Убрать желоб";
         private const string TextRemoveAction = "Убрать";
         private const string TextCancelAction = "Отмена";
+        private const string MessageHeapDumped = "Порода высыпана в кучу";
+        private const string MessageShovelLocked = "Лопата откроется после цели «Промыть по-настоящему»";
+        private const string MessageFishFar = "Подойдите ближе к золотой рыбке";
+
+        private static readonly string[] LockedSlotMessages =
+        {
+            "Эжектор откроется в Акте 2",
+            "Гидромонитор откроется в Акте 2",
+            "Гидрофреза откроется в Акте 3",
+            "Драга откроется в Акте 4"
+        };
 
         private sealed class HudDraft
         {
@@ -108,6 +119,7 @@ namespace GoldTon.Player
         private struct AimInfo
         {
             public bool HasHit;
+            public Vector3 HitPoint;
             public float Distance;
             public int DepositIndex;
             public int CellIndex;
@@ -115,6 +127,9 @@ namespace GoldTon.Player
             public NuggetView Nugget;
             public SluiceAnchorView Pad;
             public bool HasInstalledSluice;
+            public bool HasHeap;
+            public int HeapIndex;
+            public bool IsFish;
         }
 
         private GameSession _session;
@@ -134,6 +149,13 @@ namespace GoldTon.Player
         private InputAction _slot1Action;
         private InputAction _slot2Action;
         private InputAction _slot3Action;
+        private InputAction _slot4Action;
+        private InputAction _slot5Action;
+        private InputAction _slot6Action;
+        private InputAction _slot7Action;
+        private InputAction _crownQAction;
+        private InputAction _crownFAction;
+        private InputAction _crownRAction;
 
         private readonly HudDraft _draft = new HudDraft();
         private ToolId _lastTool = ToolId.Hands;
@@ -144,18 +166,25 @@ namespace GoldTon.Player
         private float _panProgressSeconds;
         private int _panDepositIndex = -1;
         private int _panCellIndex = -1;
+        private bool _panFromRich;
+        private bool _panFromHeap;
+        private Vector3 _panHeapPosition;
 
         private bool _shovelHasLoad;
         private long _shovelLoadGoldDg;
+        private int _shovelLoadPortions;
+        private bool _shovelFromRich;
         private float _digProgressSeconds;
         private int _digDepositIndex = -1;
         private int _digCellIndex = -1;
+        private int _digHeapIndex = -1;
 
         private NuggetView _pickupNugget;
         private float _pickupProgressSeconds;
 
         private string _messageText;
         private float _messageSecondsRemaining;
+        private bool _waitForPrimaryRelease;
 
         public bool HasShovelLoad => _shovelHasLoad;
 
@@ -197,9 +226,29 @@ namespace GoldTon.Player
             _slot1Action = new InputAction("Slot1", InputActionType.Button, "<Keyboard>/1");
             _slot2Action = new InputAction("Slot2", InputActionType.Button, "<Keyboard>/2");
             _slot3Action = new InputAction("Slot3", InputActionType.Button, "<Keyboard>/3");
+            _slot4Action = new InputAction("Slot4", InputActionType.Button, "<Keyboard>/4");
+            _slot5Action = new InputAction("Slot5", InputActionType.Button, "<Keyboard>/5");
+            _slot6Action = new InputAction("Slot6", InputActionType.Button, "<Keyboard>/6");
+            _slot7Action = new InputAction("Slot7", InputActionType.Button, "<Keyboard>/7");
+            _crownQAction = new InputAction("CrownQ", InputActionType.Button, "<Keyboard>/q");
+            _crownFAction = new InputAction("CrownF", InputActionType.Button, "<Keyboard>/f");
+            _crownRAction = new InputAction("CrownR", InputActionType.Button, "<Keyboard>/r");
 
             EnableActions();
             _isInitialized = true;
+        }
+
+        /// <summary>
+        /// Exposes the unfinished pan portion source so the save snapshot can return it (GDD 8.2, 14.2).
+        /// </summary>
+        public bool TryGetActivePanPortionSource(out bool fromHeap, out int depositIndex, out int cellIndex, out Vector3 heapPosition, out long portionGoldDg)
+        {
+            fromHeap = _panFromHeap;
+            depositIndex = _panDepositIndex;
+            cellIndex = _panCellIndex;
+            heapPosition = _panHeapPosition;
+            portionGoldDg = _panPortionGoldDg;
+            return _panPortionActive && _panPortionGoldDg > 0L;
         }
 
         public void Tick(float deltaTime)
@@ -274,7 +323,49 @@ namespace GoldTon.Player
 
             if (_slot3Action.WasPressedThisFrame())
             {
-                _session.SelectTool(ToolId.Shovel);
+                if (_session.IsToolUnlocked(ToolId.Shovel))
+                {
+                    _session.SelectTool(ToolId.Shovel);
+                }
+                else
+                {
+                    _session.Notify(MessageShovelLocked);
+                }
+            }
+
+            if (_slot4Action.WasPressedThisFrame())
+            {
+                _session.Notify(LockedSlotMessages[0]);
+            }
+
+            if (_slot5Action.WasPressedThisFrame())
+            {
+                _session.Notify(LockedSlotMessages[1]);
+            }
+
+            if (_slot6Action.WasPressedThisFrame())
+            {
+                _session.Notify(LockedSlotMessages[2]);
+            }
+
+            if (_slot7Action.WasPressedThisFrame())
+            {
+                _session.Notify(LockedSlotMessages[3]);
+            }
+
+            if (_crownQAction.WasPressedThisFrame())
+            {
+                _session.TryActivateCrown(0);
+            }
+
+            if (_crownFAction.WasPressedThisFrame())
+            {
+                _session.TryActivateCrown(1);
+            }
+
+            if (_crownRAction.WasPressedThisFrame())
+            {
+                _session.TryActivateCrown(2);
             }
 
             Vector2 scroll = _scrollAction.ReadValue<Vector2>();
@@ -402,6 +493,20 @@ namespace GoldTon.Player
         {
             _draft.Reset();
 
+            // After dumping a shovel load the still-held LMB must not instantly start digging the new heap.
+            if (_waitForPrimaryRelease)
+            {
+                if (!_primaryAction.IsPressed())
+                {
+                    _waitForPrimaryRelease = false;
+                }
+                else
+                {
+                    ReportDraft();
+                    return;
+                }
+            }
+
             if (_interactAction.WasPressedThisFrame() && aim.HasInstalledSluice)
             {
                 if (_session.CollectSluiceConcentrate() > 0)
@@ -435,10 +540,36 @@ namespace GoldTon.Player
         private void TickHands(AimInfo aim, float deltaTime)
         {
             ResetDig();
+
+            // Golden fish (GDD 6.5): hands only, within 2.5 m, LMB while aiming at it during the catch window.
+            if (aim.IsFish && _session.FishEvent != null && _session.FishEvent.IsActive)
+            {
+                _pickupNugget = null;
+                _pickupProgressSeconds = 0f;
+                _draft.IsHand = true;
+                float fishDistance = InteractionRules.HorizontalDistance(GetPlayerPosition(), _session.FishPosition);
+                if (fishDistance <= _session.FishCatchRangeMeters)
+                {
+                    _draft.SetSimpleRow(new HudHintRow(HudHintSegment.KeyText("ЛКМ", "Поймать золотую рыбку")));
+                    if (_primaryAction.WasPressedThisFrame())
+                    {
+                        _session.TryCatchFish();
+                        _draft.IsHand = false;
+                        _draft.ClearHint();
+                    }
+                }
+                else
+                {
+                    _draft.SetSimpleRow(new HudHintRow(HudHintSegment.PlainText(MessageFishFar)));
+                }
+
+                return;
+            }
+
             bool canPickup = aim.Nugget != null
                 && aim.Nugget.isActiveAndEnabled
                 && !aim.Nugget.IsCollected
-                && InteractionRules.CanPickupNugget(GetPlayerPosition(), aim.Nugget.transform.position, _session.Progression.PickupRadiusMeters);
+                && InteractionRules.CanPickupNugget(GetPlayerPosition(), aim.Nugget.transform.position, _session.PickupRadiusMeters);
 
             if (!canPickup)
             {
@@ -464,7 +595,7 @@ namespace GoldTon.Player
             }
 
             _pickupProgressSeconds += deltaTime;
-            if (_pickupProgressSeconds >= _session.Progression.PickupSeconds)
+            if (_pickupProgressSeconds >= _session.PickupSeconds)
             {
                 _session.TryCollectNugget(aim.Nugget);
                 _pickupNugget = null;
@@ -481,21 +612,30 @@ namespace GoldTon.Player
 
             Vector3 playerPosition = GetPlayerPosition();
             bool isNearWater = InteractionRules.IsNearWater(_waterArea, playerPosition, _balance.WaterRangeMeters);
+            bool hasDepositTarget = aim.HasDepositCell && !_session.GetCell(aim.DepositIndex, aim.CellIndex).IsEmpty;
+            bool hasHeapTarget = aim.HasHeap && aim.HeapIndex >= 0 && aim.HeapIndex < _session.Heaps.Count;
+            bool hasTarget = hasDepositTarget || hasHeapTarget;
 
             if (_secondaryAction.WasPressedThisFrame() && _panPortionActive)
             {
                 ReturnPanPortion();
             }
 
-            bool hasTargetCell = aim.HasDepositCell && !_session.GetCell(aim.DepositIndex, aim.CellIndex).IsEmpty;
-            if (!_panPortionActive && hasTargetCell && isNearWater && _primaryAction.IsPressed())
+            if (!_panPortionActive && hasTarget && isNearWater && _primaryAction.IsPressed())
             {
-                TryStartPanPortion(aim.DepositIndex, aim.CellIndex);
+                if (hasHeapTarget)
+                {
+                    TryStartPanPortionFromHeap(aim.HeapIndex);
+                }
+                else
+                {
+                    TryStartPanPortion(aim.DepositIndex, aim.CellIndex);
+                }
             }
 
             if (_panPortionActive)
             {
-                float duration = _session.Progression.PanWashSeconds;
+                float duration = _session.PanWashSeconds;
                 float progress = Mathf.Clamp01(_panProgressSeconds / duration);
 
                 if (!isNearWater)
@@ -515,14 +655,13 @@ namespace GoldTon.Player
 
                     if (_panProgressSeconds >= duration)
                     {
-                        _session.CreditPanGold(_panPortionGoldDg);
-                        _panPortionActive = false;
-                        _panPortionGoldDg = 0L;
-                        _panProgressSeconds = 0f;
-                        _panDepositIndex = -1;
-                        _panCellIndex = -1;
+                        _session.CreditPanGold(_panPortionGoldDg, _panFromRich);
+                        DiscardPanPortion();
 
-                        if (hasTargetCell && _primaryAction.IsPressed() && TryStartPanPortion(aim.DepositIndex, aim.CellIndex))
+                        bool startedNext = hasHeapTarget
+                            ? TryStartPanPortionFromHeap(aim.HeapIndex)
+                            : TryStartPanPortion(aim.DepositIndex, aim.CellIndex);
+                        if (hasTarget && _primaryAction.IsPressed() && startedNext)
                         {
                             _draft.IsRing = true;
                             _draft.RingProgress = 0f;
@@ -533,7 +672,7 @@ namespace GoldTon.Player
 
                         _draft.IsRing = false;
                         _draft.IsWashLabel = false;
-                        if (hasTargetCell)
+                        if (hasTarget)
                         {
                             _draft.SetSimpleRow(new HudHintRow(HudHintSegment.KeyText("ЛКМ", "зачерпнуть")));
                         }
@@ -551,7 +690,7 @@ namespace GoldTon.Player
                 return;
             }
 
-            if (hasTargetCell)
+            if (hasTarget)
             {
                 if (!isNearWater)
                 {
@@ -573,10 +712,9 @@ namespace GoldTon.Player
                 ResetDig();
                 if (_primaryAction.WasPressedThisFrame() && _shovelHasLoad)
                 {
-                    if (_session.TryAddSluiceLoad(_shovelLoadGoldDg))
+                    if (_session.TryAddSluiceLoad(_shovelLoadGoldDg, _shovelFromRich))
                     {
-                        _shovelHasLoad = false;
-                        _shovelLoadGoldDg = 0L;
+                        ClearShovelLoad();
                         ClearMessage();
                     }
                     else
@@ -593,6 +731,21 @@ namespace GoldTon.Player
             {
                 ResetDig();
                 _draft.SetWarningRow(MessageShovelFull);
+                _draft.Rows.Add(new HudHintRow(HudHintSegment.KeyText("ЛКМ", "высыпать в кучу")));
+                if (_primaryAction.WasPressedThisFrame() && aim.HasHit && !aim.HasDepositCell && aim.Pad == null && !aim.IsFish && aim.Nugget == null)
+                {
+                    _session.DumpHeap(aim.HitPoint, _shovelLoadGoldDg, Mathf.Max(1, _shovelLoadPortions), out _);
+                    ClearShovelLoad();
+                    ShowMessage(MessageHeapDumped);
+                    _waitForPrimaryRelease = true;
+                }
+
+                return;
+            }
+
+            if (aim.HasHeap)
+            {
+                TickShovelFromHeap(aim, deltaTime);
                 return;
             }
 
@@ -615,11 +768,12 @@ namespace GoldTon.Player
             {
                 _digDepositIndex = aim.DepositIndex;
                 _digCellIndex = aim.CellIndex;
+                _digHeapIndex = -1;
                 _digProgressSeconds = 0f;
             }
 
             _digProgressSeconds += deltaTime;
-            float duration = _session.Progression.ShovelDigSeconds;
+            float duration = _session.ShovelDigSeconds;
             _draft.IsRing = true;
             _draft.RingProgress = Mathf.Clamp01(_digProgressSeconds / duration);
 
@@ -628,16 +782,74 @@ namespace GoldTon.Player
                 return;
             }
 
-            long goldDg = _session.TakeShovelLoadFromCell(aim.DepositIndex, aim.CellIndex, out _);
+            long goldDg = _session.TakeShovelLoadFromCell(aim.DepositIndex, aim.CellIndex, out int portionsTaken);
             ResetDig();
             if (goldDg > 0)
             {
                 _shovelHasLoad = true;
                 _shovelLoadGoldDg = goldDg;
+                _shovelLoadPortions = Mathf.Max(1, portionsTaken);
+                _shovelFromRich = _session.Deposits[aim.DepositIndex].IsRich;
                 _draft.IsRing = false;
                 _draft.RingProgress = 0f;
                 _draft.SetWarningRow(MessageShovelFull);
+                _draft.Rows.Add(new HudHintRow(HudHintSegment.KeyText("ЛКМ", "высыпать в кучу")));
             }
+        }
+
+        private void TickShovelFromHeap(AimInfo aim, float deltaTime)
+        {
+            if (!InteractionRules.IsWithinRange(aim.Distance, _balance.ShovelRangeMeters))
+            {
+                ResetDig();
+                return;
+            }
+
+            _draft.SetSimpleRow(new HudHintRow(HudHintSegment.KeyText("ЛКМ", "копнуть")));
+            if (!_primaryAction.IsPressed())
+            {
+                ResetDig();
+                return;
+            }
+
+            if (_digHeapIndex != aim.HeapIndex)
+            {
+                _digDepositIndex = -1;
+                _digCellIndex = -1;
+                _digHeapIndex = aim.HeapIndex;
+                _digProgressSeconds = 0f;
+            }
+
+            _digProgressSeconds += deltaTime;
+            float duration = _session.ShovelDigSeconds;
+            _draft.IsRing = true;
+            _draft.RingProgress = Mathf.Clamp01(_digProgressSeconds / duration);
+            if (_digProgressSeconds < duration)
+            {
+                return;
+            }
+
+            long goldDg = _session.TakeShovelLoadFromHeap(aim.HeapIndex, out int portionsTaken);
+            ResetDig();
+            if (goldDg > 0L)
+            {
+                _shovelHasLoad = true;
+                _shovelLoadGoldDg = goldDg;
+                _shovelLoadPortions = Mathf.Max(1, portionsTaken);
+                _shovelFromRich = false;
+                _draft.IsRing = false;
+                _draft.RingProgress = 0f;
+                _draft.SetWarningRow(MessageShovelFull);
+                _draft.Rows.Add(new HudHintRow(HudHintSegment.KeyText("ЛКМ", "высыпать в кучу")));
+            }
+        }
+
+        private void ClearShovelLoad()
+        {
+            _shovelHasLoad = false;
+            _shovelLoadGoldDg = 0L;
+            _shovelLoadPortions = 0;
+            _shovelFromRich = false;
         }
 
         private void ApplySluiceCard()
@@ -716,6 +928,7 @@ namespace GoldTon.Player
             }
 
             aim.HasHit = true;
+            aim.HitPoint = hit.point;
             aim.Distance = hit.distance;
 
             if (hit.collider.TryGetComponent(out NuggetView nugget))
@@ -749,6 +962,25 @@ namespace GoldTon.Player
             if (sluice != null && sluice == _sluiceView && _sluiceView.IsInstalled)
             {
                 aim.HasInstalledSluice = true;
+                return aim;
+            }
+
+            HeapView heap = hit.collider.GetComponentInParent<HeapView>();
+            if (heap != null)
+            {
+                int heapIndex = _session.GetHeapIndex(heap);
+                if (heapIndex >= 0)
+                {
+                    aim.HasHeap = true;
+                    aim.HeapIndex = heapIndex;
+                    return aim;
+                }
+            }
+
+            FishView fish = hit.collider.GetComponentInParent<FishView>();
+            if (fish != null && _session.FishEvent != null && _session.FishEvent.IsActive)
+            {
+                aim.IsFish = true;
             }
 
             return aim;
@@ -767,12 +999,38 @@ namespace GoldTon.Player
             _panProgressSeconds = 0f;
             _panDepositIndex = depositIndex;
             _panCellIndex = cellIndex;
+            _panFromRich = depositIndex >= 0 && depositIndex < _session.Deposits.Length && _session.Deposits[depositIndex].IsRich;
+            _panFromHeap = false;
+            _panHeapPosition = Vector3.zero;
+            return true;
+        }
+
+        private bool TryStartPanPortionFromHeap(int heapIndex)
+        {
+            long goldDg = _session.TakePanPortionFromHeap(heapIndex, out Vector3 heapPosition);
+            if (goldDg <= 0L)
+            {
+                return false;
+            }
+
+            _panPortionActive = true;
+            _panPortionGoldDg = goldDg;
+            _panProgressSeconds = 0f;
+            _panDepositIndex = -1;
+            _panCellIndex = -1;
+            _panFromRich = false;
+            _panFromHeap = true;
+            _panHeapPosition = heapPosition;
             return true;
         }
 
         private void ReturnPanPortion()
         {
-            if (_panDepositIndex >= 0 && _panCellIndex >= 0)
+            if (_panFromHeap)
+            {
+                _session.ReturnPanPortionToHeap(_panHeapPosition, _panPortionGoldDg);
+            }
+            else if (_panDepositIndex >= 0 && _panCellIndex >= 0)
             {
                 _session.ReturnPanPortionToCell(_panDepositIndex, _panCellIndex);
             }
@@ -787,6 +1045,9 @@ namespace GoldTon.Player
             _panProgressSeconds = 0f;
             _panDepositIndex = -1;
             _panCellIndex = -1;
+            _panFromRich = false;
+            _panFromHeap = false;
+            _panHeapPosition = Vector3.zero;
         }
 
         private Vector3 GetPlayerPosition()
@@ -805,6 +1066,7 @@ namespace GoldTon.Player
             _digProgressSeconds = 0f;
             _digDepositIndex = -1;
             _digCellIndex = -1;
+            _digHeapIndex = -1;
         }
 
         private void ResetPickup()
@@ -876,6 +1138,13 @@ namespace GoldTon.Player
             _slot1Action?.Enable();
             _slot2Action?.Enable();
             _slot3Action?.Enable();
+            _slot4Action?.Enable();
+            _slot5Action?.Enable();
+            _slot6Action?.Enable();
+            _slot7Action?.Enable();
+            _crownQAction?.Enable();
+            _crownFAction?.Enable();
+            _crownRAction?.Enable();
         }
 
         private void DisableActions()
@@ -889,6 +1158,13 @@ namespace GoldTon.Player
             _slot1Action?.Disable();
             _slot2Action?.Disable();
             _slot3Action?.Disable();
+            _slot4Action?.Disable();
+            _slot5Action?.Disable();
+            _slot6Action?.Disable();
+            _slot7Action?.Disable();
+            _crownQAction?.Disable();
+            _crownFAction?.Disable();
+            _crownRAction?.Disable();
         }
 
         private void DisposeActions()
@@ -902,6 +1178,13 @@ namespace GoldTon.Player
             _slot1Action?.Dispose();
             _slot2Action?.Dispose();
             _slot3Action?.Dispose();
+            _slot4Action?.Dispose();
+            _slot5Action?.Dispose();
+            _slot6Action?.Dispose();
+            _slot7Action?.Dispose();
+            _crownQAction?.Dispose();
+            _crownFAction?.Dispose();
+            _crownRAction?.Dispose();
         }
 
         private void OnEnable()

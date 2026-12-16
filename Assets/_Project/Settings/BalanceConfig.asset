@@ -23,12 +23,12 @@ MonoBehaviour:
   _shovelDigSeconds: 1.2
   _shovelLoadPortions: 2
   _shovelRangeMeters: 2.2
-  _depositColumns: 6
-  _depositRows: 4
+  _depositColumns: 10
+  _depositRows: 5
   _cellPortionsMin: 3
   _cellPortionsMax: 4
-  _cellPortionGoldMinDg: 18
-  _cellPortionGoldMaxDg: 25
+  _cellPortionGoldMinDg: 20
+  _cellPortionGoldMaxDg: 26
   _sluiceCapacityLoads: 5
   _sluiceWashSeconds: 12
   _interactionRangeMeters: 3
@@ -43,3 +43,37 @@ MonoBehaviour:
   _goalPanGoldDg: 500
   _goalSluiceLoads: 3
   _crownBranchPoints: 4
+  _xpPerNugget: 20
+  _xpFirstToolUse: 30
+  _xpRichNest: 50
+  _xpFishBase: 40
+  _xpCloseVerkhovye: 100
+  _fishCatchWindowSeconds: 10
+  _fishInitialDelaySeconds: 12
+  _fishReturnDelaySeconds: 60
+  _fishCatchRangeMeters: 2.5
+  _fishAppearMinDistance: 6
+  _fishAppearMaxDistance: 10
+  _feverSeconds: 20
+  _crownSpeedBonusBp: 3000
+  _crownSpeedSeconds: 8
+  _crownSpeedCooldownSeconds: 60
+  _crownSenseSeconds: 4
+  _crownSenseCooldownSeconds: 25
+  _crownSenseRadiusMeters: 8
+  _crownBreathBonusBp: 3500
+  _crownBreathSeconds: 8
+  _crownBreathCooldownSeconds: 45
+  _holdDurationBonusBpPerRank: 1500
+  _panMiniNuggetChanceBp: 600
+  _panMiniNuggetGoldMinDg: 20
+  _panMiniNuggetGoldMaxDg: 30
+  _maxHeaps: 3
+  _heapMergeRadiusMeters: 2.5
+  _richCellPortionsMin: 3
+  _richCellPortionsMax: 4
+  _richPortionGoldMinDg: 45
+  _richPortionGoldMaxDg: 60
+  _richNuggetsCount: 6
+  _richNuggetGoldMinDg: 20
+  _richNuggetGoldMaxDg: 50

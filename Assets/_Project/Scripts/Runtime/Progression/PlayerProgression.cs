@@ -509,6 +509,78 @@ namespace GoldTon.Progression
             return true;
         }
 
+        /// <summary>
+        /// Grants one skill point for closing the Verkhovye (GDD 9.1: +1 point on top of the 5 level points).
+        /// </summary>
+        public void GrantBonusPoint()
+        {
+            _earnedPoints++;
+            Changed?.Invoke();
+        }
+
+        // ------------------------------------------------------------------ Additional derived outputs
+
+        public int HoldDurationBonusBp => _skillRanks[12] * Math.Max(0, _balance.HoldDurationBonusBpPerRank);
+
+        public int LuckGoldBp => _skillRanks[8] * 1000;
+
+        public int PanMiniNuggetChanceBonusBp => _skillRanks[6] * 2500;
+
+        public int FisherXpBonusBp => _skillRanks[7] * 2500;
+
+        public int FisherDelayReductionBp => _skillRanks[7] * 2500;
+
+        public int WaterSlowdownReductionBp => _skillRanks[10] * 2000;
+
+        public bool IsCrownLearned(int crownIndex)
+        {
+            return crownIndex >= 0 && crownIndex < SkillCount && GetSkillDef(crownIndex).IsCrown && _skillRanks[crownIndex] > 0;
+        }
+
+        public int GoldXpApplied => _goldXpApplied;
+
+        public int[] GetUpgradeLevelsSnapshot()
+        {
+            var copy = new int[UpgradeCount];
+            Array.Copy(_upgradeLevels, copy, copy.Length);
+            return copy;
+        }
+
+        public int[] GetSkillRanksSnapshot()
+        {
+            var copy = new int[SkillCount];
+            Array.Copy(_skillRanks, copy, copy.Length);
+            return copy;
+        }
+
+        /// <summary>Restores a saved progression state; out-of-range values are clamped and unknown entries skipped.</summary>
+        public void RestoreState(int xp, int level, int earnedPoints, int spentPoints, int goldXpApplied, int[] upgradeLevels, int[] skillRanks)
+        {
+            _level = Math.Max(1, Math.Min(level, MaxLevel));
+            int cap = _thresholds[_thresholds.Length - 1];
+            _xp = Math.Max(0, Math.Min(xp, cap));
+            _earnedPoints = Math.Max(0, earnedPoints);
+            _goldXpApplied = Math.Max(0, goldXpApplied);
+
+            for (int i = 0; i < UpgradeCount; i++)
+            {
+                int value = upgradeLevels != null && i < upgradeLevels.Length ? upgradeLevels[i] : 0;
+                _upgradeLevels[i] = Math.Max(0, Math.Min(value, UpgradeMaxLevel));
+            }
+
+            int spent = 0;
+            for (int i = 0; i < SkillCount; i++)
+            {
+                int value = skillRanks != null && i < skillRanks.Length ? skillRanks[i] : 0;
+                _skillRanks[i] = Math.Max(0, Math.Min(value, SkillCatalog[i].MaxRank));
+                spent += _skillRanks[i];
+            }
+
+            _spentPoints = Math.Max(0, Math.Min(spent, _earnedPoints));
+            RecalculateBonuses();
+            Changed?.Invoke();
+        }
+
         // ------------------------------------------------------------------ Bonuses
 
         private void RecalculateBonuses()

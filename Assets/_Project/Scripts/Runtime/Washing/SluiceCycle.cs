@@ -111,8 +111,59 @@ namespace GoldTon.Washing
                     return 0f;
                 }
 
-                return _washSeconds > 0f ? Math.Max(0f, 1f - (active.RemainingSeconds / _washSeconds)) : 0f;
+                float value = _washSeconds > 0f ? 1f - (active.RemainingSeconds / _washSeconds) : 0f;
+                return Math.Min(1f, Math.Max(0f, value));
             }
+        }
+
+        /// <summary>Read-only view of a load for saving.</summary>
+        public void GetLoad(int index, out long goldDg, out float remainingSeconds, out bool isWashed)
+        {
+            if (index < 0 || index >= _loads.Count)
+            {
+                goldDg = 0L;
+                remainingSeconds = 0f;
+                isWashed = false;
+                return;
+            }
+
+            Load load = _loads[index];
+            goldDg = load.GoldDg;
+            remainingSeconds = load.RemainingSeconds;
+            isWashed = load.IsWashed;
+        }
+
+        /// <summary>Restores one saved load (order matters: loads are washed sequentially).</summary>
+        public void RestoreLoad(long goldDg, float remainingSeconds, bool isWashed)
+        {
+            if (goldDg <= 0L || _loads.Count >= _capacity)
+            {
+                return;
+            }
+
+            bool washed = isWashed || remainingSeconds <= 0f;
+            _loads.Add(new Load
+            {
+                GoldDg = goldDg,
+                RemainingSeconds = washed ? 0f : Math.Min(remainingSeconds, _washSeconds),
+                IsWashed = washed
+            });
+            if (washed)
+            {
+                ConcentrateDg += goldDg;
+            }
+        }
+
+        public void RestoreCounters(int washedLoadsCount)
+        {
+            WashedLoadsCount = Math.Max(0, washedLoadsCount);
+        }
+
+        public void ClearLoads()
+        {
+            _loads.Clear();
+            ConcentrateDg = 0L;
+            WashedLoadsCount = 0;
         }
 
         public bool TryAddLoad(long goldDg)

@@ -23,6 +23,14 @@ namespace GoldTon.Tests.PlayMode
     {
         private static readonly Vector2 MouseCenter = new Vector2(800f, 450f);
 
+        // Standing spots and aim targets for the stage 3.2 world layout (deposits at x = -6.0, 2.9, 11.8, z = 0.63;
+        // pads at z = -2.2; mid deposit cell 0 top at (-0.475, 0.32, -0.87); east deposit cell 0 top at (8.425, 0.32, -0.87)).
+        private static readonly Vector3 GapWestFeet = new Vector3(-1.55f, 0.02f, 1.0f);
+        private static readonly Vector3 MidCell0Top = new Vector3(-0.475f, 0.32f, -0.87f);
+        private static readonly Vector3 Pad1LookFrom = new Vector3(-1.2f, 0.02f, -4.1f);
+        private static readonly Vector3 Pad1Target = new Vector3(-1.2f, 0.15f, -2.2f);
+        private static readonly Vector3 SluiceOnPad1Target = new Vector3(-1.2f, 0.45f, -2.2f);
+
         private GameSession _session;
         private FirstPersonWalker _walker;
         private Camera _camera;
@@ -37,10 +45,7 @@ namespace GoldTon.Tests.PlayMode
         [UnitySetUp]
         public IEnumerator SetUp()
         {
-            Time.timeScale = 1f;
-
-            // Batch-mode play tests have no focused window: keep simulated devices enabled, route
-            // keyboard/pointer events to the game and process queued events explicitly.
+            PlayModeTestUtils.CleanPersistentState();
             _previousBackgroundBehavior = InputSystem.settings.backgroundBehavior;
             _previousUpdateMode = InputSystem.settings.updateMode;
             _previousEditorBehavior = InputSystem.settings.editorInputBehaviorInPlayMode;
@@ -87,13 +92,18 @@ namespace GoldTon.Tests.PlayMode
             InputSystem.settings.backgroundBehavior = _previousBackgroundBehavior;
             InputSystem.settings.editorInputBehaviorInPlayMode = _previousEditorBehavior;
             _walker?.UnlockCursor();
+            PlayModeTestUtils.CleanPersistentState();
             yield return null;
         }
 
         [UnityTest]
         public IEnumerator BuildMode_InstallsSluiceOnAimedPad_WithPreviewAndHints()
         {
-            PlacePlayer(new Vector3(-1.2f, 0.05f, -2.6f), 0f, -35f);
+            PlayModeTestUtils.UnlockShovelAndSluice(_session);
+            yield return null;
+            yield return null;
+
+            PlacePlayerLookingAt(Pad1LookFrom, Pad1Target);
             yield return null;
             yield return null;
 
@@ -123,16 +133,16 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(buildState.HintRows[0].Segments[2].Text, Is.EqualTo("Отмена"));
             Assert.That(_session.Anchors[0].transform.Find("Highlight").gameObject.activeSelf, Is.True);
             Assert.That(_session.SluiceView.transform.Find("Ghost").gameObject.activeSelf, Is.True, "Ghost must be shown on the aimed pad.");
-            Assert.That(_root.Q<Label>("coins-value").text, Is.EqualTo("0"));
+            Assert.That(_root.Q<Label>("coins-value").text, Is.EqualTo(HudFormatting.FormatInteger(_session.Coins)));
 
             // Move the preview away: the ghost hides when no pad is aimed.
-            PlacePlayer(new Vector3(-1.2f, 0.05f, -2.6f), 0f, 20f);
+            PlacePlayerLookingAt(Pad1LookFrom, Pad1LookFrom + new Vector3(0f, _session.Balance.EyeHeight, 0f) + (Vector3.back * 3f));
             yield return null;
             yield return null;
             Assert.That(_session.SluiceView.transform.Find("Ghost").gameObject.activeSelf, Is.False, "Ghost must hide when no pad is aimed.");
 
             // Aim back and place with LMB.
-            PlacePlayer(new Vector3(-1.2f, 0.05f, -2.6f), 0f, -35f);
+            PlacePlayerLookingAt(Pad1LookFrom, Pad1Target);
             yield return null;
             yield return null;
             Assert.That(_session.SluiceView.transform.Find("Ghost").gameObject.activeSelf, Is.True);
@@ -161,6 +171,9 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.IsMenuOpen, Is.False);
             Assert.That(Time.timeScale, Is.EqualTo(1f));
             Assert.That(_session.Walker.IsCursorLocked, Is.True);
+
+            // Aim at the installed sluice: the "empty sluice" card appears.
+            PlacePlayerLookingAt(Pad1LookFrom, SluiceOnPad1Target);
             yield return null;
             yield return null;
 
@@ -178,12 +191,12 @@ namespace GoldTon.Tests.PlayMode
         {
             _session.SelectTool(ToolId.Pan);
 
-            // Stand near the river, aim at cell 0 of the sand deposit.
-            PlacePlayer(new Vector3(-0.15f, 0.05f, 0.6f), 124f, -45.9f);
+            // Stand in the gap between the west and mid deposits near the water, aim at cell 0 of the mid deposit.
+            PlacePlayerLookingAt(GapWestFeet, MidCell0Top);
             yield return null;
             yield return null;
 
-            DepositCell before = _session.GetCell(0, 0);
+            DepositCell before = _session.GetCell(1, 0);
             Assert.That(before.PortionsRemaining, Is.GreaterThan(0));
             long expectedDg = before.PortionGoldDg;
 
@@ -199,7 +212,7 @@ namespace GoldTon.Tests.PlayMode
             yield return null;
 
             Assert.That(_session.PlayerTools.HasPanPortion, Is.True, "Holding LMB on a deposit cell must take a portion.");
-            Assert.That(_session.GetCell(0, 0).PortionsRemaining, Is.EqualTo(before.PortionsRemaining - 1));
+            Assert.That(_session.GetCell(1, 0).PortionsRemaining, Is.EqualTo(before.PortionsRemaining - 1));
 
             // Hold for ~2.4 game seconds (0.6 real seconds at x4), then release.
             float realUntil = Time.realtimeSinceStartup + 0.6f;
@@ -255,12 +268,12 @@ namespace GoldTon.Tests.PlayMode
 
             // LMB stayed held through completion: the next portion of the same cell was taken automatically
             // and is now paused until the player holds LMB again or discards it with RMB.
-            Assert.That(_session.GetCell(0, 0).PortionsRemaining, Is.EqualTo(before.PortionsRemaining - 2));
+            Assert.That(_session.GetCell(1, 0).PortionsRemaining, Is.EqualTo(before.PortionsRemaining - 2));
             Assert.That(_session.PlayerTools.HasPanPortion, Is.True);
-            int remainingAfterRelease = _session.GetCell(0, 0).PortionsRemaining;
+            int remainingAfterRelease = _session.GetCell(1, 0).PortionsRemaining;
             float pausedAfterBuy = _session.CurrentHudState.RingProgress;
             yield return new WaitForSecondsRealtime(0.2f);
-            Assert.That(_session.GetCell(0, 0).PortionsRemaining, Is.EqualTo(remainingAfterRelease), "No more portions are taken while LMB is released.");
+            Assert.That(_session.GetCell(1, 0).PortionsRemaining, Is.EqualTo(remainingAfterRelease), "No more portions are taken while LMB is released.");
             Assert.That(_session.CurrentHudState.RingProgress, Is.EqualTo(pausedAfterBuy).Within(0.002f), "The auto-started portion must not progress while LMB is released.");
             Assert.That(_session.TotalGoldDg, Is.EqualTo(expectedDg));
         }
@@ -270,8 +283,10 @@ namespace GoldTon.Tests.PlayMode
         {
             _session.SelectTool(ToolId.Pan);
 
-            // Far from the water: only the warning is shown, no portion is taken.
-            PlacePlayer(new Vector3(-0.2f, 0.05f, -2.7f), 21.8f, -29f);
+            // Far from the water (> 3 m from the river edge, z = -1.75): only the warning is shown, no portion is taken.
+            Vector3 farFeet = new Vector3(-8.625f, 0.02f, -1.75f);
+            Vector3 farCellTop = new Vector3(-8.625f, 0.32f, -0.87f);
+            PlacePlayerLookingAt(farFeet, farCellTop);
             yield return null;
             yield return null;
 
@@ -279,6 +294,7 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(farState.HintKind, Is.EqualTo(HudHintKind.Warning));
             Assert.That(farState.HintRows[0].Segments[0].Text, Is.EqualTo("Нужна вода"));
 
+            int portionsBeforeFar = _session.GetCell(0, 1).PortionsRemaining;
             QueueMouseButton(InputMouseButton.Left);
             yield return null;
             yield return null;
@@ -287,14 +303,14 @@ namespace GoldTon.Tests.PlayMode
             yield return null;
 
             Assert.That(_session.PlayerTools.HasPanPortion, Is.False, "Pan must not take a portion farther than 3 m from water.");
-            Assert.That(_session.GetCell(0, 0).PortionsRemaining, Is.EqualTo(3).Or.EqualTo(4).Or.EqualTo(2));
+            Assert.That(_session.GetCell(0, 1).PortionsRemaining, Is.EqualTo(portionsBeforeFar));
             long goldAtStart = _session.TotalGoldDg;
 
-            // Near the water: take a portion, then discard it with RMB.
-            PlacePlayer(new Vector3(-0.15f, 0.05f, 0.6f), 124f, -45.9f);
+            // Near the water: take a portion, then discard it with RMB (the portion returns to the cell).
+            PlacePlayerLookingAt(GapWestFeet, MidCell0Top);
             yield return null;
             yield return null;
-            int portionsBefore = _session.GetCell(0, 0).PortionsRemaining;
+            int portionsBefore = _session.GetCell(1, 0).PortionsRemaining;
 
             QueueMouseButton(InputMouseButton.Left);
             yield return null;
@@ -308,7 +324,7 @@ namespace GoldTon.Tests.PlayMode
 
             Assert.That(_session.PlayerTools.HasPanPortion, Is.False, "RMB must discard the unfinished portion.");
             Assert.That(_session.TotalGoldDg, Is.EqualTo(goldAtStart));
-            Assert.That(_session.GetCell(0, 0).PortionsRemaining, Is.EqualTo(portionsBefore), "The unwashed portion must return to the cell: the finite gold stock is not lost.");
+            Assert.That(_session.GetCell(1, 0).PortionsRemaining, Is.EqualTo(portionsBefore), "The unwashed portion must return to the cell: the finite gold stock is not lost.");
             HudState afterDiscard = _session.CurrentHudState;
             Assert.That(afterDiscard.IsRingVisible, Is.False);
             Assert.That(afterDiscard.HintRows[0].Segments[0].Text, Is.EqualTo("зачерпнуть"));
@@ -321,11 +337,14 @@ namespace GoldTon.Tests.PlayMode
             yield return null;
 
             _session.SelectTool(ToolId.Shovel);
-            PlacePlayer(new Vector3(7.275f, 0.05f, -1.6f), 0f, -42.3f);
+            // Stand in the gap between the mid and east deposits and aim at cell 0 of the east deposit.
+            Vector3 eastGapFeet = new Vector3(7.35f, 0.02f, -0.87f);
+            Vector3 eastCell0Top = new Vector3(8.425f, 0.32f, -0.87f);
+            PlacePlayerLookingAt(eastGapFeet, eastCell0Top);
             yield return null;
             yield return null;
 
-            DepositCell cellBefore = _session.GetCell(1, 0);
+            DepositCell cellBefore = _session.GetCell(2, 0);
             HudState aimState = _session.CurrentHudState;
             Assert.That(aimState.HintKind, Is.EqualTo(HudHintKind.Simple));
             Assert.That(aimState.HintRows[0].Segments[0].Key, Is.EqualTo("ЛКМ"));
@@ -359,7 +378,7 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.PlayerTools.HasShovelLoad, Is.True, "Holding LMB for 1.2 s must fill the shovel.");
             Assert.That(_session.PlayerTools.ShovelLoadGoldDg, Is.GreaterThan(0L));
             long loadDg = _session.PlayerTools.ShovelLoadGoldDg;
-            DepositCell cellAfter = _session.GetCell(1, 0);
+            DepositCell cellAfter = _session.GetCell(2, 0);
             int takenPortions = cellBefore.PortionsRemaining - cellAfter.PortionsRemaining;
             Assert.That(takenPortions, Is.InRange(1, 2));
             Assert.That(loadDg, Is.EqualTo(cellBefore.PortionGoldDg * takenPortions));
@@ -376,15 +395,16 @@ namespace GoldTon.Tests.PlayMode
             yield return null;
             Time.timeScale = 1f;
 
-            Assert.That(_session.GetCell(1, 0).PortionsRemaining, Is.EqualTo(cellAfter.PortionsRemaining), "A loaded shovel must not dig a second load.");
+            Assert.That(_session.GetCell(2, 0).PortionsRemaining, Is.EqualTo(cellAfter.PortionsRemaining), "A loaded shovel must not dig a second load.");
             Assert.That(_session.PlayerTools.ShovelLoadGoldDg, Is.EqualTo(loadDg));
             HudState fullShovel = _session.CurrentHudState;
             Assert.That(fullShovel.HintKind, Is.EqualTo(HudHintKind.Warning));
             Assert.That(fullShovel.HintRows[0].Segments[0].Text, Is.EqualTo("Лопата полна — загрузите в желоб"));
+            Assert.That(fullShovel.HintRows[1].Segments[0].Text, Is.EqualTo("высыпать в кучу"));
             Assert.That(fullShovel.IsRingVisible, Is.False);
 
             // Aim at the installed sluice and press LMB: the load goes into the sluice.
-            PlacePlayer(new Vector3(-1.2f, 0.05f, -2.6f), 0f, -35f);
+            PlacePlayerLookingAt(Pad1LookFrom, SluiceOnPad1Target);
             yield return null;
             yield return null;
 
@@ -423,12 +443,14 @@ namespace GoldTon.Tests.PlayMode
         public IEnumerator Sluice_WashesE_CollectsXRemoves_WithCardsAndGold()
         {
             InstallSluiceOnFirstPad();
+            long goldBefore = _session.TotalGoldDg;
+            long coinsBefore = _session.Coins;
             _session.SelectTool(ToolId.Shovel);
             long loadDg = _session.TakeShovelLoadFromCell(0, 0, out _);
             Assert.That(loadDg, Is.GreaterThan(0L));
             Assert.That(_session.TryAddSluiceLoad(loadDg), Is.True);
 
-            PlacePlayer(new Vector3(-1.2f, 0.05f, -2.6f), 0f, -35f);
+            PlacePlayerLookingAt(Pad1LookFrom, SluiceOnPad1Target);
             yield return null;
             yield return null;
 
@@ -457,12 +479,12 @@ namespace GoldTon.Tests.PlayMode
             // E collects the concentrate.
             yield return PressKey(Key.E);
 
-            Assert.That(_session.TotalGoldDg, Is.EqualTo(loadDg));
-            Assert.That(_session.Coins, Is.EqualTo(loadDg));
+            Assert.That(_session.TotalGoldDg, Is.EqualTo(goldBefore + loadDg));
+            Assert.That(_session.Coins, Is.EqualTo(coinsBefore + loadDg));
             Assert.That(_session.SluiceCycle.LoadCount, Is.EqualTo(0));
             Assert.That(_session.SluiceCycle.State, Is.EqualTo(SluiceState.Empty));
-            Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo(HudFormatting.FormatGrams(loadDg)));
-            Assert.That(_root.Q<Label>("coins-value").text, Is.EqualTo(HudFormatting.FormatInteger(loadDg)));
+            Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo(HudFormatting.FormatGrams(_session.TotalGoldDg)));
+            Assert.That(_root.Q<Label>("coins-value").text, Is.EqualTo(HudFormatting.FormatInteger(_session.Coins)));
 
             HudState emptyCard = _session.CurrentHudState;
             Assert.That(emptyCard.HintKind, Is.EqualTo(HudHintKind.Sluice));
@@ -484,7 +506,7 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(removeState.HintRows[0].Segments[2].Text, Is.EqualTo("Отмена"));
 
             // Look away: the hint explains that equipment must be aimed at.
-            PlacePlayer(new Vector3(-1.2f, 0.05f, -2.6f), 0f, 15f);
+            PlacePlayerLookingAt(Pad1LookFrom, Pad1LookFrom + new Vector3(0f, _session.Balance.EyeHeight, 0f) + (Vector3.back * 3f));
             yield return null;
             yield return null;
             Assert.That(_session.SluiceView.IsRemovalHighlighted, Is.False);
@@ -501,7 +523,7 @@ namespace GoldTon.Tests.PlayMode
             // X again, aim at the sluice and remove with LMB.
             yield return PressKey(Key.X);
             Assert.That(_session.IsRemoveMode, Is.True);
-            PlacePlayer(new Vector3(-1.2f, 0.05f, -2.6f), 0f, -35f);
+            PlacePlayerLookingAt(Pad1LookFrom, SluiceOnPad1Target);
             yield return null;
             yield return null;
             Assert.That(_session.CurrentHudState.HintStatus, Is.EqualTo("Убрать желоб"));
@@ -516,7 +538,7 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.SluiceView.IsRemovalHighlighted, Is.False);
             Assert.That(_session.CurrentHudState.HasHint, Is.False);
 
-            // B can build again on a free pad.
+            // X then Esc cancels remove mode before unlocking the cursor.
             yield return PressKey(Key.X);
             Assert.That(_session.IsRemoveMode, Is.True);
             yield return PressKey(Key.Escape);
@@ -528,6 +550,7 @@ namespace GoldTon.Tests.PlayMode
 
         private void InstallSluiceOnFirstPad()
         {
+            PlayModeTestUtils.UnlockShovelAndSluice(_session);
             Assert.That(_session.TryEnterBuildMode(), Is.True);
             Assert.That(_session.TryInstallSluice(_session.Anchors[0]), Is.True);
             Assert.That(_session.IsSluiceInstalled, Is.True);
@@ -541,6 +564,19 @@ namespace GoldTon.Tests.PlayMode
             Physics.SyncTransforms();
             // Negative X rotation looks up in Unity, so a positive "pitch down" maps to positive Euler X.
             _camera.transform.localRotation = Quaternion.Euler(-pitchDownDegrees, 0f, 0f);
+        }
+
+        /// <summary>Places the player at the feet position and aims the camera exactly at a world point.</summary>
+        private void PlacePlayerLookingAt(Vector3 feetPosition, Vector3 target)
+        {
+            _walker.transform.position = feetPosition;
+            Vector3 cameraPosition = feetPosition + new Vector3(0f, _session.Balance.EyeHeight, 0f);
+            Vector3 direction = (target - cameraPosition).normalized;
+            float yaw = Mathf.Atan2(direction.x, direction.z) * Mathf.Rad2Deg;
+            _walker.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+            Physics.SyncTransforms();
+            float pitchUpDegrees = Mathf.Asin(Mathf.Clamp(direction.y, -1f, 1f)) * Mathf.Rad2Deg;
+            _camera.transform.localRotation = Quaternion.Euler(-pitchUpDegrees, 0f, 0f);
         }
 
         // Manual input updates: a press stays "this frame" until the next InputSystem.Update(), so a key/button

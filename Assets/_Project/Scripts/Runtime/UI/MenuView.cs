@@ -80,7 +80,17 @@ namespace GoldTon.UI
 
         // Final screen state
         private int _finalSelection;
-        private float _playStartRealtime;
+        private bool _finalConfirm;
+        private int _finalConfirmChoice;
+
+        private const string PrefOverallVolume = "gt_volume_overall";
+        private const string PrefMusicVolume = "gt_volume_music";
+        private const string PrefSfxVolume = "gt_volume_sfx";
+        private const string PrefSensitivity = "gt_sensitivity";
+        private const string PrefInvertY = "gt_invert_y";
+        private const string PrefFullscreen = "gt_fullscreen";
+
+        private bool _pausedByFocus;
 
         public MenuScreen CurrentScreen { get; private set; } = MenuScreen.None;
 
@@ -100,7 +110,7 @@ namespace GoldTon.UI
         private void Awake()
         {
             BuildActions();
-            _playStartRealtime = Time.realtimeSinceStartup;
+            LoadSettings();
         }
 
         private void OnEnable()
@@ -126,6 +136,8 @@ namespace GoldTon.UI
 
         private void Start()
         {
+            ApplySettingsOnStart();
+
             if (_session == null || Array.IndexOf(Environment.GetCommandLineArgs(), "-finalScreen") < 0)
             {
                 return;
@@ -157,6 +169,7 @@ namespace GoldTon.UI
         {
             DisableActions();
             UnsubscribeSession();
+            _pausedByFocus = false;
             if (CurrentScreen != MenuScreen.None)
             {
                 CurrentScreen = MenuScreen.None;
@@ -168,6 +181,75 @@ namespace GoldTon.UI
         private void OnDestroy()
         {
             DisposeActions();
+        }
+
+        /// <summary>
+        /// Focus loss pauses the world and autosaves (GDD 14.4, 14.5); refocusing resumes from the same place.
+        /// Batch mode (automated tests, CI) has no real window focus and is skipped.
+        /// </summary>
+        private void OnApplicationFocus(bool hasFocus)
+        {
+            if (_session == null || Application.isBatchMode)
+            {
+                return;
+            }
+
+            if (!hasFocus)
+            {
+                if (CurrentScreen == MenuScreen.None
+                    && _session.Walker != null
+                    && _session.Walker.IsCursorLocked
+                    && !_session.IsBuildMode
+                    && !_session.IsRemoveMode)
+                {
+                    _pausedByFocus = true;
+                    _session.NotifyMenuOpen(true);
+                    _session.Walker.UnlockCursor();
+                    Time.timeScale = 0f;
+                }
+
+                _session.SaveNow(false);
+            }
+            else if (_pausedByFocus)
+            {
+                _pausedByFocus = false;
+                Time.timeScale = 1f;
+                _session.NotifyMenuOpen(false);
+                _session.Walker?.LockCursor();
+            }
+        }
+
+        // ------------------------------------------------------------------ Settings persistence
+
+        private void LoadSettings()
+        {
+            _overallVolume = PlayerPrefs.GetFloat(PrefOverallVolume, _overallVolume);
+            _musicVolume = PlayerPrefs.GetFloat(PrefMusicVolume, _musicVolume);
+            _sfxVolume = PlayerPrefs.GetFloat(PrefSfxVolume, _sfxVolume);
+            _sensitivity = PlayerPrefs.GetFloat(PrefSensitivity, _sensitivity);
+            _invertY = PlayerPrefs.GetInt(PrefInvertY, _invertY ? 1 : 0) != 0;
+            _fullscreen = PlayerPrefs.GetInt(PrefFullscreen, Screen.fullScreen ? 1 : 0) != 0;
+        }
+
+        private void ApplySettingsOnStart()
+        {
+            AudioListener.volume = Mathf.Clamp01(_overallVolume);
+            _stageAudio?.SetVolumeScales(_musicVolume, _sfxVolume, _sfxVolume);
+            ApplySensitivity(false);
+            if (!Application.isBatchMode && PlayerPrefs.HasKey(PrefFullscreen) && Screen.fullScreen != _fullscreen)
+            {
+                Screen.fullScreen = _fullscreen;
+            }
+        }
+
+        private static void SaveSetting(string key, float value)
+        {
+            PlayerPrefs.SetFloat(key, value);
+        }
+
+        private static void SaveSetting(string key, int value)
+        {
+            PlayerPrefs.SetInt(key, value);
         }
 
         private void SubscribeSession()
@@ -335,6 +417,8 @@ namespace GoldTon.UI
                     break;
                 case MenuScreen.Final:
                     _finalSelection = 0;
+                    _finalConfirm = false;
+                    _finalConfirmChoice = 0;
                     Time.timeScale = 0f;
                     break;
             }
@@ -362,12 +446,14 @@ namespace GoldTon.UI
         {
             Time.timeScale = 1f;
             _session.NotifyMenuOpen(false);
+            _session.DeleteSave();
             Scene scene = SceneManager.GetActiveScene();
             SceneManager.LoadScene(scene.buildIndex);
         }
 
         private void ExitGame()
         {
+            _session.SaveNow(false);
             Time.timeScale = 1f;
             _session.NotifyMenuOpen(false);
             Application.Quit();
@@ -426,6 +512,12 @@ namespace GoldTon.UI
 
             if (CurrentScreen == MenuScreen.Final)
             {
+                if (_finalConfirm)
+                {
+                    _finalConfirm = false;
+                    Rebuild();
+                }
+
                 return;
             }
 
@@ -456,7 +548,23 @@ namespace GoldTon.UI
                     ActivateSelectedMenuRow();
                     break;
                 case MenuScreen.Final:
-                    ActivateFinalButton(_finalSelection);
+                    if (_finalConfirm)
+                    {
+                        if (_finalConfirmChoice == 1)
+                        {
+                            RestartGame();
+                        }
+                        else
+                        {
+                            _finalConfirm = false;
+                            Rebuild();
+                        }
+                    }
+                    else
+                    {
+                        ActivateFinalButton(_finalSelection);
+                    }
+
                     break;
             }
         }
@@ -524,7 +632,15 @@ namespace GoldTon.UI
                     MovePauseSelection(direction, horizontal);
                     break;
                 case MenuScreen.Final:
-                    _finalSelection = (_finalSelection + direction + FinalButtonCount) % FinalButtonCount;
+                    if (_finalConfirm)
+                    {
+                        _finalConfirmChoice = 1 - _finalConfirmChoice;
+                    }
+                    else
+                    {
+                        _finalSelection = (_finalSelection + direction + FinalButtonCount) % FinalButtonCount;
+                    }
+
                     Rebuild();
                     break;
             }
@@ -577,6 +693,7 @@ namespace GoldTon.UI
                 case 5:
                     _fullscreen = !_fullscreen;
                     Screen.fullScreen = _fullscreen;
+                    SaveSetting(PrefFullscreen, _fullscreen ? 1 : 0);
                     break;
             }
 
@@ -624,14 +741,23 @@ namespace GoldTon.UI
         {
             AudioListener.volume = Mathf.Clamp01(_overallVolume);
             _stageAudio?.SetVolumeScales(_musicVolume, _sfxVolume, _sfxVolume);
+            SaveSetting(PrefOverallVolume, _overallVolume);
+            SaveSetting(PrefMusicVolume, _musicVolume);
+            SaveSetting(PrefSfxVolume, _sfxVolume);
         }
 
-        private void ApplySensitivity()
+        private void ApplySensitivity(bool persist = true)
         {
             if (_session != null && _session.Walker != null)
             {
                 _session.Walker.LookSensitivity = Mathf.Lerp(0.04f, 0.20f, _sensitivity);
                 _session.Walker.InvertY = _invertY;
+            }
+
+            if (persist)
+            {
+                SaveSetting(PrefSensitivity, _sensitivity);
+                SaveSetting(PrefInvertY, _invertY ? 1 : 0);
             }
         }
 
@@ -688,7 +814,7 @@ namespace GoldTon.UI
 
         private void TryInstallSluiceFromMenu()
         {
-            if (_session == null || _session.IsSluiceInstalled)
+            if (_session == null || _session.IsSluiceInstalled || !_session.IsSluiceUnlocked)
             {
                 return;
             }
@@ -710,7 +836,9 @@ namespace GoldTon.UI
                     CloseScreen();
                     break;
                 case 1:
-                    RestartGame();
+                    _finalConfirm = true;
+                    _finalConfirmChoice = 0;
+                    Rebuild();
                     break;
                 case 2:
                     ExitGame();
@@ -1275,6 +1403,7 @@ namespace GoldTon.UI
         private VisualElement BuildBuildScreen()
         {
             bool installed = _session.IsSluiceInstalled;
+            bool unlocked = _session.IsSluiceUnlocked;
             VisualElement layer = El("overlay-layer");
             VisualElement window = El("window");
             window.AddToClassList("win-build");
@@ -1282,9 +1411,14 @@ namespace GoldTon.UI
 
             VisualElement list = Decor("build-list");
 
-            // Row 0: sluice.
+            // Row 0: sluice (locked until goal 2 "Промыть по-настоящему" is completed, GDD 11.2-11.3).
             VisualElement sluiceRow = El("build-row");
-            sluiceRow.EnableInClassList("is-active", !installed && _selectedBuildRow == 0);
+            sluiceRow.EnableInClassList("is-active", unlocked && !installed && _selectedBuildRow == 0);
+            if (!unlocked)
+            {
+                sluiceRow.AddToClassList("is-locked");
+            }
+
             sluiceRow.RegisterCallback<ClickEvent>(evt =>
             {
                 if (_selectedBuildRow != 0)
@@ -1295,7 +1429,7 @@ namespace GoldTon.UI
             });
             VisualElement sluiceIcon = Decor("build-icon");
             VisualElement sluiceImage = Decor("build-icon-image");
-            sluiceImage.AddToClassList(installed ? "build-icon--cream-mine" : "build-icon--gold-mine");
+            sluiceImage.AddToClassList(!unlocked ? "build-icon--muted-mine" : (installed ? "build-icon--cream-mine" : "build-icon--gold-mine"));
             sluiceIcon.Add(sluiceImage);
             sluiceRow.Add(sluiceIcon);
             VisualElement sluiceBody = Decor("build-body");
@@ -1303,12 +1437,22 @@ namespace GoldTon.UI
             sluiceBody.Add(Lbl("5 загрузок · 12 с на загрузку · до 22–27 г за цикл · ставится на площадку у воды", "build-desc"));
             sluiceRow.Add(sluiceBody);
             VisualElement sluiceSide = Decor("build-side");
-            Label statusChip = Lbl(installed ? "Установлен" : "Не установлен", "chip");
-            statusChip.AddToClassList(installed ? "chip--installed" : "chip--free");
-            sluiceSide.Add(statusChip);
-            Button installButton = MakeButton(installed ? "Установлен" : "Установить", installed ? null : "btn-primary", TryInstallSluiceFromMenu);
-            installButton.SetEnabled(!installed);
-            sluiceSide.Add(installButton);
+            if (!unlocked)
+            {
+                Label lockedChip = Lbl("Откроется после цели 2", "chip");
+                lockedChip.AddToClassList("chip--locked");
+                sluiceSide.Add(lockedChip);
+            }
+            else
+            {
+                Label statusChip = Lbl(installed ? "Установлен" : "Не установлен", "chip");
+                statusChip.AddToClassList(installed ? "chip--installed" : "chip--free");
+                sluiceSide.Add(statusChip);
+                Button installButton = MakeButton(installed ? "Установлен" : "Установить", installed ? null : "btn-primary", TryInstallSluiceFromMenu);
+                installButton.SetEnabled(!installed);
+                sluiceSide.Add(installButton);
+            }
+
             sluiceRow.Add(sluiceSide);
             list.Add(sluiceRow);
 
@@ -1318,7 +1462,9 @@ namespace GoldTon.UI
             list.Add(BuildLockedBuildRow(2, "Промывочный шлюз", "8 загрузок · 8 с/загрузку · 4–6 г за загрузку", "Откроется в Акте 3", "build-icon--muted-stack"));
 
             window.Add(list);
-            window.Add(BuildFoot("На каждый тип оборудования — один экземпляр · перенос и удаление бесплатны", new[] { "ENTER", "Установить" }, new[] { "ESC", "Закрыть" }));
+            window.Add(unlocked
+                ? BuildFoot("На каждый тип оборудования — один экземпляр · перенос и удаление бесплатны", new[] { "ENTER", "Установить" }, new[] { "ESC", "Закрыть" })
+                : BuildFoot("Желоб откроется после цели «Промыть по-настоящему»", new[] { "ESC", "Закрыть" }));
             layer.Add(window);
             return layer;
         }
@@ -1570,9 +1716,18 @@ namespace GoldTon.UI
                 upgradeLevels += progression.GetUpgradeLevel(i);
             }
 
+            for (int i = 0; i < _session.DynamicNuggets.Count; i++)
+            {
+                NuggetView dynamicNugget = _session.DynamicNuggets[i];
+                if (dynamicNugget != null && dynamicNugget.IsCollected)
+                {
+                    collectedNuggets++;
+                }
+            }
+
             int level = progression.Level;
             string title = LevelTitles[Mathf.Clamp(level - 1, 0, LevelTitles.Length - 1)];
-            int elapsedSeconds = Mathf.Max(0, Mathf.RoundToInt(Time.realtimeSinceStartup - _playStartRealtime));
+            int elapsedSeconds = Mathf.Max(0, Mathf.RoundToInt(_session.PlayTimeSeconds));
             string timeText = $"{elapsedSeconds / 60:00}:{elapsedSeconds % 60:00}";
 
             AddStat(stats, timeText, "Время в игре", false);
@@ -1581,7 +1736,7 @@ namespace GoldTon.UI
             AddStat(stats, $"Ур. {level} · {title}", "Уровень и титул", false);
             AddStat(stats, $"{upgradeLevels} из {PlayerProgression.UpgradeCount * progression.UpgradeMaxLevel}", "Уровней улучшений", false);
             AddStat(stats, progression.SpentPoints.ToString(), "Очков навыков вложено", false);
-            AddStat(stats, "нет", "Золотая рыбка", false);
+            AddStat(stats, _session.Goals.FishCaught ? "да" : "нет", "Золотая рыбка", false);
             AddStat(stats, $"{_session.Goals.CompletedCount} / {GoalSystem.GoalCount}", "Целей выполнено", false);
             inner.Add(stats);
 
@@ -1592,11 +1747,32 @@ namespace GoldTon.UI
             {
                 int index = i;
                 Button button = MakeButton(labels[i], variants[i], () => ActivateFinalButton(index));
-                button.EnableInClassList("btn-focus", _finalSelection == i);
+                button.EnableInClassList("btn-focus", !_finalConfirm && _finalSelection == i);
                 actions.Add(button);
             }
 
             inner.Add(actions);
+
+            if (_finalConfirm)
+            {
+                VisualElement confirm = El("confirm final-confirm");
+                VisualElement confirmText = Decor("confirm-text");
+                confirmText.Add(Lbl("Начать заново?", "confirm-line"));
+                confirmText.Add(Lbl("Весь прогресс «Верховья» и сохранение будут удалены.", "confirm-line"));
+                confirm.Add(confirmText);
+                Button cancelButton = MakeButton("Отмена", "btn-ghost btn-sm", () =>
+                {
+                    _finalConfirm = false;
+                    Rebuild();
+                });
+                cancelButton.EnableInClassList("btn-focus", _finalConfirmChoice == 0);
+                confirm.Add(cancelButton);
+                Button confirmButton = MakeButton("Да, начать заново", "btn-solid-danger btn-sm", RestartGame);
+                confirmButton.EnableInClassList("btn-focus", _finalConfirmChoice == 1);
+                confirm.Add(confirmButton);
+                inner.Add(confirm);
+            }
+
             inner.Add(Lbl("Дальше — «Порог» и путь к тонне. Продолжение — в полной версии.", "final-note"));
             layer.Add(inner);
             return layer;

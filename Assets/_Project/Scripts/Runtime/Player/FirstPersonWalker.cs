@@ -48,6 +48,12 @@ namespace GoldTon.Player
 
         public bool InvertY { get; set; }
 
+        /// <summary>"Лёгкий шаг": share of the water slowdown removed (bp, 2000 per rank).</summary>
+        public int WaterSlowdownReductionBp { get; set; }
+
+        /// <summary>"Второе дыхание" (R): water does not slow the player while active.</summary>
+        public bool IgnoreWaterSlowdown { get; set; }
+
         public void Configure(BalanceConfig balance, Transform cameraTransform, WaterZone waterZone, float lookSensitivity = 0.12f)
         {
             _balance = balance;
@@ -98,6 +104,37 @@ namespace GoldTon.Player
             _lookAction.Enable();
             _isInitialized = true;
             LockCursor();
+        }
+
+        public float PitchDegrees => _pitchDegrees;
+
+        /// <summary>Restores the saved player position and view angles (uses the CharacterController safely).</summary>
+        public void RestorePose(Vector3 position, float yawDegrees, float pitchDegrees)
+        {
+            if (_characterController == null)
+            {
+                _characterController = GetComponent<CharacterController>();
+            }
+
+            if (_characterController != null)
+            {
+                bool wasEnabled = _characterController.enabled;
+                _characterController.enabled = false;
+                transform.position = position;
+                transform.rotation = Quaternion.Euler(0f, yawDegrees, 0f);
+                _characterController.enabled = wasEnabled;
+            }
+            else
+            {
+                transform.position = position;
+                transform.rotation = Quaternion.Euler(0f, yawDegrees, 0f);
+            }
+
+            _pitchDegrees = Mathf.Clamp(pitchDegrees, -_pitchClampDegrees, _pitchClampDegrees);
+            if (_cameraTransform != null)
+            {
+                _cameraTransform.localRotation = Quaternion.Euler(_pitchDegrees, 0f, 0f);
+            }
         }
 
         public void LockCursor()
@@ -152,7 +189,14 @@ namespace GoldTon.Player
             }
 
             bool isInWater = _waterZone != null && _waterZone.Area.ContainsXz(transform.position) && transform.position.y < -0.1f;
-            float speed = (isInWater ? _balance.WaterWalkSpeed : _balance.WalkSpeed) * SpeedMultiplier;
+            float speed = _balance.WalkSpeed * SpeedMultiplier;
+            if (isInWater && !IgnoreWaterSlowdown)
+            {
+                // Base: water 2.4 vs land 3.2 (25 % slowdown). "Лёгкий шаг" removes 20 % of that slowdown per rank.
+                float baseSlowdown = 1f - Mathf.Clamp01(_balance.WaterWalkSpeed / Mathf.Max(0.01f, _balance.WalkSpeed));
+                float reduction = Mathf.Clamp(WaterSlowdownReductionBp, 0, 10000) / 10000f;
+                speed *= 1f - (baseSlowdown * (1f - reduction));
+            }
 
             if (_characterController.isGrounded && _verticalVelocity < 0f)
             {
