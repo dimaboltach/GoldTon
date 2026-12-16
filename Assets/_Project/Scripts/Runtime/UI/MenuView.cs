@@ -1456,12 +1456,16 @@ namespace GoldTon.UI
             }
             else
             {
+                // One status only: the chip shows the state; the "Установить" button is shown only while the sluice is not placed
+                // (feedback 16.12.2026: the installed state used to duplicate "Установлен" in both the chip and a disabled button).
                 Label statusChip = Lbl(installed ? "Установлен" : "Не установлен", "chip");
                 statusChip.AddToClassList(installed ? "chip--installed" : "chip--free");
                 sluiceSide.Add(statusChip);
-                Button installButton = MakeButton(installed ? "Установлен" : "Установить", installed ? null : "btn-primary", TryInstallSluiceFromMenu);
-                installButton.SetEnabled(!installed);
-                sluiceSide.Add(installButton);
+                if (!installed)
+                {
+                    Button installButton = MakeButton("Установить", "btn-primary", TryInstallSluiceFromMenu);
+                    sluiceSide.Add(installButton);
+                }
             }
 
             sluiceRow.Add(sluiceSide);
@@ -1473,9 +1477,20 @@ namespace GoldTon.UI
             list.Add(BuildLockedBuildRow(2, "Промывочный шлюз", "8 загрузок · 8 с/загрузку · 4–6 г за загрузку", "Откроется в Акте 3", "build-icon--muted-stack"));
 
             window.Add(list);
-            window.Add(unlocked
-                ? BuildFoot("На каждый тип оборудования — один экземпляр · перенос и удаление бесплатны", new[] { "ENTER", "Установить" }, new[] { "ESC", "Закрыть" })
-                : BuildFoot("Желоб откроется после цели «Промыть по-настоящему»", new[] { "ESC", "Закрыть" }));
+            const string buildFootNote = "На каждый тип оборудования — один экземпляр · перенос и удаление бесплатны";
+            if (!unlocked)
+            {
+                window.Add(BuildFoot("Желоб откроется после цели «Промыть по-настоящему»", new[] { "ESC", "Закрыть" }));
+            }
+            else if (installed)
+            {
+                window.Add(BuildFoot(buildFootNote, new[] { "ESC", "Закрыть" }));
+            }
+            else
+            {
+                window.Add(BuildFoot(buildFootNote, new[] { "ENTER", "Установить" }, new[] { "ESC", "Закрыть" }));
+            }
+
             layer.Add(window);
             return layer;
         }

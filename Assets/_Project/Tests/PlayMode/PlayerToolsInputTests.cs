@@ -157,10 +157,30 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.Anchors[0].transform.Find("Highlight").gameObject.activeSelf, Is.False);
             Assert.That(_session.Anchors[1].transform.Find("Highlight").gameObject.activeSelf, Is.False);
 
-            // B again: the build panel shows the sluice as already installed; Enter cannot start placement again.
+            // B again: the build panel shows the sluice as already installed (one status chip, no duplicate "Установить" button);
+            // Enter cannot start placement again.
             yield return PressKey(Key.B);
             Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Build));
             Assert.That(_session.IsBuildMode, Is.False);
+            var overlay = _root.Q("overlay-root");
+            var chips = overlay.Query<Label>(className: "chip").ToList();
+            Assert.That(chips[0].text, Is.EqualTo("Установлен"), "The sluice row chip shows the installed state.");
+            int installedLabelCount = 0;
+            var overlayLabels = overlay.Query<Label>().ToList();
+            for (int i = 0; i < overlayLabels.Count; i++)
+            {
+                if (overlayLabels[i].text == "Установлен")
+                {
+                    installedLabelCount++;
+                }
+            }
+
+            Assert.That(installedLabelCount, Is.EqualTo(1), "The installed state must not be shown twice.");
+            var buildButtons = overlay.Query<Button>().ToList();
+            for (int i = 0; i < buildButtons.Count; i++)
+            {
+                Assert.That(buildButtons[i].text, Is.Not.EqualTo("Установлен").And.Not.EqualTo("Установить"), "No duplicate install button when the sluice is already placed.");
+            }
             yield return PressKey(Key.Enter);
             Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Build), "The installed sluice cannot be placed twice.");
             Assert.That(_session.IsBuildMode, Is.False);
