@@ -8,6 +8,7 @@ using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
+using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 using UnityEngine.UIElements;
@@ -130,7 +131,7 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_root.Q("slot-item-1").ClassListContains("selected"), Is.True);
             Assert.That(_root.Q("slot-item-2").ClassListContains("locked"), Is.False, "The pick is available from the start.");
             Assert.That(_root.Q("slot-item-3").ClassListContains("locked"), Is.True);
-            Assert.That(_root.Q<Label>("level-text").text, Is.EqualTo("Ур. 1 · 0 / 50 XP"));
+            Assert.That(_root.Q<Label>("level-text").text, Is.EqualTo("Ур. 1 · 0 / 100 XP"));
             Assert.That(_root.Q<Label>("context-hint").text, Does.StartWith("Возьмите кирку"));
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Снаряжение"));
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Навыки"));
@@ -152,13 +153,22 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(grid.CountSolid(), Is.LessThan(solidBefore));
             Assert.That(result.GoldDg, Is.GreaterThan(0L), "Even topsoil carries traces of gold.");
             Assert.That(_session.Goals.IsCompleted(GoalSystem.GoalBlocks), Is.True, "The first strike completes goal 1.");
-            Assert.That(_session.IsToolUnlocked(ToolId.Shovel), Is.True, "Goal 1 unlocks the shovel.");
             Assert.That(_session.TotalGoldDg, Is.GreaterThan(0L));
             Assert.That(_session.Coins, Is.EqualTo(_session.TotalGoldDg));
             Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo(HudFormatting.FormatGrams(_session.TotalGoldDg)));
+            Assert.That(_root.Q<Label>("goal-eyebrow").text, Does.StartWith("ЦЕЛЬ "));
+            Assert.That(_session.IsToolUnlocked(ToolId.Shovel), Is.False, "Tools after the pick are bought in the upgrade menu, not handed out by the first goal.");
+            Assert.That(_root.Q("slot-item-3").ClassListContains("locked"), Is.True);
+            Assert.That(LabelTexts(_root.Q("toasts")), Does.Contain("Инструменты покупаются в меню улучшений — Tab"));
+
+            // Earn enough for the shovel card (140 dg), buy it in the menu model and the slot unlocks with a toast.
+            _session.CreditGold(200L);
+            yield return null;
+            Assert.That(_session.Progression.TryBuyUpgrade(ToolCatalog.UpgradeCardIndex(ToolId.Shovel)), Is.True, "The shovel card costs 140 dg.");
+            yield return null;
+            Assert.That(_session.IsToolUnlocked(ToolId.Shovel), Is.True, "Buying the shovel card unlocks slot 3.");
             Assert.That(_root.Q("slot-item-3").ClassListContains("locked"), Is.False);
             Assert.That(LabelTexts(_root.Q("toasts")), Does.Contain("Открыто: Лопата (3)"));
-            Assert.That(_root.Q<Label>("goal-eyebrow").text, Does.StartWith("ЦЕЛЬ "));
 
             _session.SelectTool(ToolId.Shovel);
             Assert.That(_session.SelectedTool, Is.EqualTo(ToolId.Shovel));
@@ -223,7 +233,6 @@ namespace GoldTon.Tests.PlayMode
             _session.CreditGold(320L);
             yield return null;
             Assert.That(_session.Goals.IsCompleted(GoalSystem.GoalFirstGold), Is.True, "Goal 2 (first gold).");
-            Assert.That(_session.IsToolUnlocked(ToolId.Jackhammer), Is.True, "Goal 2 unlocks the jackhammer.");
             Assert.That(_session.Goals.ActiveIndex, Is.EqualTo(2));
 
             // Goal 3: break a gold vein voxel.
@@ -239,14 +248,12 @@ namespace GoldTon.Tests.PlayMode
             _session.Strike(cave.Center + (Vector3.up * (cave.Radius + 0.25f)), 0.5f, 30f);
             yield return null;
             Assert.That(_session.Goals.IsCompleted(GoalSystem.GoalCave), Is.True, "Goal 4 (cave opened).");
-            Assert.That(_session.IsToolUnlocked(ToolId.Dynamite), Is.True, "Goal 4 unlocks dynamite.");
             Assert.That(_session.Goals.ActiveIndex, Is.EqualTo(4));
 
             // Goal 5: collect a finding.
             Assert.That(_session.TryCollectArtifact(_session.Artifacts[0]), Is.True);
             yield return null;
             Assert.That(_session.Goals.IsCompleted(GoalSystem.GoalArtifact), Is.True, "Goal 5 (first finding).");
-            Assert.That(_session.IsToolUnlocked(ToolId.Drill), Is.True, "Goal 5 unlocks the drill.");
             Assert.That(_session.Goals.ActiveIndex, Is.EqualTo(5));
 
             // Goal 6: dig 5 m deep.
@@ -255,7 +262,6 @@ namespace GoldTon.Tests.PlayMode
             yield return null;
             Assert.That(grid.DeepestDepthMeters, Is.GreaterThan(5f), $"Deepest depth {grid.DeepestDepthMeters:0.0} m");
             Assert.That(_session.Goals.IsCompleted(GoalSystem.GoalDepth), Is.True, "Goal 6 (depth 5 m).");
-            Assert.That(_session.IsToolUnlocked(ToolId.Cutter), Is.True, "Goal 6 unlocks the cutter.");
             Assert.That(_session.Goals.ActiveIndex, Is.EqualTo(6));
 
             // Goal 7: 1 kg of gold in total.
@@ -332,6 +338,137 @@ namespace GoldTon.Tests.PlayMode
         }
 
         [UnityTest]
+        public IEnumerator DiggingAtSectionBorder_RebuildsBothSections_AndMeshesKeepUvs()
+        {
+            MountainView mountain = _session.Mountain;
+            MountainGrid grid = _session.MtGrid;
+
+            // Voxel x = 8 sits exactly between section sx = 0 and sx = 1: both sections own border cubes there.
+            float worldX = MountainGrid.Origin.x + (8.5f * MountainGrid.VoxelSize);
+            float targetZ = 0f;
+            float surface = 0f;
+            for (float z = -3f; z <= 16f; z += 0.5f)
+            {
+                float s = grid.GetSurfaceY(worldX, z);
+                if (s >= 3f && s <= 9f)
+                {
+                    targetZ = z;
+                    surface = s;
+                    break;
+                }
+            }
+
+            Assert.That(surface, Is.GreaterThan(0f), "A slope spot at voxel x = 8 must exist.");
+            Vector3 point = new Vector3(worldX, surface - 0.35f, targetZ);
+            MountainGrid.WorldToVoxel(point, out int vx, out int vy, out int vz);
+            Assert.That(vx, Is.EqualTo(8));
+
+            int syBase = Mathf.Clamp(vy / MountainGrid.SectionSize, 0, MountainGrid.SectionsY - 1);
+            int szBase = Mathf.Clamp(vz / MountainGrid.SectionSize, 0, MountainGrid.SectionsZ - 1);
+
+            // Snapshot the meshes of the sections around the strike on both sides of the x = 8 border.
+            var before = new Dictionary<string, int>();
+            for (int sx = 0; sx <= 1; sx++)
+            {
+                for (int sy = Mathf.Max(0, syBase - 1); sy <= Mathf.Min(MountainGrid.SectionsY - 1, syBase + 1); sy++)
+                {
+                    for (int sz = Mathf.Max(0, szBase - 1); sz <= Mathf.Min(MountainGrid.SectionsZ - 1, szBase + 1); sz++)
+                    {
+                        Mesh mesh = mountain.GetSectionMesh(sx, sy, sz);
+                        if (mesh != null)
+                        {
+                            before[$"{sx}_{sy}_{sz}"] = mesh.vertexCount;
+                            Assert.That(mesh.uv, Is.Not.Null, "Mountain meshes carry texture coordinates.");
+                            Assert.That(mesh.uv.Length, Is.EqualTo(mesh.vertexCount));
+                        }
+                    }
+                }
+            }
+
+            Assert.That(before.Keys.Count, Is.GreaterThanOrEqualTo(2));
+            int rebuildsBefore = mountain.SectionRebuildCount;
+            DigResult result = _session.Strike(point, 0.42f, 8f);
+            yield return null;
+            Assert.That(result.RemovedVoxels, Is.GreaterThan(0), "The strike must carve rock at the border.");
+            Assert.That(mountain.SectionRebuildCount - rebuildsBefore, Is.GreaterThanOrEqualTo(4), "Both sections on each side of the border are rebuilt.");
+
+            int changedLeft = 0;
+            int changedRight = 0;
+            foreach (KeyValuePair<string, int> entry in before)
+            {
+                int sx = entry.Key[0] - '0';
+                Mesh mesh = mountain.GetSectionMesh(sx, int.Parse(entry.Key.Split('_')[1]), int.Parse(entry.Key.Split('_')[2]));
+                if (mesh == null)
+                {
+                    if (sx == 0) changedLeft++;
+                    else changedRight++;
+                    continue;
+                }
+
+                if (mesh.vertexCount != entry.Value)
+                {
+                    if (sx == 0) changedLeft++;
+                    else changedRight++;
+                }
+            }
+
+            Assert.That(changedLeft, Is.GreaterThan(0), "The section on the left of the border must be updated, not left stale.");
+            Assert.That(changedRight, Is.GreaterThan(0), "The section on the right of the border must be updated too.");
+        }
+
+        [UnityTest]
+        public IEnumerator PlayerBody_CastsShadow_AndEachToolHasItsOwnViewModel()
+        {
+            FirstPersonBody body = Object.FindAnyObjectByType<FirstPersonBody>();
+            Assert.That(body, Is.Not.Null, "The player must have a visible miner body (shadow proxy + look-down body).");
+            Assert.That(body.BodyRoot, Is.Not.Null);
+            Renderer[] bodyRenderers = body.BodyRoot.GetComponentsInChildren<Renderer>(true);
+            Assert.That(bodyRenderers.Length, Is.GreaterThanOrEqualTo(18), "The body is built from torso, backpack, helmet, arms and legs.");
+            for (int i = 0; i < bodyRenderers.Length; i++)
+            {
+                Assert.That(bodyRenderers[i].shadowCastingMode, Is.EqualTo(ShadowCastingMode.On), "Every body part casts a real shadow.");
+            }
+
+            Assert.That(body.BodyRoot.GetComponentsInChildren<Collider>(true).Length, Is.EqualTo(0), "The body must not block raycasts or movement.");
+            Light sun = RenderSettings.sun;
+            Assert.That(sun, Is.Not.Null, "A shadow-casting sun is required for the player shadow.");
+            Assert.That(sun.shadows, Is.Not.EqualTo(LightShadows.None));
+
+            FirstPersonViewTools viewTools = Object.FindAnyObjectByType<FirstPersonViewTools>();
+            Assert.That(viewTools, Is.Not.Null);
+            Assert.That(viewTools.ToolModels.Length, Is.EqualTo(ToolCatalog.ToolCount), "One view model per tool slot.");
+            var names = new HashSet<string>();
+            Transform sharedParent = null;
+            for (int i = 0; i < viewTools.ToolModels.Length; i++)
+            {
+                GameObject model = viewTools.ToolModels[i];
+                Assert.That(model, Is.Not.Null, "Tool model " + i + " is missing.");
+                Assert.That(model.name, Is.EqualTo(((ToolId)i).ToString()));
+                names.Add(model.name);
+                Assert.That(model.GetComponentsInChildren<Renderer>(true).Length, Is.GreaterThan(0));
+                Assert.That(model.GetComponentsInChildren<Collider>(true).Length, Is.EqualTo(0));
+                if (sharedParent == null) sharedParent = model.transform.parent;
+                Assert.That(model.transform.parent, Is.EqualTo(sharedParent), "All tool view models share the shoulder pivot.");
+            }
+
+            Assert.That(names.Count, Is.EqualTo(ToolCatalog.ToolCount), "Every tool has its own model.");
+            Assert.That(viewTools.ToolModels[(int)ToolId.Hands].activeSelf, Is.True, "Bare hands are shown at start.");
+            Assert.That(viewTools.ToolModels[(int)ToolId.Pick].activeSelf, Is.False);
+
+            yield return PressKey(Key.Digit2);
+            Assert.That(_session.SelectedTool, Is.EqualTo(ToolId.Pick));
+            Assert.That(viewTools.ToolModels[(int)ToolId.Pick].activeSelf, Is.True, "The pickaxe model appears when the pick is selected.");
+            Assert.That(viewTools.ToolModels[(int)ToolId.Hands].activeSelf, Is.False);
+            Assert.That(viewTools.ToolModels[(int)ToolId.Shovel].activeSelf, Is.False);
+            Assert.That(viewTools.ToolModels[(int)ToolId.Jackhammer].activeSelf, Is.False);
+
+            // Swinging the pick moves the pivot; the swing pose is reported by DigPose, also read by tests.
+            viewTools.TriggerSwing(1f);
+            Assert.That(viewTools.DigPose, Is.GreaterThanOrEqualTo(0f));
+            yield return null;
+        }
+
+        [UnityTest]
         public IEnumerator SaveLoad_PersistsMountainEditsPickupsAndProgress()
         {
             MountainGrid grid = _session.MtGrid;
@@ -339,6 +476,8 @@ namespace GoldTon.Tests.PlayMode
             DigResult dug = _session.Strike(new Vector3(2.0f, surface - 0.3f, 2.5f), 0.5f, 6f);
             _session.TryCollectNugget(_session.Nuggets[1]);
             _session.TryCollectArtifact(_session.Artifacts[4]);
+            _session.CreditGold(200L);
+            Assert.That(_session.Progression.TryBuyUpgrade(ToolCatalog.UpgradeCardIndex(ToolId.Shovel)), Is.True, "Buy the shovel card before saving.");
             yield return null;
 
             long totalGold = _session.TotalGoldDg;

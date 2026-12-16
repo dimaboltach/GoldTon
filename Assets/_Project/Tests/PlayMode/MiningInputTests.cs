@@ -168,8 +168,16 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.TotalGoldDg, Is.GreaterThan(0L), "Broken rock yields gold.");
             Assert.That(_session.Progression.Xp, Is.GreaterThanOrEqualTo(30), "The first pick use gives +30 XP.");
             Assert.That(_session.Goals.IsCompleted(GoldTon.Goals.GoalSystem.GoalBlocks), Is.True);
-            Assert.That(_session.IsToolUnlocked(ToolId.Shovel), Is.True, "The first strike unlocks the shovel.");
+            Assert.That(_session.IsToolUnlocked(ToolId.Shovel), Is.False, "The shovel is bought in the upgrade menu.");
 
+            yield return PressKey(Key.Digit3);
+            Assert.That(_session.SelectedTool, Is.EqualTo(ToolId.Pick), "The locked shovel cannot be selected yet.");
+
+            // Buy the shovel card (140 dg), then Digit 3 selects it.
+            _session.CreditGold(140L);
+            Assert.That(_session.Progression.TryBuyUpgrade(ToolCatalog.UpgradeCardIndex(ToolId.Shovel)), Is.True);
+            yield return null;
+            Assert.That(_session.IsToolUnlocked(ToolId.Shovel), Is.True, "Buying the card unlocks the shovel.");
             yield return PressKey(Key.Digit3);
             Assert.That(_session.SelectedTool, Is.EqualTo(ToolId.Shovel), "Digit 3 now selects the shovel.");
         }
@@ -205,33 +213,13 @@ namespace GoldTon.Tests.PlayMode
         [UnityTest]
         public IEnumerator Dynamite_PlacesCharge_Explodes_AndEntersCooldown()
         {
-            // Fast-forward the goal chain up to the cave goal: dynamite opens after it.
+            // Buy the dynamite card (800 dg): tools after the pick unlock through the upgrade menu.
             MountainGrid grid = _session.MtGrid;
-            float s = grid.GetSurfaceY(3.0f, 2.0f);
-            _session.Strike(new Vector3(3.0f, s - 0.25f, 2.0f), 0.5f, 4f);
-            _session.CreditGold(320L);
-            bool found = false;
-            int vx = 0, vy = 0, vz = 0;
-            for (int y = 0; y < MountainGrid.NY && !found; y++)
-            {
-                for (int z = 0; z < MountainGrid.NZ && !found; z++)
-                {
-                    for (int x = 0; x < MountainGrid.NX && !found; x++)
-                    {
-                        if (grid.GetMaterial(x, y, z) == RockMaterial.GoldVein)
-                        {
-                            vx = x; vy = y; vz = z; found = true;
-                        }
-                    }
-                }
-            }
-
-            Assert.That(found, Is.True);
-            _session.Strike(MountainGrid.VoxelCenter(vx, vy, vz), 0.55f, 40f);
-            CaveInfo cave = grid.Caves[0];
-            _session.Strike(cave.Center + (Vector3.up * (cave.Radius + 0.25f)), 0.5f, 30f);
+            _session.CreditGold(800L);
+            Assert.That(_session.IsToolUnlocked(ToolId.Dynamite), Is.False);
+            Assert.That(_session.Progression.TryBuyUpgrade(ToolCatalog.UpgradeCardIndex(ToolId.Dynamite)), Is.True);
             yield return null;
-            Assert.That(_session.IsToolUnlocked(ToolId.Dynamite), Is.True, "Dynamite unlocks after the first cave.");
+            Assert.That(_session.IsToolUnlocked(ToolId.Dynamite), Is.True, "Buying the dynamite card unlocks slot 5.");
 
             _session.SelectTool(ToolId.Dynamite);
             Assert.That(AimAtLowSlope(out Vector3 target), Is.True);

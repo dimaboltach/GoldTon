@@ -23,11 +23,11 @@ namespace GoldTon.Economy
         [Header("Progression (levels 1-20)")]
         [SerializeField] private int[] _xpThresholds =
         {
-            50, 150, 350, 700, 1100, 1700, 2600, 3900, 5800, 8500, 12400, 18000, 26000, 37500, 54000, 77000, 109000, 154000, 217000
+            100, 250, 500, 850, 1300, 1900, 2700, 3700, 5000, 6700, 8900, 11700, 15200, 19500, 25000, 32000, 41000, 53000, 70000
         };
-        // Base prices of the 11 upgrade cards: 7 tools, 2 gear, 2 luck.
-        [SerializeField] private int[] _upgradeBasePrices = { 80, 90, 200, 320, 500, 900, 60, 120, 150, 180, 160 };
-        [SerializeField] private float _upgradePriceGrowth = 1.7f;
+        // Base prices of the 11 upgrade cards: 7 tools, 2 gear, 2 luck (dg).
+        [SerializeField] private int[] _upgradeBasePrices = { 160, 140, 560, 800, 1400, 2400, 90, 220, 160, 220, 300 };
+        [SerializeField] private float _upgradePriceGrowth = 2.0f;
         [SerializeField] private int _upgradeMaxLevel = 5;
         [SerializeField] private int _crownBranchPoints = 4;
 

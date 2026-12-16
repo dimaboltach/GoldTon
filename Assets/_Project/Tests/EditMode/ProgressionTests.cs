@@ -27,7 +27,7 @@ namespace GoldTon.Tests.EditMode
 
             Assert.That(progression.Level, Is.EqualTo(1));
             Assert.That(progression.MaxLevel, Is.EqualTo(20));
-            progression.AddXp(1099);
+            progression.AddXp(1299);
             Assert.That(progression.Level, Is.EqualTo(5));
             Assert.That(progression.EarnedPoints, Is.EqualTo(4));
             progression.AddXp(1);
@@ -39,7 +39,7 @@ namespace GoldTon.Tests.EditMode
             Assert.That(progression.Level, Is.EqualTo(20));
             Assert.That(progression.IsMaxLevel, Is.True);
             Assert.That(progression.EarnedPoints, Is.EqualTo(19), "Levels 2..20 give 19 points.");
-            Assert.That(progression.Xp, Is.EqualTo(217000), "XP is capped at the last threshold.");
+            Assert.That(progression.Xp, Is.EqualTo(70000), "XP is capped at the last threshold.");
             progression.AddXp(100);
             Assert.That(progression.EarnedPoints, Is.EqualTo(19));
         }
@@ -74,13 +74,13 @@ namespace GoldTon.Tests.EditMode
             Assert.That(PlayerProgression.GetUpgradeDef(5).Name, Is.EqualTo("Плазменный резак"));
 
             ledger.AddGold(100000L);
-            Assert.That(progression.GetUpgradePrice(0), Is.EqualTo(80));
+            Assert.That(progression.GetUpgradePrice(0), Is.EqualTo(160));
             Assert.That(progression.TryBuyUpgrade(0), Is.True);
             Assert.That(progression.GetUpgradeLevel(0), Is.EqualTo(1));
             Assert.That(progression.PickPowerBp, Is.EqualTo(1000));
             Assert.That(progression.PickRadiusBp, Is.EqualTo(600));
             Assert.That(progression.GetToolPowerBp(ToolId.Pick), Is.EqualTo(1000));
-            Assert.That(progression.GetUpgradePrice(0), Is.EqualTo(136));
+            Assert.That(progression.GetUpgradePrice(0), Is.EqualTo(320), "Each level doubles the price.");
 
             // Buy the pick to max: 5 levels, then the card is maxed out.
             for (int i = 0; i < 4; i++)
@@ -207,6 +207,70 @@ namespace GoldTon.Tests.EditMode
             Assert.That(goals.CompletedCount, Is.EqualTo(10));
             Assert.That(goals.GetCurrentGoal().AllDone, Is.True);
             Assert.That(goals.GetCurrentGoal().ProgressText, Is.EqualTo("Сердце горы вскрыто"));
+        }
+
+        [Test]
+        public void Economy_FullUpgradeSet_IsAMultiHourGoal_BackedByPlentyOfGoldInTheMountain()
+        {
+            BalanceConfig balance = CreateBalance();
+            var ledger = new GoldLedger();
+            var progression = new PlayerProgression(balance, ledger);
+            Assert.That(progression.GetUpgradePrice(0), Is.EqualTo(160), "Pick starts at 160 dg (16 g).");
+            Assert.That(progression.GetUpgradePrice(2), Is.EqualTo(560), "Jackhammer starts at 560 dg — the key to hard rock.");
+            Assert.That(progression.GetUpgradePrice(5), Is.EqualTo(2400), "Cutter starts at 2400 dg (240 g) for the Heart.");
+            Assert.That(progression.GetUpgradeLevel(1), Is.EqualTo(0), "The shovel is locked until its card is bought.");
+
+            ledger.AddGold(1000000L);
+            long total = 0L;
+            int purchases = 0;
+            for (int i = 0; i < PlayerProgression.UpgradeCount; i++)
+            {
+                int price;
+                while ((price = progression.GetUpgradePrice(i)) >= 0)
+                {
+                    total += price;
+                    Assert.That(progression.TryBuyUpgrade(i), Is.True);
+                    purchases++;
+                }
+            }
+
+            Assert.That(purchases, Is.EqualTo(PlayerProgression.TotalUpgradePurchases), "All 55 upgrades can be bought.");
+            Assert.That(total, Is.EqualTo(199950L), "Full upgrade set costs 199 950 dg (~20 kg) with x2.0 price growth.");
+            Assert.That(progression.TotalUpgradeLevels, Is.EqualTo(55));
+
+            var grid = new GoldTon.World.MountainGrid();
+            Debug.Log($"[Economy] totalUpgradeCostDg={total} mountainGoldDg={grid.InitialGoldDg} ratio={(grid.InitialGoldDg / (double)total):0.00}");
+            Assert.That(grid.InitialGoldDg, Is.GreaterThanOrEqualTo(total), "Maxing all 55 upgrades must be possible with the gold in the mountain.");
+            Assert.That(grid.InitialGoldDg, Is.LessThanOrEqualTo(total * 2L), "And it must require mining most of the mountain's gold, not a tiny corner of it.");
+        }
+
+        [Test]
+        public void UpgradeCards_HaveRoleLines_ForToolsAndGear()
+        {
+            Assert.That(PlayerProgression.GetUpgradeDef(0).Role, Does.Contain("Универсальная"));
+            Assert.That(PlayerProgression.GetUpgradeDef(1).Role, Does.Contain("Рыхлое"));
+            Assert.That(PlayerProgression.GetUpgradeDef(2).Role, Does.Contain("Твёрдое"));
+            Assert.That(PlayerProgression.GetUpgradeDef(4).Role, Does.Contain("Жилы"));
+            Assert.That(PlayerProgression.GetUpgradeDef(5).Role, Does.Contain("Сердце"));
+            for (int i = 0; i < PlayerProgression.UpgradeCount; i++)
+            {
+                Assert.That(PlayerProgression.GetUpgradeDef(i).Role, Is.Not.Null.And.Not.Empty, "Card " + i + " needs a role line.");
+            }
+
+            // Tool slots map to their upgrade cards (the card that unlocks them is not the slot index).
+            Assert.That(ToolCatalog.UpgradeCardIndex(ToolId.Shovel), Is.EqualTo(1));
+            Assert.That(ToolCatalog.UpgradeCardIndex(ToolId.Dynamite), Is.EqualTo(3));
+            Assert.That(ToolCatalog.UpgradeCardIndex(ToolId.Cutter), Is.EqualTo(5));
+            Assert.That(ToolCatalog.UpgradeCardIndex(ToolId.Hands), Is.EqualTo(6));
+            Assert.That(ToolCatalog.ToolForUpgradeCard(1), Is.EqualTo(ToolId.Shovel));
+            Assert.That(ToolCatalog.ToolForUpgradeCard(3), Is.EqualTo(ToolId.Dynamite));
+            Assert.That(ToolCatalog.ToolForUpgradeCard(5), Is.EqualTo(ToolId.Cutter));
+            Assert.That(ToolCatalog.ToolForUpgradeCard(7), Is.Null, "Lamp is gear, not a tool slot.");
+            for (int t = 0; t < ToolCatalog.ToolCount; t++)
+            {
+                ToolId tool = (ToolId)t;
+                Assert.That(ToolCatalog.ToolForUpgradeCard(ToolCatalog.UpgradeCardIndex(tool)), Is.EqualTo(tool));
+            }
         }
 
         [Test]

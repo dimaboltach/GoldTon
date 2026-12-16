@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using GoldTon;
 using GoldTon.Audio;
@@ -38,12 +39,14 @@ namespace GoldTon.Editor
         private const string ForestClipPath = "Assets/ThirdParty/OGA/TinyWorlds/forest_ambience.mp3";
         private const string MusicClipPath = "Assets/ThirdParty/OGA/cynicmusic/town_theme_rpg.mp3";
 
+        private const float UpgradePriceGrowth = 2.0f;
+
         private static readonly int[] XpThresholds =
         {
-            50, 150, 350, 700, 1100, 1700, 2600, 3900, 5800, 8500, 12400, 18000, 26000, 37500, 54000, 77000, 109000, 154000, 217000
+            100, 250, 500, 850, 1300, 1900, 2700, 3700, 5000, 6700, 8900, 11700, 15200, 19500, 25000, 32000, 41000, 53000, 70000
         };
 
-        private static readonly int[] UpgradeBasePrices = { 80, 90, 200, 320, 500, 900, 60, 120, 150, 180, 160 };
+        private static readonly int[] UpgradeBasePrices = { 160, 140, 560, 800, 1400, 2400, 90, 220, 160, 220, 300 };
 
         private static readonly Vector3 SpawnPosition = new Vector3(-3f, 0.06f, -9.5f);
         private const float SpawnYaw = 8f;
@@ -72,7 +75,7 @@ namespace GoldTon.Editor
 
             PlayerSettings.productName = "Сердце горы";
             PlayerSettings.companyName = "GoldTon";
-            PlayerSettings.bundleVersion = "2.0.0";
+            PlayerSettings.bundleVersion = "2.1.0";
 
             BalanceConfig balance = EnsureBalanceConfig();
             Dictionary<string, Material> materials = EnsureMaterials();
@@ -120,8 +123,8 @@ namespace GoldTon.Editor
             dynamicRoot.SetParent(environment, false);
             GameObject dynamiteTemplate = BuildDynamiteTemplate(dynamicRoot, materials);
 
-            // Player rig with the pickaxe view model.
-            Camera playerCamera = BuildPlayer(balance, materials, palette, out FirstPersonWalker walker, out PlayerTools playerTools, out FirstPersonViewTools viewTools, out Transform pickPivot, out GameObject pickModel);
+            // Player rig with the miner body (casts a shadow, visible when looking down) and all seven tool view models.
+            Camera playerCamera = BuildPlayer(balance, materials, palette, out FirstPersonWalker walker, out PlayerTools playerTools, out FirstPersonViewTools viewTools, out Transform pickPivot, out GameObject[] toolModels);
 
             // Stage FX.
             StageFx fx = BuildFx(environment, materials);
@@ -133,7 +136,7 @@ namespace GoldTon.Editor
             session.ConfigureRespawn(SpawnPosition, SpawnYaw);
             session.ConfigureDynamite(dynamiteTemplate, dynamicRoot);
             sessionObject.AddComponent<PilotPerfProbe>();
-            viewTools.Configure(session, pickPivot, pickModel);
+            viewTools.Configure(session, pickPivot, toolModels);
 
             // HUD and menus.
             var hudObject = new GameObject("HUD");
@@ -204,14 +207,14 @@ namespace GoldTon.Editor
         private static void BuildTerrain(Transform parent, Dictionary<string, Material> materials, Dictionary<string, Material> palette)
         {
             // Flat meadow with collider top at y = 0.
-            CreateBox(parent, "Ground", new Vector3(0f, -0.5f, 8f), new Vector3(160f, 1f, 160f), materials["GroundGrass"], true);
+            CreateBox(parent, "Ground", new Vector3(0f, -0.5f, 8f), new Vector3(210f, 1f, 210f), materials["GroundGrass"], true);
             // Trampled dirt patch around the camp and the first steps to the mountain.
             CreateBox(parent, "CampDirt", new Vector3(-5.5f, 0.004f, -9.4f), new Vector3(11f, 0.008f, 6.2f), materials["PathDirt"], false);
 
             // Distant silhouette hills (skyline only, no colliders).
             (float x, float z, float h, float yaw)[] hills =
             {
-                (-62f, 74f, 30f, 20f), (58f, 82f, 34f, 140f), (86f, 4f, 26f, 260f), (-84f, -2f, 24f, 80f), (8f, 98f, 38f, 310f)
+                (-72f, 96f, 32f, 20f), (68f, 104f, 36f, 140f), (102f, 6f, 28f, 260f), (-100f, -2f, 26f, 80f), (10f, 122f, 42f, 310f)
             };
             for (int i = 0; i < hills.Length; i++)
             {
@@ -219,11 +222,11 @@ namespace GoldTon.Editor
                 PlaceModel(parent, KenneyModelFolder + "rock_largeA.fbx", "FarHill_" + i, new Vector3(hill.x, 0f, hill.z), hill.h, hill.yaw, palette, materials["FarHill"]);
             }
 
-            // Invisible play-area boundary (x -24..24, z -19..33).
-            CreateInvisibleWall(parent, "Boundary_West", new Vector3(-24f, 3f, 7f), new Vector3(1f, 8f, 54f), Quaternion.identity);
-            CreateInvisibleWall(parent, "Boundary_East", new Vector3(24f, 3f, 7f), new Vector3(1f, 8f, 54f), Quaternion.identity);
-            CreateInvisibleWall(parent, "Boundary_South", new Vector3(0f, 3f, -19f), new Vector3(50f, 8f, 1f), Quaternion.identity);
-            CreateInvisibleWall(parent, "Boundary_North", new Vector3(0f, 3f, 33f), new Vector3(50f, 8f, 1f), Quaternion.identity);
+            // Invisible play-area boundary (x -28..28, z -24..36): a roomier meadow around the mountain.
+            CreateInvisibleWall(parent, "Boundary_West", new Vector3(-28f, 3f, 6f), new Vector3(1f, 8f, 60f), Quaternion.identity);
+            CreateInvisibleWall(parent, "Boundary_East", new Vector3(28f, 3f, 6f), new Vector3(1f, 8f, 60f), Quaternion.identity);
+            CreateInvisibleWall(parent, "Boundary_South", new Vector3(0f, 3f, -24f), new Vector3(58f, 8f, 1f), Quaternion.identity);
+            CreateInvisibleWall(parent, "Boundary_North", new Vector3(0f, 3f, 36f), new Vector3(58f, 8f, 1f), Quaternion.identity);
         }
 
         private static void BuildCamp(Transform parent, Dictionary<string, Material> materials, Dictionary<string, Material> palette)
@@ -260,11 +263,11 @@ namespace GoldTon.Editor
             // A ring of trees around the mountain, keeping the camp and the southern approach clear.
             (float x, float z, string model, float h, float yaw)[] trees =
             {
-                (-16.5f, -6.0f, "tree_tall", 7.0f, 20f), (-18.8f, 2.5f, "tree_oak", 6.2f, 110f), (-19.5f, 11.0f, "tree_default_fall", 5.8f, 200f),
-                (-15.2f, 19.5f, "tree_oak_fall", 6.4f, 75f), (-8.0f, 23.5f, "tree_tall", 7.2f, 300f), (0.5f, 25.5f, "tree_detailed", 6.6f, 160f),
-                (9.0f, 24.0f, "tree_default", 6.0f, 40f), (16.5f, 20.5f, "tree_oak", 6.8f, 250f), (19.6f, 12.0f, "tree_tall", 7.0f, 130f),
-                (19.2f, 3.5f, "tree_default_fall", 5.6f, 10f), (17.2f, -5.5f, "tree_oak_fall", 6.4f, 88f), (12.5f, -12.5f, "tree_default", 6.0f, 210f),
-                (5.0f, -14.8f, "tree_tall", 7.4f, 150f), (-1.8f, -14.2f, "tree_simple_fall", 5.0f, 44f), (-13.8f, -13.4f, "tree_oak", 6.2f, 280f)
+                (-19.8f, -8.8f, "tree_tall", 7.0f, 20f), (-22.6f, 1.4f, "tree_oak", 6.2f, 110f), (-23.4f, 11.6f, "tree_default_fall", 5.8f, 200f),
+                (-18.2f, 21.8f, "tree_oak_fall", 6.4f, 75f), (-9.6f, 26.6f, "tree_tall", 7.2f, 300f), (0.6f, 29.0f, "tree_detailed", 6.6f, 160f),
+                (10.8f, 27.2f, "tree_default", 6.0f, 40f), (19.8f, 23.0f, "tree_oak", 6.8f, 250f), (23.5f, 12.8f, "tree_tall", 7.0f, 130f),
+                (23.0f, 2.6f, "tree_default_fall", 5.6f, 10f), (20.6f, -8.2f, "tree_oak_fall", 6.4f, 88f), (15.0f, -16.6f, "tree_default", 6.0f, 210f),
+                (6.0f, -19.4f, "tree_tall", 7.4f, 150f), (-2.2f, -18.6f, "tree_simple_fall", 5.0f, 44f), (-16.6f, -17.7f, "tree_oak", 6.2f, 280f)
             };
             for (int i = 0; i < trees.Length; i++)
             {
@@ -294,13 +297,13 @@ namespace GoldTon.Editor
             string[] grassModels = { "grass", "grass_large", "grass_leafs" };
             string[] flowerModels = { "flower_yellowA", "flower_purpleA", "flower_redA" };
             string[] pebbleModels = { "rock_smallA", "rock_smallC", "rock_smallE", "rock_smallF", "stone_smallA" };
-            PlaceRingScatter(decor, rng, "Bush", bushModels, 34, 12.2f, 22.5f, 0.5f, 0.95f, palette, fallback);
-            PlaceRingScatter(decor, rng, "Grass", grassModels, 150, 11.8f, 23.2f, 0.22f, 0.38f, palette, fallback);
-            PlaceRingScatter(decor, rng, "Flower", flowerModels, 40, 11.8f, 22.8f, 0.24f, 0.34f, palette, fallback);
-            PlaceRingScatter(decor, rng, "Pebble", pebbleModels, 36, 11.8f, 22.2f, 0.18f, 0.36f, palette, fallback);
+            PlaceRingScatter(decor, rng, "Bush", bushModels, 46, 12.4f, 26.8f, 0.5f, 0.95f, palette, fallback);
+            PlaceRingScatter(decor, rng, "Grass", grassModels, 230, 11.8f, 27.2f, 0.22f, 0.38f, palette, fallback);
+            PlaceRingScatter(decor, rng, "Flower", flowerModels, 64, 11.8f, 27.0f, 0.24f, 0.34f, palette, fallback);
+            PlaceRingScatter(decor, rng, "Pebble", pebbleModels, 50, 11.8f, 26.4f, 0.18f, 0.36f, palette, fallback);
 
             // Small patch of ferns / grass near the camp edge.
-            PlaceRingScatter(decor, rng, "CampGrass", grassModels, 26, 11.5f, 22.5f, 0.2f, 0.34f, palette, fallback);
+            PlaceRingScatter(decor, rng, "CampGrass", grassModels, 30, 11.5f, 26.5f, 0.2f, 0.34f, palette, fallback);
         }
 
         private static void PlaceRingScatter(Transform parent, System.Random rng, string prefix, string[] models, int count, float minRadius, float maxRadius, float heightMin, float heightMax, Dictionary<string, Material> palette, Material fallback)
@@ -320,7 +323,7 @@ namespace GoldTon.Editor
                     continue;
                 }
 
-                if (Mathf.Abs(x) > 22.8f || z < -17.8f || z > 31.5f)
+                if (Mathf.Abs(x) > 27.4f || z < -23.2f || z > 35.0f)
                 {
                     continue;
                 }
@@ -399,10 +402,11 @@ namespace GoldTon.Editor
             out PlayerTools playerTools,
             out FirstPersonViewTools viewTools,
             out Transform pickPivot,
-            out GameObject pickModel)
+            out GameObject[] toolModels)
         {
             var playerObject = new GameObject("Player");
-            playerObject.layer = LayerMask.NameToLayer("Ignore Raycast");
+            int viewLayer = LayerMask.NameToLayer("Ignore Raycast");
+            playerObject.layer = viewLayer;
             playerObject.transform.position = SpawnPosition;
             playerObject.transform.rotation = Quaternion.Euler(0f, SpawnYaw, 0f);
             playerObject.AddComponent<CharacterController>();
@@ -431,38 +435,265 @@ namespace GoldTon.Editor
             headlamp.intensity = 1.5f;
             headlamp.range = 9.5f;
             headlamp.shadows = LightShadows.None;
+            // The headlamp lights the world, not the player's own body and view models (they live on the ignore-raycast layer).
+            headlamp.cullingMask = ~(1 << viewLayer);
             AddUrpLightData(lampObject);
 
-            // Pickaxe view model on a shoulder pivot (hidden for bare hands and dynamite, swung by FirstPersonViewTools).
-            var pivot = new GameObject("PickPivot");
-            int viewLayer = LayerMask.NameToLayer("Ignore Raycast");
+            // Visible miner body on the walker root: casts a real shadow on the ground; the camera sits inside the
+            // head (back faces are culled), so the body never blocks the first-person view but shows when looking down.
+            BuildPlayerBody(playerObject.transform, materials, viewLayer, out Transform bodyRoot, out Transform leftLeg, out Transform rightLeg, out Transform leftArm, out Transform rightArm);
+
+            walker = playerObject.AddComponent<FirstPersonWalker>();
+            walker.Configure(balance, cameraObject.transform);
+            FirstPersonBody body = playerObject.AddComponent<FirstPersonBody>();
+            body.Configure(walker, bodyRoot, leftLeg, rightLeg, leftArm, rightArm);
+
+            // First-person tool view models on a shoulder pivot (all seven built; only the selected one is active).
+            var pivot = new GameObject("ToolPivot");
             pivot.layer = viewLayer;
             pivot.transform.SetParent(cameraObject.transform, false);
             pivot.transform.localPosition = new Vector3(0.44f, -0.46f, 0.56f);
             pivot.transform.localRotation = Quaternion.Euler(-8f, -14f, 10f);
-            var model = new GameObject("PickModel");
-            model.layer = viewLayer;
-            model.transform.SetParent(pivot.transform, false);
-            // Handle along the local up-forward diagonal, forged iron head across the top.
-            GameObject handle = CreateBox(model.transform, "Handle", new Vector3(0f, 0.16f, 0.06f), new Vector3(0.045f, 0.56f, 0.045f), materials["WoodDark"], false, Quaternion.Euler(24f, 0f, 0f));
-            GameObject head = CreateBox(model.transform, "Head", new Vector3(0f, 0.45f, 0.17f), new Vector3(0.36f, 0.075f, 0.09f), materials["IronDark"], false, Quaternion.Euler(24f, 0f, 0f));
-            GameObject headLeft = CreateBox(model.transform, "HeadLeft", new Vector3(-0.2f, 0.36f, 0.12f), new Vector3(0.16f, 0.06f, 0.075f), materials["IronDark"], false, Quaternion.Euler(24f, 0f, -28f));
-            GameObject headRight = CreateBox(model.transform, "HeadRight", new Vector3(0.2f, 0.36f, 0.12f), new Vector3(0.16f, 0.06f, 0.075f), materials["IronDark"], false, Quaternion.Euler(24f, 0f, 28f));
-            GameObject hand = CreateBox(model.transform, "Hand", new Vector3(0.01f, -0.08f, -0.02f), new Vector3(0.1f, 0.13f, 0.11f), materials["Hand"], false, Quaternion.Euler(24f, 0f, 8f));
-            SetLayerRecursive(model, viewLayer);
-            DestroyColliders(handle);
-            DestroyColliders(head);
-            DestroyColliders(headLeft);
-            DestroyColliders(headRight);
-            DestroyColliders(hand);
+            toolModels = BuildViewToolModels(pivot.transform, materials, viewLayer);
 
-            walker = playerObject.AddComponent<FirstPersonWalker>();
-            walker.Configure(balance, cameraObject.transform);
             playerTools = playerObject.AddComponent<PlayerTools>();
             viewTools = playerObject.AddComponent<FirstPersonViewTools>();
             pickPivot = pivot.transform;
-            pickModel = model;
             return cameraComponent;
+        }
+
+        private static void Part(Transform parent, string name, PrimitiveType type, Vector3 localPosition, Vector3 localScale, Vector3 euler, Material material)
+        {
+            CreatePrimitive(parent, name, type, localPosition, localScale, Quaternion.Euler(euler), material, false);
+        }
+
+        // ------------------------------------------------------------------ Miner body
+
+        private static void BuildPlayerBody(
+            Transform playerRoot,
+            Dictionary<string, Material> m,
+            int layer,
+            out Transform bodyRoot,
+            out Transform leftLeg,
+            out Transform rightLeg,
+            out Transform leftArm,
+            out Transform rightArm)
+        {
+            var root = new GameObject("PlayerBody");
+            root.transform.SetParent(playerRoot, false);
+            root.transform.localPosition = Vector3.zero;
+            root.transform.localRotation = Quaternion.identity;
+            bodyRoot = root.transform;
+
+            // Legs pivot at the hip so FirstPersonBody can swing them while walking.
+            leftLeg = NewPivot(root.transform, "LeftLeg", new Vector3(-0.115f, 0.86f, 0f));
+            Part(leftLeg, "Pants", PrimitiveType.Cube, new Vector3(0f, -0.42f, 0f), new Vector3(0.165f, 0.86f, 0.19f), Vector3.zero, m["Trousers"]);
+            Part(leftLeg, "Boot", PrimitiveType.Cube, new Vector3(0f, -0.80f, 0.045f), new Vector3(0.175f, 0.13f, 0.28f), Vector3.zero, m["Boots"]);
+            rightLeg = NewPivot(root.transform, "RightLeg", new Vector3(0.115f, 0.86f, 0f));
+            Part(rightLeg, "Pants", PrimitiveType.Cube, new Vector3(0f, -0.42f, 0f), new Vector3(0.165f, 0.86f, 0.19f), Vector3.zero, m["Trousers"]);
+            Part(rightLeg, "Boot", PrimitiveType.Cube, new Vector3(0f, -0.80f, 0.045f), new Vector3(0.175f, 0.13f, 0.28f), Vector3.zero, m["Boots"]);
+
+            // Jacket, belt, reflective stripes and the prospector's backpack. The chest sits a little lower and
+            // further back so looking down shows shoulders/chest at an angle instead of a flat sheet right under the eyes.
+            Part(root.transform, "Torso", PrimitiveType.Cube, new Vector3(0f, 1.09f, -0.03f), new Vector3(0.46f, 0.56f, 0.26f), Vector3.zero, m["Jacket"]);
+            Part(root.transform, "Belt", PrimitiveType.Cube, new Vector3(0f, 0.83f, -0.03f), new Vector3(0.47f, 0.07f, 0.27f), Vector3.zero, m["Boots"]);
+            Part(root.transform, "Collar", PrimitiveType.Cube, new Vector3(0f, 1.39f, -0.03f), new Vector3(0.36f, 0.06f, 0.28f), Vector3.zero, m["Boots"]);
+            Part(root.transform, "Neck", PrimitiveType.Cube, new Vector3(0f, 1.44f, -0.02f), new Vector3(0.15f, 0.09f, 0.15f), Vector3.zero, m["Boots"]);
+            Part(root.transform, "StripeHigh", PrimitiveType.Cube, new Vector3(0f, 1.23f, 0.105f), new Vector3(0.44f, 0.045f, 0.012f), Vector3.zero, m["Helmet"]);
+            Part(root.transform, "StripeLow", PrimitiveType.Cube, new Vector3(0f, 1.07f, 0.105f), new Vector3(0.44f, 0.045f, 0.012f), Vector3.zero, m["Helmet"]);
+            Part(root.transform, "Backpack", PrimitiveType.Cube, new Vector3(0f, 1.12f, -0.235f), new Vector3(0.33f, 0.38f, 0.15f), Vector3.zero, m["ColorTan"]);
+            Part(root.transform, "BackpackRoll", PrimitiveType.Cylinder, new Vector3(0f, 1.34f, -0.235f), new Vector3(0.11f, 0.17f, 0.11f), new Vector3(0f, 0f, 90f), m["TentGreen"]);
+            Part(root.transform, "StrapL", PrimitiveType.Cube, new Vector3(-0.12f, 1.12f, 0.107f), new Vector3(0.045f, 0.46f, 0.012f), Vector3.zero, m["Boots"]);
+            Part(root.transform, "StrapR", PrimitiveType.Cube, new Vector3(0.12f, 1.12f, 0.107f), new Vector3(0.045f, 0.46f, 0.012f), Vector3.zero, m["Boots"]);
+
+            // Arms pivot at the shoulders.
+            leftArm = NewPivot(root.transform, "LeftArm", new Vector3(-0.30f, 1.33f, -0.02f));
+            Part(leftArm, "Sleeve", PrimitiveType.Cube, new Vector3(0f, -0.26f, 0.01f), new Vector3(0.13f, 0.54f, 0.15f), Vector3.zero, m["Jacket"]);
+            Part(leftArm, "Cuff", PrimitiveType.Cube, new Vector3(0f, -0.52f, 0.02f), new Vector3(0.135f, 0.06f, 0.155f), Vector3.zero, m["Helmet"]);
+            Part(leftArm, "Glove", PrimitiveType.Cube, new Vector3(0f, -0.60f, 0.025f), new Vector3(0.10f, 0.12f, 0.11f), Vector3.zero, m["Glove"]);
+            rightArm = NewPivot(root.transform, "RightArm", new Vector3(0.30f, 1.33f, -0.02f));
+            Part(rightArm, "Sleeve", PrimitiveType.Cube, new Vector3(0f, -0.26f, 0.01f), new Vector3(0.13f, 0.54f, 0.15f), Vector3.zero, m["Jacket"]);
+            Part(rightArm, "Cuff", PrimitiveType.Cube, new Vector3(0f, -0.52f, 0.02f), new Vector3(0.135f, 0.06f, 0.155f), Vector3.zero, m["Helmet"]);
+            Part(rightArm, "Glove", PrimitiveType.Cube, new Vector3(0f, -0.60f, 0.025f), new Vector3(0.10f, 0.12f, 0.11f), Vector3.zero, m["Glove"]);
+
+            // Head sits around the camera; the helmet is just above the eyes so the brim stays out of the forward view.
+            Part(root.transform, "Head", PrimitiveType.Cube, new Vector3(0f, 1.58f, 0.01f), new Vector3(0.235f, 0.25f, 0.235f), Vector3.zero, m["Hand"]);
+            // The helmet stays behind the camera plane so its underside never shows as a dark slab at the top of the view.
+            Part(root.transform, "Helmet", PrimitiveType.Cube, new Vector3(0f, 1.79f, -0.04f), new Vector3(0.30f, 0.10f, 0.23f), Vector3.zero, m["Helmet"]);
+            Part(root.transform, "HelmetBand", PrimitiveType.Cube, new Vector3(0f, 1.735f, -0.04f), new Vector3(0.295f, 0.03f, 0.22f), Vector3.zero, m["Boots"]);
+
+            SetLayerRecursive(root, layer);
+            foreach (Renderer renderer in root.GetComponentsInChildren<Renderer>(true))
+            {
+                renderer.shadowCastingMode = ShadowCastingMode.On;
+                renderer.receiveShadows = true;
+            }
+        }
+
+        private static Transform NewPivot(Transform parent, string name, Vector3 localPosition)
+        {
+            var pivot = new GameObject(name);
+            pivot.transform.SetParent(parent, false);
+            pivot.transform.localPosition = localPosition;
+            pivot.transform.localRotation = Quaternion.identity;
+            return pivot.transform;
+        }
+
+        // ------------------------------------------------------------------ First-person tool view models
+
+        private static GameObject[] BuildViewToolModels(Transform pivot, Dictionary<string, Material> m, int layer)
+        {
+            var models = new GameObject[ToolCatalog.ToolCount];
+            models[(int)ToolId.Hands] = BuildHandsViewModel(pivot, m, layer);
+            models[(int)ToolId.Pick] = BuildPickViewModel(pivot, m, layer);
+            models[(int)ToolId.Shovel] = BuildShovelViewModel(pivot, m, layer);
+            models[(int)ToolId.Jackhammer] = BuildJackhammerViewModel(pivot, m, layer);
+            models[(int)ToolId.Dynamite] = BuildDynamiteViewModel(pivot, m, layer);
+            models[(int)ToolId.Drill] = BuildDrillViewModel(pivot, m, layer);
+            models[(int)ToolId.Cutter] = BuildCutterViewModel(pivot, m, layer);
+            return models;
+        }
+
+        private static GameObject NewModelRoot(Transform pivot, string name, Vector3 localPosition, Vector3 euler)
+        {
+            var root = new GameObject(name);
+            root.transform.SetParent(pivot, false);
+            root.transform.localPosition = localPosition;
+            root.transform.localRotation = Quaternion.Euler(euler);
+            return root;
+        }
+
+        private static GameObject FinishModel(GameObject root, int layer)
+        {
+            SetLayerRecursive(root, layer);
+            root.SetActive(false);
+            return root;
+        }
+
+        private static GameObject BuildHandsViewModel(Transform pivot, Dictionary<string, Material> m, int layer)
+        {
+            GameObject root = NewModelRoot(pivot, "Hands", new Vector3(0.02f, -0.02f, -0.04f), Vector3.zero);
+            root.transform.localScale = Vector3.one * 0.82f;
+            // Right hand.
+            Part(root.transform, "SleeveR", PrimitiveType.Cube, new Vector3(0.02f, -0.16f, 0.03f), new Vector3(0.11f, 0.36f, 0.12f), new Vector3(-54f, 8f, 0f), m["Jacket"]);
+            Part(root.transform, "CuffR", PrimitiveType.Cube, new Vector3(0.015f, -0.02f, 0.15f), new Vector3(0.105f, 0.07f, 0.125f), new Vector3(-54f, 8f, 0f), m["Helmet"]);
+            Part(root.transform, "HandR", PrimitiveType.Cube, new Vector3(0.01f, 0.035f, 0.225f), new Vector3(0.095f, 0.105f, 0.12f), new Vector3(-20f, 8f, 0f), m["Hand"]);
+            Part(root.transform, "ThumbR", PrimitiveType.Cube, new Vector3(-0.04f, 0.05f, 0.21f), new Vector3(0.04f, 0.06f, 0.06f), new Vector3(-20f, 8f, 22f), m["Hand"]);
+            // Left hand (the pivot belongs to the right hand, so the left one is shifted across in camera space).
+            Part(root.transform, "SleeveL", PrimitiveType.Cube, new Vector3(-0.88f, -0.18f, 0.0f), new Vector3(0.11f, 0.36f, 0.12f), new Vector3(-54f, -8f, 0f), m["Jacket"]);
+            Part(root.transform, "CuffL", PrimitiveType.Cube, new Vector3(-0.875f, -0.04f, 0.12f), new Vector3(0.105f, 0.07f, 0.125f), new Vector3(-54f, -8f, 0f), m["Helmet"]);
+            Part(root.transform, "HandL", PrimitiveType.Cube, new Vector3(-0.87f, 0.015f, 0.195f), new Vector3(0.095f, 0.105f, 0.12f), new Vector3(-20f, -8f, 0f), m["Hand"]);
+            Part(root.transform, "ThumbL", PrimitiveType.Cube, new Vector3(-0.825f, 0.03f, 0.18f), new Vector3(0.04f, 0.06f, 0.06f), new Vector3(-20f, -8f, -22f), m["Hand"]);
+            return FinishModel(root, layer);
+        }
+
+        private static GameObject BuildPickViewModel(Transform pivot, Dictionary<string, Material> m, int layer)
+        {
+            GameObject root = NewModelRoot(pivot, "Pick", new Vector3(-0.02f, 0.02f, 0f), new Vector3(0f, 0f, -4f));
+            root.transform.localScale = Vector3.one * 0.9f;
+            Part(root.transform, "Grip", PrimitiveType.Cube, new Vector3(0f, -0.11f, 0.03f), new Vector3(0.052f, 0.16f, 0.052f), new Vector3(24f, 0f, 0f), m["WoodDark"]);
+            Part(root.transform, "Handle", PrimitiveType.Cube, new Vector3(0f, 0.19f, 0.13f), new Vector3(0.042f, 0.72f, 0.042f), new Vector3(24f, 0f, 0f), m["Wood"]);
+            Part(root.transform, "HeadSocket", PrimitiveType.Cube, new Vector3(0f, 0.465f, 0.25f), new Vector3(0.135f, 0.10f, 0.11f), new Vector3(24f, 0f, 0f), m["IronDark"]);
+            // Two curved tapered picks forming the classic crescent head.
+            Part(root.transform, "PickLeftA", PrimitiveType.Cube, new Vector3(-0.125f, 0.43f, 0.215f), new Vector3(0.25f, 0.062f, 0.07f), new Vector3(24f, 0f, -18f), m["Steel"]);
+            Part(root.transform, "PickLeftB", PrimitiveType.Cube, new Vector3(-0.27f, 0.385f, 0.18f), new Vector3(0.17f, 0.042f, 0.052f), new Vector3(24f, 0f, -40f), m["Steel"]);
+            Part(root.transform, "PickRightA", PrimitiveType.Cube, new Vector3(0.125f, 0.43f, 0.215f), new Vector3(0.25f, 0.062f, 0.07f), new Vector3(24f, 0f, 18f), m["Steel"]);
+            Part(root.transform, "PickRightB", PrimitiveType.Cube, new Vector3(0.27f, 0.385f, 0.18f), new Vector3(0.17f, 0.042f, 0.052f), new Vector3(24f, 0f, 40f), m["Steel"]);
+            Part(root.transform, "Collar", PrimitiveType.Cube, new Vector3(0f, 0.44f, 0.228f), new Vector3(0.075f, 0.035f, 0.075f), new Vector3(24f, 0f, 0f), m["Gold"]);
+            return FinishModel(root, layer);
+        }
+
+        private static GameObject BuildShovelViewModel(Transform pivot, Dictionary<string, Material> m, int layer)
+        {
+            // Held across the body: the D-handle sits at the right hand (bottom right), the steel blade points up-left into view.
+            GameObject root = NewModelRoot(pivot, "Shovel", new Vector3(-0.16f, 0.20f, 0.08f), Vector3.zero);
+            root.transform.localRotation = Quaternion.FromToRotation(Vector3.up, new Vector3(0.62f, -0.44f, -0.52f).normalized) * Quaternion.Euler(0f, 0f, 65f);
+            root.transform.localScale = Vector3.one * 0.62f;
+            Part(root.transform, "Shaft", PrimitiveType.Cube, new Vector3(0f, 0.14f, 0.02f), new Vector3(0.045f, 1.04f, 0.045f), new Vector3(14f, 0f, 0f), m["Wood"]);
+            Part(root.transform, "GripTop", PrimitiveType.Cube, new Vector3(0f, 0.69f, 0.155f), new Vector3(0.18f, 0.048f, 0.052f), new Vector3(14f, 0f, 0f), m["WoodDark"]);
+            Part(root.transform, "GripLeft", PrimitiveType.Cube, new Vector3(-0.072f, 0.62f, 0.137f), new Vector3(0.042f, 0.17f, 0.042f), new Vector3(14f, 0f, 0f), m["WoodDark"]);
+            Part(root.transform, "GripRight", PrimitiveType.Cube, new Vector3(0.072f, 0.62f, 0.137f), new Vector3(0.042f, 0.17f, 0.042f), new Vector3(14f, 0f, 0f), m["WoodDark"]);
+            Part(root.transform, "Collar", PrimitiveType.Cube, new Vector3(0f, 0.02f, -0.01f), new Vector3(0.075f, 0.09f, 0.075f), new Vector3(14f, 0f, 0f), m["IronDark"]);
+            // Wide steel blade with a rib and a footrest step.
+            Part(root.transform, "Blade", PrimitiveType.Cube, new Vector3(0f, -0.27f, -0.085f), new Vector3(0.32f, 0.36f, 0.03f), new Vector3(14f, 0f, 0f), m["Steel"]);
+            Part(root.transform, "BladeTip", PrimitiveType.Cube, new Vector3(0f, -0.49f, -0.142f), new Vector3(0.23f, 0.16f, 0.028f), new Vector3(14f, 0f, 0f), m["Steel"]);
+            Part(root.transform, "BladeRib", PrimitiveType.Cube, new Vector3(0f, -0.27f, -0.105f), new Vector3(0.06f, 0.36f, 0.036f), new Vector3(14f, 0f, 0f), m["IronDark"]);
+            Part(root.transform, "Footrest", PrimitiveType.Cube, new Vector3(0f, -0.115f, -0.05f), new Vector3(0.21f, 0.035f, 0.075f), new Vector3(14f, 0f, 0f), m["IronDark"]);
+            return FinishModel(root, layer);
+        }
+
+        private static GameObject BuildJackhammerViewModel(Transform pivot, Dictionary<string, Material> m, int layer)
+        {
+            GameObject root = NewModelRoot(pivot, "Jackhammer", new Vector3(-0.11f, -0.05f, 0.07f), new Vector3(-6f, -12f, 0f));
+            root.transform.localScale = Vector3.one * 0.56f;
+            Part(root.transform, "Motor", PrimitiveType.Cube, new Vector3(0f, 0.24f, 0.05f), new Vector3(0.21f, 0.36f, 0.21f), new Vector3(6f, 0f, 0f), m["ColorYellow"]);
+            Part(root.transform, "LabelPlate", PrimitiveType.Cube, new Vector3(0f, 0.27f, 0.158f), new Vector3(0.11f, 0.12f, 0.02f), new Vector3(6f, 0f, 0f), m["IronDark"]);
+            Part(root.transform, "TopCap", PrimitiveType.Cube, new Vector3(0f, 0.45f, 0.07f), new Vector3(0.17f, 0.09f, 0.17f), new Vector3(6f, 0f, 0f), m["IronDark"]);
+            Part(root.transform, "HandleBar", PrimitiveType.Cube, new Vector3(0f, 0.54f, 0.07f), new Vector3(0.38f, 0.05f, 0.05f), Vector3.zero, m["IronDark"]);
+            Part(root.transform, "HandlePostL", PrimitiveType.Cube, new Vector3(-0.16f, 0.47f, 0.07f), new Vector3(0.05f, 0.16f, 0.05f), Vector3.zero, m["IronDark"]);
+            Part(root.transform, "HandlePostR", PrimitiveType.Cube, new Vector3(0.16f, 0.47f, 0.07f), new Vector3(0.05f, 0.16f, 0.05f), Vector3.zero, m["IronDark"]);
+            Part(root.transform, "GripL", PrimitiveType.Cylinder, new Vector3(-0.16f, 0.54f, 0.07f), new Vector3(0.09f, 0.06f, 0.09f), new Vector3(0f, 0f, 90f), m["Boots"]);
+            Part(root.transform, "GripR", PrimitiveType.Cylinder, new Vector3(0.16f, 0.54f, 0.07f), new Vector3(0.09f, 0.06f, 0.09f), new Vector3(0f, 0f, 90f), m["Boots"]);
+            Part(root.transform, "Shroud", PrimitiveType.Cube, new Vector3(0f, 0.065f, 0.04f), new Vector3(0.17f, 0.13f, 0.17f), new Vector3(6f, 0f, 0f), m["IronDark"]);
+            Part(root.transform, "Chisel", PrimitiveType.Cube, new Vector3(0f, -0.19f, 0.005f), new Vector3(0.075f, 0.44f, 0.075f), new Vector3(6f, 0f, 0f), m["Steel"]);
+            Part(root.transform, "ChiselTip", PrimitiveType.Cube, new Vector3(0f, -0.43f, -0.025f), new Vector3(0.052f, 0.10f, 0.052f), new Vector3(6f, 0f, 0f), m["IronDark"]);
+            Part(root.transform, "Hose", PrimitiveType.Cube, new Vector3(0.125f, 0.18f, 0.02f), new Vector3(0.045f, 0.30f, 0.045f), new Vector3(6f, 0f, 9f), m["AccentRed"]);
+            return FinishModel(root, layer);
+        }
+
+        private static GameObject BuildDynamiteViewModel(Transform pivot, Dictionary<string, Material> m, int layer)
+        {
+            GameObject root = NewModelRoot(pivot, "Dynamite", new Vector3(-0.07f, 0.0f, 0.03f), new Vector3(0f, -10f, -18f));
+            root.transform.localScale = Vector3.one * 0.72f;
+            float[] xs = { -0.072f, 0f, 0.072f };
+            float[] zs = { -0.042f, 0.042f };
+            int stick = 0;
+            for (int zi = 0; zi < zs.Length; zi++)
+            {
+                for (int xi = 0; xi < xs.Length; xi++)
+                {
+                    Part(root.transform, "Stick" + stick, PrimitiveType.Cube, new Vector3(xs[xi], 0f, zs[zi]), new Vector3(0.062f, 0.26f, 0.062f), Vector3.zero, m["AccentRed"]);
+                    stick++;
+                }
+            }
+
+            Part(root.transform, "StrapLow", PrimitiveType.Cube, new Vector3(0f, -0.06f, 0f), new Vector3(0.27f, 0.045f, 0.17f), Vector3.zero, m["WoodDark"]);
+            Part(root.transform, "StrapHigh", PrimitiveType.Cube, new Vector3(0f, 0.07f, 0f), new Vector3(0.27f, 0.045f, 0.17f), Vector3.zero, m["WoodDark"]);
+            Part(root.transform, "Fuse", PrimitiveType.Cube, new Vector3(0.03f, 0.165f, 0f), new Vector3(0.022f, 0.11f, 0.022f), new Vector3(0f, 0f, -24f), m["WoodDark"]);
+            Part(root.transform, "FuseSpark", PrimitiveType.Sphere, new Vector3(0.055f, 0.215f, 0f), new Vector3(0.055f, 0.055f, 0.055f), Vector3.zero, m["EmissionSpark"]);
+            return FinishModel(root, layer);
+        }
+
+        private static GameObject BuildDrillViewModel(Transform pivot, Dictionary<string, Material> m, int layer)
+        {
+            GameObject root = NewModelRoot(pivot, "Drill", new Vector3(-0.08f, -0.03f, 0.03f), new Vector3(0f, -10f, 0f));
+            root.transform.localScale = Vector3.one * 0.66f;
+            Part(root.transform, "Body", PrimitiveType.Cube, new Vector3(0f, 0.22f, 0.02f), new Vector3(0.15f, 0.21f, 0.36f), new Vector3(4f, 0f, 0f), m["ColorYellow"]);
+            Part(root.transform, "TopCover", PrimitiveType.Cube, new Vector3(0f, 0.325f, 0.02f), new Vector3(0.11f, 0.04f, 0.27f), new Vector3(4f, 0f, 0f), m["IronDark"]);
+            Part(root.transform, "RearHandle", PrimitiveType.Cube, new Vector3(0f, 0.07f, -0.13f), new Vector3(0.075f, 0.17f, 0.09f), new Vector3(-16f, 0f, 0f), m["Boots"]);
+            Part(root.transform, "SideHandle", PrimitiveType.Cube, new Vector3(0.105f, 0.20f, 0f), new Vector3(0.05f, 0.06f, 0.15f), Vector3.zero, m["Boots"]);
+            Part(root.transform, "RearGlow", PrimitiveType.Cube, new Vector3(0f, 0.22f, -0.165f), new Vector3(0.10f, 0.06f, 0.02f), Vector3.zero, m["EmissionCyan"]);
+            Part(root.transform, "Chuck", PrimitiveType.Cylinder, new Vector3(0f, 0.235f, 0.24f), new Vector3(0.105f, 0.045f, 0.105f), new Vector3(90f, 0f, 0f), m["IronDark"]);
+            Part(root.transform, "BitShaft", PrimitiveType.Cylinder, new Vector3(0f, 0.235f, 0.385f), new Vector3(0.046f, 0.15f, 0.046f), new Vector3(90f, 0f, 0f), m["Steel"]);
+            Part(root.transform, "BitTip", PrimitiveType.Cylinder, new Vector3(0f, 0.235f, 0.545f), new Vector3(0.024f, 0.05f, 0.024f), new Vector3(90f, 0f, 0f), m["EmissionCyan"]);
+            Part(root.transform, "FluteA", PrimitiveType.Cube, new Vector3(0.022f, 0.262f, 0.40f), new Vector3(0.018f, 0.018f, 0.19f), new Vector3(0f, 0f, 26f), m["IronDark"]);
+            Part(root.transform, "FluteB", PrimitiveType.Cube, new Vector3(-0.022f, 0.208f, 0.40f), new Vector3(0.018f, 0.018f, 0.19f), new Vector3(0f, 0f, 26f), m["IronDark"]);
+            return FinishModel(root, layer);
+        }
+
+        private static GameObject BuildCutterViewModel(Transform pivot, Dictionary<string, Material> m, int layer)
+        {
+            GameObject root = NewModelRoot(pivot, "Cutter", new Vector3(-0.07f, -0.03f, 0.03f), new Vector3(0f, -8f, 0f));
+            root.transform.localScale = Vector3.one * 0.74f;
+            Part(root.transform, "Grip", PrimitiveType.Cube, new Vector3(0f, 0.01f, -0.03f), new Vector3(0.055f, 0.17f, 0.075f), new Vector3(-14f, 0f, 0f), m["Boots"]);
+            Part(root.transform, "EmitterBody", PrimitiveType.Cube, new Vector3(0f, 0.16f, 0.06f), new Vector3(0.105f, 0.105f, 0.36f), new Vector3(4f, 0f, 0f), m["IronDark"]);
+            Part(root.transform, "TopCell", PrimitiveType.Cube, new Vector3(0f, 0.225f, 0.05f), new Vector3(0.04f, 0.03f, 0.24f), new Vector3(4f, 0f, 0f), m["EmissionCyan"]);
+            Part(root.transform, "CoolantTank", PrimitiveType.Cylinder, new Vector3(0.08f, 0.17f, 0.02f), new Vector3(0.075f, 0.11f, 0.075f), new Vector3(90f, 0f, 0f), m["Helmet"]);
+            Part(root.transform, "Nozzle", PrimitiveType.Cylinder, new Vector3(0f, 0.155f, 0.28f), new Vector3(0.075f, 0.055f, 0.075f), new Vector3(90f, 0f, 0f), m["Steel"]);
+            Part(root.transform, "NozzleGlow", PrimitiveType.Sphere, new Vector3(0f, 0.155f, 0.34f), new Vector3(0.06f, 0.06f, 0.06f), Vector3.zero, m["EmissionSpark"]);
+            Part(root.transform, "PlasmaBeam", PrimitiveType.Cube, new Vector3(0f, 0.155f, 0.43f), new Vector3(0.016f, 0.016f, 0.17f), Vector3.zero, m["EmissionCyan"]);
+            Part(root.transform, "Guard", PrimitiveType.Cube, new Vector3(0f, 0.155f, 0.225f), new Vector3(0.035f, 0.11f, 0.06f), Vector3.zero, m["Helmet"]);
+            return FinishModel(root, layer);
         }
 
         private static void DestroyColliders(GameObject go)
@@ -654,6 +885,13 @@ namespace GoldTon.Editor
             bool dirty = false;
             dirty |= SyncIntArray(serialized, "_xpThresholds", XpThresholds);
             dirty |= SyncIntArray(serialized, "_upgradeBasePrices", UpgradeBasePrices);
+            SerializedProperty growth = serialized.FindProperty("_upgradePriceGrowth");
+            if (growth != null && Mathf.Abs(growth.floatValue - UpgradePriceGrowth) > 0.0001f)
+            {
+                growth.floatValue = UpgradePriceGrowth;
+                dirty = true;
+            }
+
             if (dirty)
             {
                 serialized.ApplyModifiedPropertiesWithoutUndo();
@@ -736,18 +974,19 @@ namespace GoldTon.Editor
             EnsureFolder(MaterialFolder);
             var materials = new Dictionary<string, Material>();
 
+            // Low-poly flat palette: clean, calm colours without photo textures.
             materials["GroundGrass"] = CreateLitFlat("GroundGrass", "#7C9A55", 0f, 0.06f);
             materials["PathDirt"] = CreateLitFlat("PathDirt", "#A38E68", 0f, 0.06f);
             materials["FarHill"] = CreateLitFlat("FarHill", "#7E8E80", 0f, 0.04f);
 
-            // Mountain strata (submesh materials 1..9).
-            materials["RockSoil"] = CreateLitFlat("RockSoil", "#6D5037", 0f, 0.06f);
-            materials["RockSandstone"] = CreateLitFlat("RockSandstone", "#C4A15C", 0f, 0.08f);
-            materials["RockClay"] = CreateLitFlat("RockClay", "#9A5B46", 0f, 0.1f);
-            materials["RockShale"] = CreateLitFlat("RockShale", "#56616C", 0f, 0.12f);
-            materials["RockGranite"] = CreateLitFlat("RockGranite", "#9B9EA1", 0f, 0.14f);
-            materials["RockBasalt"] = CreateLitFlat("RockBasalt", "#3F4449", 0f, 0.12f);
-            materials["RockGoldVein"] = CreateLitFlat("RockGoldVein", "#D6A23A", 0.25f, 0.38f, 1f, new Color(0.22f, 0.15f, 0.03f));
+            // Mountain strata (submesh materials 1..9): flat low-poly colours, ore and the Heart glow softly.
+            materials["RockSoil"] = CreateLitFlat("RockSoil", "#70543A", 0f, 0.06f);
+            materials["RockSandstone"] = CreateLitFlat("RockSandstone", "#C6A35E", 0f, 0.08f);
+            materials["RockClay"] = CreateLitFlat("RockClay", "#9C5D47", 0f, 0.1f);
+            materials["RockShale"] = CreateLitFlat("RockShale", "#58636E", 0f, 0.12f);
+            materials["RockGranite"] = CreateLitFlat("RockGranite", "#9DA0A3", 0f, 0.14f);
+            materials["RockBasalt"] = CreateLitFlat("RockBasalt", "#40454A", 0f, 0.12f);
+            materials["RockGoldVein"] = CreateLitFlat("RockGoldVein", "#D8A43C", 0.25f, 0.38f, 1f, new Color(0.22f, 0.15f, 0.03f));
             materials["RockCrystal"] = CreateLitFlat("RockCrystal", "#5FD2E6", 0.1f, 0.5f, 1f, new Color(0.12f, 0.42f, 0.52f));
             materials["RockHeartGold"] = CreateLitFlat("RockHeartGold", "#FFD24A", 0.35f, 0.6f, 1f, new Color(0.55f, 0.38f, 0.08f));
 
@@ -779,6 +1018,17 @@ namespace GoldTon.Editor
             materials["TentGreen"] = CreateLitFlat("TentGreen", "#7C8B57", 0f, 0.06f);
             materials["TentLight"] = CreateLitFlat("TentLight", "#A8B274", 0f, 0.06f);
             materials["Hand"] = CreateLitFlat("Hand", "#DFB08F", 0f, 0.12f);
+
+            // Miner body and tool view models.
+            materials["Jacket"] = CreateLitFlat("Jacket", "#2C4E60", 0f, 0.05f);
+            materials["Trousers"] = CreateLitFlat("Trousers", "#4A4034", 0f, 0.08f);
+            materials["Boots"] = CreateLitFlat("Boots", "#2C231C", 0f, 0.15f);
+            materials["Glove"] = CreateLitFlat("Glove", "#7A5A3A", 0f, 0.1f);
+            materials["Helmet"] = CreateLitFlat("Helmet", "#F2B632", 0.1f, 0.45f);
+            materials["Steel"] = CreateLitFlat("Steel", "#9BA2A8", 0.45f, 0.38f);
+            materials["EmissionCyan"] = CreateLitFlat("EmissionCyan", "#5BE8FF", 0f, 0.4f, 1f, new Color(0.22f, 0.85f, 1.05f));
+            materials["EmissionOrange"] = CreateLitFlat("EmissionOrange", "#FF9A3C", 0f, 0.4f, 1f, new Color(1.4f, 0.6f, 0.15f));
+            materials["EmissionSpark"] = CreateLitFlat("EmissionSpark", "#FFE169", 0f, 0.4f, 1f, new Color(1.6f, 1.2f, 0.4f));
 
             materials["ParticleDirt"] = CreateParticleMaterial("ParticleDirt", ParticleTexFolder + "dirt_01.png");
             materials["ParticleSpark"] = CreateParticleMaterial("ParticleSpark", ParticleTexFolder + "spark_01.png");
@@ -982,25 +1232,29 @@ namespace GoldTon.Editor
 
             const string profilePath = "Assets/_Project/Settings/StagePostProfile.asset";
             var profile = AssetDatabase.LoadAssetAtPath(profilePath, profileType) as ScriptableObject;
-            bool created = false;
             if (profile == null)
             {
                 profile = ScriptableObject.CreateInstance(profileType);
                 AssetDatabase.CreateAsset(profile, profilePath);
-                created = true;
             }
 
-            if (created)
+            try
             {
                 MethodInfo add = profileType.GetMethod("Add", new[] { typeof(Type), typeof(bool) }) ?? profileType.GetMethod("Add", new[] { typeof(Type) });
-                ScriptableObject bloom = AddVolumeOverride(profile, add, "UnityEngine.Rendering.Universal.Bloom, Unity.RenderPipelines.Universal.Runtime");
-                SetVolumeParameter(bloom, "intensity", 0.35f);
-                SetVolumeParameter(bloom, "threshold", 1.0f);
+                ScriptableObject bloom = EnsureVolumeOverride(profile, add, "Bloom");
+                SetVolumeParameter(bloom, "intensity", 0.3f);
+                SetVolumeParameter(bloom, "threshold", 1.12f);
                 SetVolumeParameter(bloom, "scatter", 0.55f);
-                ScriptableObject vignette = AddVolumeOverride(profile, add, "UnityEngine.Rendering.Universal.Vignette, Unity.RenderPipelines.Universal.Runtime");
+                ScriptableObject vignette = EnsureVolumeOverride(profile, add, "Vignette");
                 SetVolumeParameter(vignette, "intensity", 0.2f);
                 SetVolumeParameter(vignette, "smoothness", 0.38f);
                 EditorUtility.SetDirty(profile);
+            }
+            catch (Exception exception)
+            {
+                Exception inner = exception;
+                while (inner.InnerException != null) inner = inner.InnerException;
+                Debug.LogWarning("[Act01SceneBuilder] Post-processing setup skipped: " + exception.Message + " -> " + inner.Message + " @ " + inner.StackTrace);
             }
 
             var volumeObject = new GameObject("PostVolume");
@@ -1010,6 +1264,26 @@ namespace GoldTon.Editor
             PropertyInfo sharedProfile = volumeType.GetProperty("sharedProfile");
             if (sharedProfile != null && sharedProfile.CanWrite) sharedProfile.SetValue(volume, profile);
             else (volumeType.GetField("m_SharedProfile", BindingFlags.Instance | BindingFlags.NonPublic) ?? volumeType.GetField("sharedProfile"))?.SetValue(volume, profile);
+        }
+
+        private static ScriptableObject EnsureVolumeOverride(ScriptableObject profile, MethodInfo add, string shortTypeName)
+        {
+            if (profile == null) return null;
+            object componentsValue = profile.GetType().GetProperty("components")?.GetValue(profile)
+                ?? profile.GetType().GetField("components", BindingFlags.Public | BindingFlags.Instance)?.GetValue(profile);
+            if (componentsValue is System.Collections.IEnumerable existing)
+            {
+                foreach (object item in existing)
+                {
+                    if (item is ScriptableObject component && component.GetType().Name == shortTypeName)
+                    {
+                        return component;
+                    }
+                }
+            }
+
+            string fullName = "UnityEngine.Rendering.Universal." + shortTypeName + ", Unity.RenderPipelines.Universal.Runtime";
+            return AddVolumeOverride(profile, add, fullName);
         }
 
         private static ScriptableObject AddVolumeOverride(ScriptableObject profile, MethodInfo add, string componentTypeName)
@@ -1044,7 +1318,47 @@ namespace GoldTon.Editor
             }
 
             PropertyInfo valueProperty = parameter.GetType().GetProperty("value");
-            if (valueProperty != null && valueProperty.CanWrite) valueProperty.SetValue(parameter, value);
+            if (valueProperty != null && valueProperty.CanWrite)
+            {
+                valueProperty.SetValue(parameter, value);
+                return;
+            }
+
+            FieldInfo valueField = parameter.GetType().GetField("m_Value", BindingFlags.Instance | BindingFlags.NonPublic) ?? parameter.GetType().GetField("value", BindingFlags.Instance | BindingFlags.Public);
+            if (valueField != null) valueField.SetValue(parameter, value);
+        }
+
+        private static void SetVolumeEnumParameter(ScriptableObject component, string fieldName, string enumNamePart)
+        {
+            if (component == null) return;
+            FieldInfo field = component.GetType().GetField(fieldName, BindingFlags.Public | BindingFlags.Instance);
+            object parameter = field?.GetValue(component);
+            if (parameter == null) return;
+            PropertyInfo valueProperty = parameter.GetType().GetProperty("value");
+            FieldInfo valueField = valueProperty == null ? parameter.GetType().GetField("m_Value", BindingFlags.Instance | BindingFlags.NonPublic) : null;
+            Type enumType = valueProperty != null ? valueProperty.PropertyType : valueField?.FieldType;
+            if (enumType == null || !enumType.IsEnum) return;
+            string match = null;
+            foreach (string name in Enum.GetNames(enumType))
+            {
+                if (name.IndexOf(enumNamePart, StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    match = name;
+                    break;
+                }
+            }
+
+            if (match == null) return;
+            object enumValue = Enum.Parse(enumType, match);
+            MethodInfo overrideMethod = parameter.GetType().GetMethods(BindingFlags.Public | BindingFlags.Instance).FirstOrDefault(method => method.Name == "Override" && method.GetParameters().Length == 1);
+            if (overrideMethod != null && overrideMethod.GetParameters()[0].ParameterType.IsAssignableFrom(enumType))
+            {
+                overrideMethod.Invoke(parameter, new[] { enumValue });
+                return;
+            }
+
+            if (valueProperty != null && valueProperty.CanWrite) valueProperty.SetValue(parameter, enumValue);
+            else valueField?.SetValue(parameter, enumValue);
         }
 
         private static void AddUrpLightData(GameObject lightObject)

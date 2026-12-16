@@ -3,26 +3,52 @@ using UnityEngine;
 namespace GoldTon.Player
 {
     /// <summary>
-    /// First-person tool view model: a pickaxe held in the right hand on a shoulder pivot. Visible for all digging tools,
-    /// hidden for bare hands and dynamite. <see cref="TriggerSwing"/> plays a short swing arc when a strike lands.
+    /// First-person view models: one hand-held model per tool slot (bare hands, pickaxe, shovel, jackhammer, dynamite,
+    /// diamond drill, plasma cutter) attached to a shoulder pivot. Only the selected tool is visible.
+    /// <see cref="TriggerSwing"/> plays a tool-specific motion when a strike lands: a wide overhead arc for the pick
+    /// and shovel, a short heavy jolt for the jackhammer / drill / cutter.
     /// </summary>
     public sealed class FirstPersonViewTools : MonoBehaviour
     {
+        private struct SwingStyle
+        {
+            public float Pitch;
+            public float Roll;
+            public float Push;
+            public float Drop;
+            public float Seconds;
+
+            public SwingStyle(float pitch, float roll, float push, float drop, float seconds)
+            {
+                Pitch = pitch;
+                Roll = roll;
+                Push = push;
+                Drop = drop;
+                Seconds = seconds;
+            }
+        }
+
         [SerializeField] private GameSession _session;
         [SerializeField] private Transform _pickPivot;
-        [SerializeField] private GameObject _pickModel;
+        // Indexed by ToolId: Hands, Pick, Shovel, Jackhammer, Dynamite, Drill, Cutter.
+        [SerializeField] private GameObject[] _toolModels = new GameObject[ToolCatalog.ToolCount];
         [SerializeField] private float _bobAmplitude = 0.006f;
         [SerializeField] private float _bobSpeed = 1.8f;
-        [SerializeField] private float _swingSeconds = 0.24f;
-        [SerializeField] private float _swingPitchDegrees = 68f;
-        [SerializeField] private float _swingRollDegrees = -22f;
-        [SerializeField] private float _swingPush = 0.14f;
-        [SerializeField] private float _swingDrop = 0.07f;
+
+        private static readonly SwingStyle PickSwing = new SwingStyle(68f, -22f, 0.14f, 0.07f, 0.24f);
+        private static readonly SwingStyle ShovelSwing = new SwingStyle(54f, -14f, 0.12f, 0.06f, 0.30f);
+        private static readonly SwingStyle JackhammerSwing = new SwingStyle(-7f, 3f, 0.035f, 0.012f, 0.11f);
+        private static readonly SwingStyle DynamiteSwing = new SwingStyle(-12f, 0f, 0.05f, 0.02f, 0.2f);
+        private static readonly SwingStyle DrillSwing = new SwingStyle(5f, -2f, 0.035f, 0.008f, 0.09f);
+        private static readonly SwingStyle CutterSwing = new SwingStyle(-4f, 4f, 0.03f, 0.01f, 0.14f);
+        private static readonly SwingStyle HandsSwing = new SwingStyle(-16f, 0f, 0.05f, 0.02f, 0.18f);
 
         private Vector3 _basePosition;
         private Quaternion _baseRotation;
         private float _swingRemaining;
+        private float _swingDuration = 0.24f;
         private float _swingStrength = 1f;
+        private SwingStyle _swing;
         private bool _isSubscribed;
         private ToolId _selectedTool = ToolId.Hands;
 
@@ -31,23 +57,35 @@ namespace GoldTon.Player
         {
             get
             {
-                if (_swingRemaining <= 0f || _swingSeconds <= 0f)
+                if (_swingRemaining <= 0f || _swingDuration <= 0f)
                 {
                     return 0f;
                 }
 
-                float t = 1f - Mathf.Clamp01(_swingRemaining / _swingSeconds);
+                float t = 1f - Mathf.Clamp01(_swingRemaining / _swingDuration);
                 return Mathf.Sin(t * Mathf.PI);
             }
         }
 
         public Vector3 PickPivotLocalPosition => _pickPivot != null ? _pickPivot.localPosition : Vector3.zero;
 
-        public void Configure(GameSession session, Transform pickPivot, GameObject pickModel)
+        /// <summary>All tool models present under the pivot (read-only view for tests and checks).</summary>
+        public GameObject[] ToolModels => _toolModels;
+
+        public ToolId SelectedTool => _selectedTool;
+
+        public void Configure(GameSession session, Transform pickPivot, GameObject[] toolModels)
         {
             _session = session;
             _pickPivot = pickPivot;
-            _pickModel = pickModel;
+            if (toolModels != null)
+            {
+                _toolModels = new GameObject[ToolCatalog.ToolCount];
+                for (int i = 0; i < toolModels.Length && i < _toolModels.Length; i++)
+                {
+                    _toolModels[i] = toolModels[i];
+                }
+            }
         }
 
         private void Awake()
@@ -56,6 +94,10 @@ namespace GoldTon.Player
             {
                 _basePosition = _pickPivot.localPosition;
                 _baseRotation = _pickPivot.localRotation;
+                if (_toolModels == null || _toolModels.Length != ToolCatalog.ToolCount)
+                {
+                    _toolModels = new GameObject[ToolCatalog.ToolCount];
+                }
             }
         }
 
@@ -85,29 +127,43 @@ namespace GoldTon.Player
             }
         }
 
-        public void TriggerSwing(float strength = 1f)
+        private static SwingStyle StyleFor(ToolId tool)
         {
-            _swingRemaining = _swingSeconds;
-            _swingStrength = Mathf.Clamp(strength, 0.5f, 2f);
+            switch (tool)
+            {
+                case ToolId.Pick: return PickSwing;
+                case ToolId.Shovel: return ShovelSwing;
+                case ToolId.Jackhammer: return JackhammerSwing;
+                case ToolId.Dynamite: return DynamiteSwing;
+                case ToolId.Drill: return DrillSwing;
+                case ToolId.Cutter: return CutterSwing;
+                default: return HandsSwing;
+            }
         }
 
-        private static bool IsDiggingTool(ToolId tool)
+        public void TriggerSwing(float strength = 1f)
         {
-            return tool == ToolId.Pick || tool == ToolId.Shovel || tool == ToolId.Jackhammer || tool == ToolId.Drill || tool == ToolId.Cutter;
+            _swing = StyleFor(_selectedTool);
+            _swingDuration = Mathf.Max(0.05f, _swing.Seconds);
+            _swingRemaining = _swingDuration;
+            _swingStrength = Mathf.Clamp(strength, 0.5f, 2f);
         }
 
         private void ApplyTool(ToolId tool)
         {
             _selectedTool = tool;
-            if (_pickModel != null)
+            if (_toolModels != null)
             {
-                _pickModel.SetActive(IsDiggingTool(tool));
+                for (int i = 0; i < _toolModels.Length; i++)
+                {
+                    if (_toolModels[i] != null)
+                    {
+                        _toolModels[i].SetActive(i == (int)tool);
+                    }
+                }
             }
 
-            if (!IsDiggingTool(tool))
-            {
-                _swingRemaining = 0f;
-            }
+            _swingRemaining = 0f;
         }
 
         private void Update()
@@ -127,9 +183,9 @@ namespace GoldTon.Player
             float pose = Mathf.Clamp01(DigPose * _swingStrength);
             float bobX = Mathf.Cos(time * _bobSpeed * 0.5f) * _bobAmplitude * 0.5f;
             float bobY = Mathf.Sin(time * _bobSpeed) * _bobAmplitude;
-            var offset = new Vector3(bobX, bobY - (_swingDrop * pose), _swingPush * pose);
+            var offset = new Vector3(bobX, bobY - (_swing.Drop * pose), _swing.Push * pose);
             _pickPivot.localPosition = _basePosition + offset;
-            _pickPivot.localRotation = _baseRotation * Quaternion.Euler(_swingPitchDegrees * pose, 0f, _swingRollDegrees * pose);
+            _pickPivot.localRotation = _baseRotation * Quaternion.Euler(_swing.Pitch * pose, 0f, _swing.Roll * pose);
         }
     }
 }

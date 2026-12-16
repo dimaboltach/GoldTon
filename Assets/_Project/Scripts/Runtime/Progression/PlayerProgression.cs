@@ -12,13 +12,14 @@ namespace GoldTon.Progression
 
     public sealed class UpgradeDef
     {
-        public UpgradeDef(int index, string id, string name, UpgradeTab tab, string iconClass)
+        public UpgradeDef(int index, string id, string name, UpgradeTab tab, string iconClass, string role = "")
         {
             Index = index;
             Id = id;
             Name = name;
             Tab = tab;
             IconClass = iconClass;
+            Role = role;
         }
 
         public int Index { get; }
@@ -26,6 +27,9 @@ namespace GoldTon.Progression
         public string Name { get; }
         public UpgradeTab Tab { get; }
         public string IconClass { get; }
+
+        /// <summary>Short role line for the card (what the tool is good for).</summary>
+        public string Role { get; }
 
         public string TabName
         {
@@ -77,25 +81,31 @@ namespace GoldTon.Progression
         public const int SkillCount = SkillBranchCount * SkillsPerBranch;
         public const int TotalUpgradePurchases = UpgradeCount * 5;
 
+        // Level 2..20 thresholds: ~70 000 XP at level 20 = ~7 kg of mined gold; full playthrough is 3-4 hours.
         private static readonly int[] DefaultThresholds =
         {
-            50, 150, 350, 700, 1100, 1700, 2600, 3900, 5800, 8500, 12400, 18000, 26000, 37500, 54000, 77000, 109000, 154000, 217000
+            100, 250, 500, 850, 1300, 1900, 2700, 3700, 5000, 6700, 8900, 11700, 15200, 19500, 25000, 32000, 41000, 53000, 70000
         };
-        private static readonly int[] DefaultBasePrices = { 80, 90, 200, 320, 500, 900, 60, 120, 150, 180, 160 };
+        // Base prices of the 11 cards [pick, shovel, jackhammer, dynamite, drill, cutter, hands, lamp, boots, luck, sense] (dg).
+        // Tools after the pick are unlocked by buying their card (level 1). With price growth x2.0 per level the
+        // whole set of 55 purchases costs 199 950 dg (~20 kg of gold); the mountain holds ~35 kg, so maxing
+        // everything means mining more than half of its gold, mostly veins, crystals and deep rock.
+        private static readonly int[] DefaultBasePrices = { 160, 140, 560, 800, 1400, 2400, 90, 220, 160, 220, 300 };
+        public const float DefaultPriceGrowth = 2.0f;
 
         private static readonly UpgradeDef[] UpgradeCatalog =
         {
-            new UpgradeDef(0, "pick", "Кирка", UpgradeTab.Tools, "card-icon--spade"),
-            new UpgradeDef(1, "shovel", "Лопата", UpgradeTab.Tools, "card-icon--bucket"),
-            new UpgradeDef(2, "jackhammer", "Отбойный молоток", UpgradeTab.Tools, "card-icon--mine"),
-            new UpgradeDef(3, "dynamite", "Динамит", UpgradeTab.Tools, "card-icon--chest"),
-            new UpgradeDef(4, "drill", "Алмазный бур", UpgradeTab.Tools, "card-icon--stack"),
-            new UpgradeDef(5, "cutter", "Плазменный резак", UpgradeTab.Tools, "card-icon--gold"),
-            new UpgradeDef(6, "hands", "Руки", UpgradeTab.Tools, "card-icon--miner"),
-            new UpgradeDef(7, "lamp", "Фонарь", UpgradeTab.Mechanization, "card-icon--coins"),
-            new UpgradeDef(8, "boots", "Крепкая обувь", UpgradeTab.Mechanization, "card-icon--beach"),
-            new UpgradeDef(9, "luck", "Старательская жилка", UpgradeTab.Washing, "card-icon--gold"),
-            new UpgradeDef(10, "sense", "Золотое чутьё", UpgradeTab.Washing, "card-icon--stack")
+            new UpgradeDef(0, "pick", "Кирка", UpgradeTab.Tools, "card-icon--spade", "Универсальная: камень, порода, жилы"),
+            new UpgradeDef(1, "shovel", "Лопата", UpgradeTab.Tools, "card-icon--bucket", "Рыхлое: почва, песчаник, глина"),
+            new UpgradeDef(2, "jackhammer", "Отбойный молоток", UpgradeTab.Tools, "card-icon--mine", "Твёрдое: сланец, гранит, базальт"),
+            new UpgradeDef(3, "dynamite", "Динамит", UpgradeTab.Tools, "card-icon--chest", "Взрыв: сразу большой объём породы"),
+            new UpgradeDef(4, "drill", "Алмазный бур", UpgradeTab.Tools, "card-icon--stack", "Жилы и кристаллы: быстро и точно"),
+            new UpgradeDef(5, "cutter", "Плазменный резак", UpgradeTab.Tools, "card-icon--gold", "Гранит, базальт и Сердце горы"),
+            new UpgradeDef(6, "hands", "Руки", UpgradeTab.Tools, "card-icon--miner", "Подбор находок и самородков"),
+            new UpgradeDef(7, "lamp", "Фонарь", UpgradeTab.Mechanization, "card-icon--coins", "Чутьё к жилам и кристаллам, +золото жил"),
+            new UpgradeDef(8, "boots", "Крепкая обувь", UpgradeTab.Mechanization, "card-icon--beach", "Быстрее ходьба, легче тяжёлые инструменты"),
+            new UpgradeDef(9, "luck", "Старательская жилка", UpgradeTab.Washing, "card-icon--gold", "+золото из любой породы"),
+            new UpgradeDef(10, "sense", "Золотое чутьё", UpgradeTab.Washing, "card-icon--stack", "+золото самородков и кристаллов")
         };
 
         private static readonly SkillNodeDef[] SkillCatalog =

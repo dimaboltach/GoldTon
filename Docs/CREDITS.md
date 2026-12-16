@@ -68,7 +68,9 @@ Kenney Nature Kit (вариант «всё из одного пака», `GoldTo
   ассеты, атрибуция не требуется). Иконки `icon-pan/ejector/monitor.png`
   прежней игры удалены.
 - Материалы `Materials/Stage1/Rock*.mat`, `GroundGrass.mat`, `PathDirt.mat`,
-  `FarHill.mat` — создаются `Act01SceneBuilder` на URP/Lit.
+  `FarHill.mat` — плоские лоу-поли материалы, создаются `Act01SceneBuilder` на URP/Lit.
+  Экспериментальные процедурные текстуры пород (v2.1, PIL) были отклонены
+  человеком и удалены — в игре их нет.
 
 ## Атрибуция (CC BY 3.0 / OFL)
 

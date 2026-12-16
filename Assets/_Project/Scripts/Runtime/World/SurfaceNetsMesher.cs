@@ -7,6 +7,7 @@ namespace GoldTon.World
     public sealed class SectionMeshData
     {
         public readonly List<Vector3> Vertices = new List<Vector3>(512);
+        public readonly List<Vector2> Uvs = new List<Vector2>(512);
         public readonly List<int>[] Submeshes = CreateSubmeshes();
 
         private static List<int>[] CreateSubmeshes()
@@ -47,6 +48,23 @@ namespace GoldTon.World
     {
         private const int S = MountainGrid.SectionSize;
         private const int C = S + 2; // cube indices x0-1 .. x0+S
+
+        /// <summary>
+        /// Metres per texture repeat. A section is 8 voxels = 4 m, so every projection axis shifts by exactly
+        /// two repeats between neighbouring sections and the rock texture stays seamless across section borders.
+        /// </summary>
+        public const float TextureTileMeters = 2.0f;
+
+        /// <summary>
+        /// Sections whose meshes depend on the changed voxels [minVoxel..maxVoxel]. A voxel belongs to the cubes
+        /// v-1 and v, and a section owns cubes [s*8-1 .. s*8+8]; neighbours on both sides must be rebuilt too,
+        /// otherwise a dig at a section border leaves stale faces hanging in the hole.
+        /// </summary>
+        public static void SectionSpanForVoxels(int minVoxel, int maxVoxel, int sectionCount, out int first, out int last)
+        {
+            first = Mathf.Clamp(Mathf.FloorToInt((minVoxel - 2) / (float)S), 0, sectionCount - 1);
+            last = Mathf.Clamp(Mathf.FloorToInt((maxVoxel + 1) / (float)S), 0, sectionCount - 1);
+        }
 
         public static SectionMeshData Build(MountainGrid grid, int sectionX, int sectionY, int sectionZ)
         {
@@ -242,6 +260,14 @@ namespace GoldTon.World
             data.Vertices.Add(p1);
             data.Vertices.Add(p2);
             data.Vertices.Add(p3);
+            // Planar projection along the dominant axis of the face normal, in metres / tile size.
+            float ax = Mathf.Abs(desiredNormal.x);
+            float ay = Mathf.Abs(desiredNormal.y);
+            float az = Mathf.Abs(desiredNormal.z);
+            data.Uvs.Add(ProjectUv(p0, ax, ay, az));
+            data.Uvs.Add(ProjectUv(p1, ax, ay, az));
+            data.Uvs.Add(ProjectUv(p2, ax, ay, az));
+            data.Uvs.Add(ProjectUv(p3, ax, ay, az));
             List<int> triangles = data.Submeshes[material - 1];
             if (Vector3.Dot(normal, desiredNormal) < 0f)
             {
@@ -261,6 +287,22 @@ namespace GoldTon.World
                 triangles.Add(baseIndex + 2);
                 triangles.Add(baseIndex + 3);
             }
+        }
+
+        private static Vector2 ProjectUv(Vector3 p, float ax, float ay, float az)
+        {
+            float inv = 1f / TextureTileMeters;
+            if (ay >= ax && ay >= az)
+            {
+                return new Vector2(p.x * inv, p.z * inv);
+            }
+
+            if (ax >= az)
+            {
+                return new Vector2(p.z * inv, p.y * inv);
+            }
+
+            return new Vector2(p.x * inv, p.y * inv);
         }
 
         /// <summary>Small irregular low-poly rock chunk for falling debris (12-vertex icosahedron, 20 flat faces).</summary>

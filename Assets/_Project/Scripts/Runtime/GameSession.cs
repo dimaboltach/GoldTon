@@ -28,7 +28,9 @@ namespace GoldTon
         private static readonly ToolId[] ToolOrder = { ToolId.Hands, ToolId.Pick, ToolId.Shovel, ToolId.Jackhammer, ToolId.Dynamite, ToolId.Drill, ToolId.Cutter };
         private const float AutosaveIntervalSeconds = 30f;
         private const float SaveToastThrottleSeconds = 4f;
-        private const float NuggetDropChanceBp = 600f;
+        private const float NuggetDropChanceBp = 300f;
+        private const int RockNuggetMinDg = 3;
+        private const int RockNuggetMaxDg = 10;
         private const int MilestoneXpBase = 100;
 
         [SerializeField] private BalanceConfig _balance;
@@ -56,6 +58,8 @@ namespace GoldTon
         private float _autosaveTimer;
         private float _lastSaveToastTime = -100f;
         private bool _pendingLoadFailureNotice;
+        private bool _qaAllTools;
+        private bool _qaApplied;
         private int _announcedMeter;
         private int _visitedStrataMask;
         private int _crystalsFound;
@@ -160,21 +164,23 @@ namespace GoldTon
 
         public bool IsToolUnlocked(ToolId tool)
         {
+            if (_qaAllTools)
+            {
+                return true;
+            }
+
             switch (tool)
             {
                 case ToolId.Hands:
                 case ToolId.Pick:
                     return true;
                 case ToolId.Shovel:
-                    return _goals != null && _goals.IsCompleted(GoalSystem.GoalBlocks);
                 case ToolId.Jackhammer:
-                    return _goals != null && _goals.IsCompleted(GoalSystem.GoalFirstGold);
                 case ToolId.Dynamite:
-                    return _goals != null && _goals.IsCompleted(GoalSystem.GoalCave);
                 case ToolId.Drill:
-                    return _goals != null && _goals.IsCompleted(GoalSystem.GoalArtifact);
                 case ToolId.Cutter:
-                    return _goals != null && _goals.IsCompleted(GoalSystem.GoalDepth);
+                    // Every tool after the pick is bought in the upgrade menu (its upgrade card level 1).
+                    return _progression != null && _progression.GetUpgradeLevel(ToolCatalog.UpgradeCardIndex(tool)) >= 1;
                 default:
                     return false;
             }
@@ -289,14 +295,14 @@ namespace GoldTon
         // ------------------------------------------------------------------ Digging / explosions
 
         /// <summary>Applies one tool strike (or explosion) to the mountain and processes everything it yields.</summary>
-        public DigResult Strike(Vector3 center, float radius, float power, bool heavy = false, bool explosion = false)
+        public DigResult Strike(Vector3 center, float radius, float power, ToolId tool = ToolId.Pick, bool heavy = false, bool explosion = false)
         {
             if (_mountain == null || _grid == null)
             {
                 return new DigResult();
             }
 
-            DigResult result = _mountain.Dig(center, radius, power);
+            DigResult result = _mountain.Dig(center, radius, power, tool);
             if (!result.AnyChange)
             {
                 return result;
@@ -403,7 +409,7 @@ namespace GoldTon
                 float chanceBp = NuggetDropChanceBp + _progression.NuggetChanceBonusBp;
                 if (UnityEngine.Random.value * 10000f < chanceBp)
                 {
-                    long nuggetDg = UnityEngine.Random.Range(10, 36);
+                    long nuggetDg = UnityEngine.Random.Range(RockNuggetMinDg, RockNuggetMaxDg + 1);
                     long credited = EconomyRules.CalculateCreditedDg(nuggetDg, _progression.NuggetCrystalGoldBp, false);
                     CreditGoldInternal(credited);
                     GrantXp(_balance.XpPerNugget);
@@ -460,7 +466,7 @@ namespace GoldTon
         /// <summary>Dynamite blast: a large sphere with high power, processed like a strike.</summary>
         public DigResult Explode(Vector3 center, float radius, float power)
         {
-            return Strike(center, radius, power, false, true);
+            return Strike(center, radius, power, ToolId.Dynamite, false, true);
         }
 
         // ------------------------------------------------------------------ Pickups
@@ -857,7 +863,7 @@ namespace GoldTon
 
         private bool IsValidPlayerPosition(Vector3 position)
         {
-            if (position.x < -22f || position.x > 22f || position.z < -16f || position.z > 30f || position.y < -2f || position.y > 26f)
+            if (position.x < -27f || position.x > 27f || position.z < -23f || position.z > 35f || position.y < -2f || position.y > 26f)
             {
                 return false;
             }
@@ -947,15 +953,30 @@ namespace GoldTon
             }
         }
 
-        /// <summary>QA flag for screenshots and manual checks: -qaPose x y z yaw pitch teleports the player after loading.</summary>
+        /// <summary>
+        /// QA flags for screenshots and manual checks (only read once, after the save is loaded):
+        /// -qaPose x y z yaw pitch teleports the player; -qaAllTools unlocks every tool slot.
+        /// </summary>
         private void TryApplyQaPose()
         {
+            if (_qaApplied)
+            {
+                return;
+            }
+
+            _qaApplied = true;
+            string[] args = Environment.GetCommandLineArgs();
+            if (Array.IndexOf(args, "-qaAllTools") >= 0)
+            {
+                _qaAllTools = true;
+                ToolUnlockChanged?.Invoke();
+            }
+
             if (_walker == null)
             {
                 return;
             }
 
-            string[] args = Environment.GetCommandLineArgs();
             int index = Array.IndexOf(args, "-qaPose");
             if (index < 0 || index + 5 >= args.Length)
             {
@@ -1032,6 +1053,14 @@ namespace GoldTon
 
         private void OnUpgradePurchased(int index)
         {
+            ToolId? unlocked = ToolCatalog.ToolForUpgradeCard(index);
+            if (unlocked.HasValue && unlocked.Value != ToolId.Hands && unlocked.Value != ToolId.Pick && _progression.GetUpgradeLevel(index) == 1)
+            {
+                var tool = unlocked.Value;
+                ToastRequested?.Invoke($"Открыто: {ToolCatalog.ToolName(tool)} ({(int)tool + 1})", ToastKind.Default);
+                ToolUnlockChanged?.Invoke();
+            }
+
             UpgradePurchased?.Invoke(index);
             SaveNow(true);
         }
@@ -1047,27 +1076,13 @@ namespace GoldTon
             switch (index)
             {
                 case GoalSystem.GoalBlocks:
-                    ToastRequested?.Invoke("Открыто: Лопата (3)", ToastKind.Default);
-                    ToolUnlockChanged?.Invoke();
+                    GrantXp(_balance.XpFirstToolUse);
+                    ToastRequested?.Invoke("Инструменты покупаются в меню улучшений — Tab", ToastKind.Default);
                     break;
                 case GoalSystem.GoalFirstGold:
                     GrantMilestone();
-                    ToastRequested?.Invoke("Открыто: Отбойный молоток (4)", ToastKind.Default);
-                    ToolUnlockChanged?.Invoke();
-                    break;
-                case GoalSystem.GoalCave:
-                    ToastRequested?.Invoke("Открыто: Динамит (5)", ToastKind.Default);
-                    ToolUnlockChanged?.Invoke();
-                    break;
-                case GoalSystem.GoalArtifact:
-                    ToastRequested?.Invoke("Открыто: Алмазный бур (6)", ToastKind.Default);
-                    ToolUnlockChanged?.Invoke();
                     break;
                 case GoalSystem.GoalDepth:
-                    GrantMilestone();
-                    ToastRequested?.Invoke("Открыто: Плазменный резак (7)", ToastKind.Default);
-                    ToolUnlockChanged?.Invoke();
-                    break;
                 case GoalSystem.GoalCollector:
                     GrantMilestone();
                     break;

@@ -16,13 +16,12 @@ namespace GoldTon.Player
     /// </summary>
     public sealed class PlayerTools : MonoBehaviour
     {
-        private const string MessageShovelLocked = "Лопата откроется после первого удара киркой";
-        private const string MessageJackhammerLocked = "Отбойный молоток откроется после первых 30 г золота";
-        private const string MessageDynamiteLocked = "Динамит откроется, когда вы вскроете пещеру";
-        private const string MessageDrillLocked = "Алмазный бур откроется после первой находки";
-        private const string MessageCutterLocked = "Плазменный резак откроется на глубине 5 м";
+        private const string MessageShovelLocked = "Лопата: купите улучшение «Лопата» в меню (Tab)";
+        private const string MessageJackhammerLocked = "Отбойный молоток: купите улучшение в меню (Tab)";
+        private const string MessageDynamiteLocked = "Динамит: купите улучшение в меню (Tab)";
+        private const string MessageDrillLocked = "Алмазный бур: купите улучшение в меню (Tab)";
+        private const string MessageCutterLocked = "Плазменный резак: купите улучшение в меню (Tab)";
         private const string MessageChargePlaced = "Заряд установлен — отходите!";
-        private const string MessageHardRock = "Порода твёрдая — удар слабее";
         private const string MessagePickAxe = "Возьмите инструмент (2–7)";
 
         private sealed class HudDraft
@@ -426,9 +425,29 @@ namespace GoldTon.Player
                     break;
             }
 
-            if (IsTooHard(aim, tool, heavy))
+            // Tool role hint: warn when the selected tool cannot break the aimed rock or is a poor fit, praise a great fit.
+            RockMaterial aimed = AimedMaterial(aim);
+            if (aimed != RockMaterial.Air)
             {
-                _draft.Rows.Add(new HudHintRow(HudHintSegment.PlainText(MessageHardRock)));
+                int effectivenessBp = ToolCatalog.EffectivenessBp(tool, aimed);
+                string rockName = RockCatalog.NameOf((int)aimed);
+                float hintPower = _session.GetToolPower(tool) * (heavy ? ToolCatalog.HeavySwingPowerMultiplier : 1f);
+                float hardness = Mathf.Max(0.2f, RockCatalog.Get(aimed).Hardness);
+                float factor = hintPower * (effectivenessBp / 10000f) / hardness;
+                if (factor < ToolCatalog.MinPowerToBreak)
+                {
+                    ToolId best = ToolCatalog.BestToolFor(aimed);
+                    _draft.Rows.Add(new HudHintRow(HudHintSegment.PlainText($"«{rockName}»: {ToolCatalog.ToolName(tool)} не берёт — нужен {ToolCatalog.ToolName(best)}")));
+                }
+                else if (effectivenessBp < ToolCatalog.PoorFitThresholdBp)
+                {
+                    ToolId best = ToolCatalog.BestToolFor(aimed);
+                    _draft.Rows.Add(new HudHintRow(HudHintSegment.PlainText($"«{rockName}»: {ToolCatalog.ToolName(tool)} плохо берёт — нужен {ToolCatalog.ToolName(best)}")));
+                }
+                else if (effectivenessBp >= 15000 && heavy == false)
+                {
+                    _draft.Rows.Add(new HudHintRow(HudHintSegment.PlainText($"«{rockName}» · {ToolCatalog.ToolName(tool)} — самое то")));
+                }
             }
 
             if (!holding)
@@ -461,35 +480,35 @@ namespace GoldTon.Player
             float radius = _session.GetToolRadius(tool) * (heavy ? ToolCatalog.HeavySwingRadiusMultiplier : 1f);
             float power = _session.GetToolPower(tool) * (heavy ? ToolCatalog.HeavySwingPowerMultiplier : 1f);
             Vector3 center = StrikeCenter(aim, radius);
-            DigResult result = _session.Strike(center, radius, power, heavy);
+            DigResult result = _session.Strike(center, radius, power, tool, heavy);
             if (result.AnyChange)
             {
                 _session.NotifyToolFirstUse(tool);
                 if (_viewTools != null)
                 {
-                    _viewTools.TriggerSwing(heavy ? 1.45f : (tool == ToolId.Jackhammer || tool == ToolId.Drill ? 0.65f : 1f));
+                    _viewTools.TriggerSwing(heavy ? 1.45f : (tool == ToolId.Jackhammer || tool == ToolId.Drill || tool == ToolId.Cutter ? 0.85f : 1f));
                 }
             }
         }
 
-        private bool IsTooHard(AimInfo aim, ToolId tool, bool heavy)
+        /// <summary>Rock type just under the crosshair (used for the tool role hint).</summary>
+        private RockMaterial AimedMaterial(AimInfo aim)
         {
             MountainGrid grid = _session.MtGrid;
-            if (grid == null)
+            if (grid == null || !aim.HitsMountain)
             {
-                return false;
+                return RockMaterial.Air;
             }
 
             MountainGrid.WorldToVoxel(aim.HitPoint - (aim.HitNormal * 0.2f), out int x, out int y, out int z);
             RockMaterial material = grid.GetMaterial(x, y, z);
             if (material == RockMaterial.Air)
             {
-                return false;
+                MountainGrid.WorldToVoxel(aim.HitPoint + (aim.HitNormal * 0.1f), out x, out y, out z);
+                material = grid.GetMaterial(x, y, z);
             }
 
-            float power = _session.GetToolPower(tool) * (heavy ? ToolCatalog.HeavySwingPowerMultiplier : 1f);
-            float hardness = Mathf.Max(0.2f, RockCatalog.Get(material).Hardness);
-            return power / hardness < 0.55f;
+            return material;
         }
 
         private void TickDynamite(AimInfo aim, float deltaTime)

@@ -45,16 +45,18 @@ namespace GoldTon.World
 
         private static readonly RockSpec[] Specs =
         {
+            // Gold per voxel (dg; 10 dg = 1 g): loose surface strata pay pennies, deep rock and veins pay well,
+            // the Heart is the jackpot. Totals ~31 kg of gold in the mountain against ~9.4 kg for all 55 upgrades.
             new RockSpec("Воздух", 0f, 0, 0),
-            new RockSpec("Почва", 1.0f, 2, 6),
-            new RockSpec("Песчаник", 1.6f, 5, 11),
-            new RockSpec("Глина", 2.2f, 9, 18),
-            new RockSpec("Сланец", 3.2f, 16, 30),
-            new RockSpec("Гранит", 5.0f, 30, 55),
-            new RockSpec("Базальт", 7.0f, 55, 100),
-            new RockSpec("Золотая жила", 4.5f, 380, 620),
-            new RockSpec("Кристалл", 5.5f, 520, 760),
-            new RockSpec("Сердце горы", 11.0f, 4000, 4000)
+            new RockSpec("Почва", 1.0f, 1, 2),
+            new RockSpec("Песчаник", 1.6f, 2, 3),
+            new RockSpec("Глина", 2.2f, 3, 6),
+            new RockSpec("Сланец", 3.2f, 7, 11),
+            new RockSpec("Гранит", 5.0f, 12, 20),
+            new RockSpec("Базальт", 7.0f, 24, 36),
+            new RockSpec("Золотая жила", 4.5f, 60, 130),
+            new RockSpec("Кристалл", 5.5f, 90, 180),
+            new RockSpec("Сердце горы", 11.0f, 800, 800)
         };
 
         public static RockSpec Get(RockMaterial material)
@@ -324,11 +326,12 @@ namespace GoldTon.World
         }
 
         /// <summary>
-        /// Carves the mountain at a world point. Each voxel is removed when the distance fits
-        /// radius * clamp(power / hardness, 0.22, 1.3); the nearest solid voxel always chips off.
+        /// Carves the mountain at a world point with the given tool. Each voxel is removed when the distance fits
+        /// radius * clamp(power * toolEffectiveness / hardness, 0.22, 1.3); the nearest solid voxel always chips off.
+        /// Tool effectiveness depends on the rock type (shovel for loose strata, jackhammer for hard rock, etc.).
         /// Removed soft rock lets the soil above settle down, and rock cut off from the ground collapses.
         /// </summary>
-        public DigResult DigSphere(Vector3 center, float radius, float power)
+        public DigResult DigSphere(Vector3 center, float radius, float power, ToolId tool = ToolId.Pick)
         {
             var result = new DigResult();
             float safeRadius = Mathf.Max(0.15f, radius);
@@ -346,6 +349,11 @@ namespace GoldTon.World
                     {
                         WorldToVoxel(center + new Vector3(dx, dy, dz), out int vx, out int vy, out int vz);
                         if (!IsSolid(vx, vy, vz))
+                        {
+                            continue;
+                        }
+
+                        if (!CanToolBreak((RockMaterial)_materials[Index(vx, vy, vz)], safePower, tool))
                         {
                             continue;
                         }
@@ -390,7 +398,13 @@ namespace GoldTon.World
 
                         RockMaterial material = (RockMaterial)_materials[idx];
                         float hardness = Mathf.Max(0.2f, RockCatalog.Get(material).Hardness);
-                        float factor = Mathf.Clamp(safePower / hardness, 0.22f, 1.3f);
+                        float toolPower = safePower * ToolCatalog.Effectiveness(tool, material);
+                        if (toolPower / hardness < ToolCatalog.MinPowerToBreak)
+                        {
+                            continue;
+                        }
+
+                        float factor = Mathf.Clamp(toolPower / hardness, 0.22f, 1.3f);
                         float effective = safeRadius * factor;
                         float dist = (VoxelCenter(x, y, z) - center).magnitude;
                         if (dist <= effective)
@@ -417,6 +431,12 @@ namespace GoldTon.World
             }
 
             return result;
+        }
+
+        private static bool CanToolBreak(RockMaterial material, float power, ToolId tool)
+        {
+            float hardness = Mathf.Max(0.2f, RockCatalog.Get(material).Hardness);
+            return power * ToolCatalog.Effectiveness(tool, material) / hardness >= ToolCatalog.MinPowerToBreak;
         }
 
         /// <summary>Direct voxel edit for editor tooling and tests (keeps the cave mask in sync for air).</summary>

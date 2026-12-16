@@ -38,7 +38,7 @@ namespace GoldTon.World
             new Vector3(0.9f, 1.3f, 7.4f)
         };
 
-        public static readonly long[] NuggetGoldDg = { 15L, 20L, 25L, 30L, 25L, 30L, 40L, 50L };
+        public static readonly long[] NuggetGoldDg = { 60L, 80L, 100L, 120L, 100L, 120L, 150L, 200L };
 
         public static Vector3[] GetArtifactPositions(MountainGrid grid)
         {

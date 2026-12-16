@@ -1090,6 +1090,11 @@ namespace GoldTon.UI
                 }
 
                 card.Add(pips);
+                if (!string.IsNullOrEmpty(def.Role))
+                {
+                    card.Add(Lbl(def.Role, "card-role"));
+                }
+
                 card.Add(Lbl($"Уровень {level} из {maxLevel}", "card-level"));
                 card.Add(Lbl("Сейчас: " + progression.DescribeUpgradeEffect(upgradeIndex, level), "card-effect"));
                 Label nextLabel = Lbl(isMax ? "Дальше улучшать некуда" : "Следующий уровень: " + progression.DescribeUpgradeNext(upgradeIndex, level), "card-next");

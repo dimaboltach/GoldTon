@@ -49,6 +49,21 @@ namespace GoldTon.World
 
         public Material[] RockMaterials => _rockMaterials;
 
+        /// <summary>How many section meshes have been rebuilt so far (diagnostics and tests).</summary>
+        public int SectionRebuildCount { get; private set; }
+
+        /// <summary>Mesh of a section (null when the section is empty / inactive). Used by tests and tools.</summary>
+        public Mesh GetSectionMesh(int sx, int sy, int sz)
+        {
+            if (sx < 0 || sx >= MountainGrid.SectionsX || sy < 0 || sy >= MountainGrid.SectionsY || sz < 0 || sz >= MountainGrid.SectionsZ)
+            {
+                return null;
+            }
+
+            Section section = _sections[SectionIndex(sx, sy, sz)];
+            return section != null && section.Object != null && section.Object.activeSelf ? section.Mesh : null;
+        }
+
         public void Configure(Material[] rockMaterials, int seed = MountainGrid.DefaultSeed)
         {
             _seed = seed;
@@ -133,6 +148,7 @@ namespace GoldTon.World
 
         private void RebuildSection(int sx, int sy, int sz)
         {
+            SectionRebuildCount++;
             int index = SectionIndex(sx, sy, sz);
             Section section = _sections[index];
             SectionMeshData data = SurfaceNetsMesher.Build(Grid, sx, sy, sz);
@@ -180,6 +196,7 @@ namespace GoldTon.World
             Mesh mesh = section.Mesh;
             mesh.Clear();
             mesh.SetVertices(data.Vertices);
+            mesh.SetUVs(0, data.Uvs);
             int submeshCount = RockCatalog.Count - 1;
             mesh.subMeshCount = submeshCount;
             for (int i = 0; i < submeshCount; i++)
@@ -201,12 +218,10 @@ namespace GoldTon.World
                 return;
             }
 
-            int sx0 = Mathf.Clamp(Mathf.FloorToInt((minVoxel.x - 1) / (float)MountainGrid.SectionSize), 0, MountainGrid.SectionsX - 1);
-            int sx1 = Mathf.Clamp(maxVoxel.x / MountainGrid.SectionSize, 0, MountainGrid.SectionsX - 1);
-            int sy0 = Mathf.Clamp(Mathf.FloorToInt((minVoxel.y - 1) / (float)MountainGrid.SectionSize), 0, MountainGrid.SectionsY - 1);
-            int sy1 = Mathf.Clamp(maxVoxel.y / MountainGrid.SectionSize, 0, MountainGrid.SectionsY - 1);
-            int sz0 = Mathf.Clamp(Mathf.FloorToInt((minVoxel.z - 1) / (float)MountainGrid.SectionSize), 0, MountainGrid.SectionsZ - 1);
-            int sz1 = Mathf.Clamp(maxVoxel.z / MountainGrid.SectionSize, 0, MountainGrid.SectionsZ - 1);
+            // Include the neighbouring sections on both sides: their border cubes share the changed voxels.
+            SurfaceNetsMesher.SectionSpanForVoxels(minVoxel.x, maxVoxel.x, MountainGrid.SectionsX, out int sx0, out int sx1);
+            SurfaceNetsMesher.SectionSpanForVoxels(minVoxel.y, maxVoxel.y, MountainGrid.SectionsY, out int sy0, out int sy1);
+            SurfaceNetsMesher.SectionSpanForVoxels(minVoxel.z, maxVoxel.z, MountainGrid.SectionsZ, out int sz0, out int sz1);
             for (int sy = sy0; sy <= sy1; sy++)
             {
                 for (int sz = sz0; sz <= sz1; sz++)
@@ -223,7 +238,7 @@ namespace GoldTon.World
         /// Digs a sphere out of the mountain (hardness scaled by power), rebuilds touched sections and
         /// returns the outcome (gold, counters, collapse, cave openings, dirty bounds).
         /// </summary>
-        public DigResult Dig(Vector3 center, float radius, float power)
+        public DigResult Dig(Vector3 center, float radius, float power, ToolId tool = ToolId.Pick)
         {
             if (Grid == null)
             {
@@ -251,7 +266,7 @@ namespace GoldTon.World
                 }
             }
 
-            DigResult result = Grid.DigSphere(center, radius, power);
+            DigResult result = Grid.DigSphere(center, radius, power, tool);
             if (!result.AnyChange)
             {
                 return result;

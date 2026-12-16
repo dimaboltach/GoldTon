@@ -27,7 +27,7 @@ namespace GoldTon.Tests.EditMode
             Assert.That(first.CountMaterial(RockMaterial.GoldVein), Is.GreaterThan(30), "Ore veins must be present.");
             Assert.That(first.CountMaterial(RockMaterial.Crystal), Is.GreaterThan(20), "Crystal geodes must be present.");
             Assert.That(first.CountMaterial(RockMaterial.HeartGold), Is.GreaterThan(3), "The Heart of the mountain must exist.");
-            Assert.That(first.InitialGoldDg, Is.GreaterThan(1000000L), "The mountain holds plenty of gold for upgrades.");
+            Assert.That(first.InitialGoldDg, Is.InRange(320000L, 390000L), "The mountain holds ~35 kg of gold: enough for all upgrades (~20 kg), but only if a real part of the mountain is mined out.");
 
             // The summit is high above the meadow and solid; the heart chamber is hollow air with the heart core inside.
             float summit = first.GetSurfaceY(MountainGrid.MountainCenter.x, MountainGrid.MountainCenter.z);
@@ -82,7 +82,7 @@ namespace GoldTon.Tests.EditMode
             Assert.That(heart.HeartVoxels, Is.GreaterThan(0));
             Assert.That(heart.HeartBroken, Is.True);
             Assert.That(grid.HeartBroken, Is.True);
-            Assert.That(heart.GoldDg, Is.GreaterThanOrEqualTo(4000L), "Heart gold is worth a fortune.");
+            Assert.That(heart.GoldDg, Is.GreaterThanOrEqualTo(800L), "Heart gold is worth a fortune (800 dg = 80 g per voxel, ~3.8 kg total).");
         }
 
         [Test]
@@ -188,6 +188,7 @@ namespace GoldTon.Tests.EditMode
 
                         sections++;
                         Assert.That(data.Vertices.Count % 4, Is.EqualTo(0), "Surface Nets emits one flat-shaded vertex set per quad.");
+                        Assert.That(data.Uvs.Count, Is.EqualTo(data.Vertices.Count), "Every vertex gets a texture coordinate.");
                         for (int m = 0; m < data.Submeshes.Length; m++)
                         {
                             int count = data.Submeshes[m].Count;
@@ -226,6 +227,120 @@ namespace GoldTon.Tests.EditMode
             Assert.That(rock.vertexCount, Is.EqualTo(60));
             Assert.That(rock.triangles.Length, Is.EqualTo(60));
             Assert.That(rock.bounds.size.x, Is.GreaterThan(0.2f));
+        }
+
+        [Test]
+        public void SectionSpanForVoxels_CoversNeighbourSectionsAtBorders()
+        {
+            // A voxel belongs to the cubes v-1 and v; a section owns cubes [s*8-1 .. s*8+8].
+            // Old bug: digging near a section border left the neighbour section stale, opening see-through cracks.
+            SurfaceNetsMesher.SectionSpanForVoxels(0, 0, MountainGrid.SectionsX, out int first, out int last);
+            Assert.That(first, Is.EqualTo(0));
+            Assert.That(last, Is.EqualTo(0));
+
+            SurfaceNetsMesher.SectionSpanForVoxels(7, 7, MountainGrid.SectionsX, out first, out last);
+            Assert.That(new[] { first, last }, Is.EqualTo(new[] { 0, 1 }), "Voxel 7 is a border voxel of section 1 (cube 7).");
+
+            SurfaceNetsMesher.SectionSpanForVoxels(8, 8, MountainGrid.SectionsX, out first, out last);
+            Assert.That(new[] { first, last }, Is.EqualTo(new[] { 0, 1 }), "Voxel 8 is the last cube of section 0 and the border cube of section 1.");
+
+            SurfaceNetsMesher.SectionSpanForVoxels(9, 9, MountainGrid.SectionsX, out first, out last);
+            Assert.That(new[] { first, last }, Is.EqualTo(new[] { 0, 1 }), "Voxel 9 touches section 0 through its border cube 8.");
+
+            SurfaceNetsMesher.SectionSpanForVoxels(16, 16, MountainGrid.SectionsX, out first, out last);
+            Assert.That(new[] { first, last }, Is.EqualTo(new[] { 1, 2 }));
+
+            SurfaceNetsMesher.SectionSpanForVoxels(51, 51, MountainGrid.SectionsX, out first, out last);
+            Assert.That(new[] { first, last }, Is.EqualTo(new[] { 6, 6 }), "The last voxel clamps to the last section.");
+
+            SurfaceNetsMesher.SectionSpanForVoxels(8, 12, MountainGrid.SectionsY, out first, out last);
+            Assert.That(first, Is.LessThanOrEqualTo(1));
+            Assert.That(last, Is.GreaterThanOrEqualTo(1));
+        }
+
+        [Test]
+        public void Tools_HaveDistinctEffectiveness_AndEachToolBeatsTheWrongOneOnItsRock()
+        {
+            // Soil: shovel scoops more than the pick at the same (modest) power.
+            var soilA = new MountainGrid();
+            float summit = soilA.GetSurfaceY(0f, 8f);
+            Vector3 soilPoint = new Vector3(0f, summit - 0.3f, 8f);
+            DigResult pickOnSoil = soilA.DigSphere(soilPoint, 0.36f, 0.8f, ToolId.Pick);
+            var soilB = new MountainGrid();
+            DigResult shovelOnSoil = soilB.DigSphere(soilPoint, 0.36f, 0.8f, ToolId.Shovel);
+            Assert.That(pickOnSoil.RemovedVoxels, Is.GreaterThanOrEqualTo(1), "The nearest voxel always chips off.");
+            Assert.That(shovelOnSoil.RemovedVoxels, Is.GreaterThan(pickOnSoil.RemovedVoxels), "The shovel must move loose soil faster than the pick.");
+
+            // Granite: the jackhammer crushes it where the pick barely scratches.
+            var graniteA = new MountainGrid();
+            Assert.That(TryFindVoxel(graniteA, RockMaterial.Granite, out int gx, out int gy, out int gz), Is.True);
+            Vector3 granitePoint = MountainGrid.VoxelCenter(gx, gy, gz);
+            var graniteB = new MountainGrid();
+            DigResult pickOnGranite = graniteA.DigSphere(granitePoint, 0.50f, 3.0f, ToolId.Pick);
+            DigResult jackOnGranite = graniteB.DigSphere(granitePoint, 0.50f, 3.0f, ToolId.Jackhammer);
+            Assert.That(jackOnGranite.RemovedVoxels, Is.GreaterThan(pickOnGranite.RemovedVoxels), "The jackhammer is the tool for hard rock.");
+
+            // Crystal: the diamond drill extracts more than the pick.
+            var crystalA = new MountainGrid();
+            Assert.That(TryFindVoxel(crystalA, RockMaterial.Crystal, out int cx, out int cy, out int cz), Is.True);
+            Vector3 crystalPoint = MountainGrid.VoxelCenter(cx, cy, cz);
+            var crystalB = new MountainGrid();
+            DigResult pickOnCrystal = crystalA.DigSphere(crystalPoint, 0.50f, 3.0f, ToolId.Pick);
+            DigResult drillOnCrystal = crystalB.DigSphere(crystalPoint, 0.50f, 3.0f, ToolId.Drill);
+            Assert.That(drillOnCrystal.CrystalVoxels, Is.GreaterThan(pickOnCrystal.CrystalVoxels), "The drill extracts more crystal per swing than the pick.");
+            Assert.That(drillOnCrystal.CrystalVoxels, Is.GreaterThanOrEqualTo(2));
+
+            // Heart: the plasma cutter cuts the Heart faster than the pick.
+            var heartA = new MountainGrid();
+            var heartB = new MountainGrid();
+            DigResult pickOnHeart = heartA.DigSphere(MountainGrid.HeartCenter, 0.60f, 4.0f, ToolId.Pick);
+            DigResult cutterOnHeart = heartB.DigSphere(MountainGrid.HeartCenter, 0.60f, 4.0f, ToolId.Cutter);
+            Assert.That(pickOnHeart.HeartVoxels, Is.EqualTo(0), "A pickaxe cannot even scratch the Heart: it needs a real tool.");
+            Assert.That(cutterOnHeart.HeartVoxels, Is.GreaterThanOrEqualTo(2), "The cutter is the endgame tool for the Heart.");
+
+            // Recommendation table used by the HUD hints.
+            Assert.That(ToolCatalog.BestToolFor(RockMaterial.Soil), Is.EqualTo(ToolId.Shovel));
+            Assert.That(ToolCatalog.BestToolFor(RockMaterial.Sandstone), Is.EqualTo(ToolId.Shovel));
+            Assert.That(ToolCatalog.BestToolFor(RockMaterial.Clay), Is.EqualTo(ToolId.Shovel));
+            Assert.That(ToolCatalog.BestToolFor(RockMaterial.Granite), Is.EqualTo(ToolId.Jackhammer));
+            Assert.That(ToolCatalog.BestToolFor(RockMaterial.Basalt), Is.EqualTo(ToolId.Jackhammer));
+            Assert.That(ToolCatalog.BestToolFor(RockMaterial.GoldVein), Is.EqualTo(ToolId.Drill));
+            Assert.That(ToolCatalog.BestToolFor(RockMaterial.Crystal), Is.EqualTo(ToolId.Drill));
+            Assert.That(ToolCatalog.BestToolFor(RockMaterial.HeartGold), Is.EqualTo(ToolId.Cutter));
+            Assert.That(ToolCatalog.IsPoorFit(ToolId.Shovel, RockMaterial.Granite), Is.True);
+            Assert.That(ToolCatalog.IsPoorFit(ToolId.Pick, RockMaterial.Granite), Is.False, "The pick is a fair all-rounder, not a poor fit.");
+
+            // Hard-rock gate: some rocks simply cannot be broken by a weak tool — the right tool is required.
+            float pickPower = ToolCatalog.BasePower(ToolId.Pick);
+            Assert.That(ToolCatalog.CanBreak(ToolId.Pick, RockMaterial.Soil, pickPower), Is.True);
+            Assert.That(ToolCatalog.CanBreak(ToolId.Pick, RockMaterial.Granite, pickPower), Is.True, "The pick scratches granite, slowly.");
+            Assert.That(ToolCatalog.CanBreak(ToolId.Pick, RockMaterial.Basalt, pickPower), Is.False, "Basalt needs the jackhammer or better.");
+            Assert.That(ToolCatalog.CanBreak(ToolId.Jackhammer, RockMaterial.Basalt, ToolCatalog.BasePower(ToolId.Jackhammer)), Is.True);
+            Assert.That(ToolCatalog.CanBreak(ToolId.Shovel, RockMaterial.Granite, ToolCatalog.BasePower(ToolId.Shovel)), Is.False);
+            Assert.That(ToolCatalog.CanBreak(ToolId.Pick, RockMaterial.HeartGold, pickPower), Is.False, "The Heart cannot be chipped with a pickaxe.");
+            Assert.That(ToolCatalog.CanBreak(ToolId.Cutter, RockMaterial.HeartGold, ToolCatalog.BasePower(ToolId.Cutter)), Is.True);
+            Assert.That(ToolCatalog.CanBreak(ToolId.Dynamite, RockMaterial.HeartGold, ToolCatalog.BasePower(ToolId.Dynamite)), Is.True);
+        }
+
+        private static bool TryFindVoxel(MountainGrid grid, RockMaterial material, out int fx, out int fy, out int fz)
+        {
+            for (int y = 0; y < MountainGrid.NY; y++)
+            {
+                for (int z = 0; z < MountainGrid.NZ; z++)
+                {
+                    for (int x = 0; x < MountainGrid.NX; x++)
+                    {
+                        if (grid.GetMaterial(x, y, z) == material)
+                        {
+                            fx = x; fy = y; fz = z;
+                            return true;
+                        }
+                    }
+                }
+            }
+
+            fx = 0; fy = 0; fz = 0;
+            return false;
         }
     }
 }
