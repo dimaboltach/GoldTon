@@ -19,7 +19,8 @@ namespace GoldTon.Save
     /// </summary>
     public sealed class SaveStore
     {
-        public const int CurrentVersion = 1;
+        public const int CurrentVersion = 2;
+        public const int MinimumMigratableVersion = 1;
         public const string SaveFileName = "save_v1.json";
         public const string BackupFileName = "save_v1.bak.json";
         public const string TempFileName = "save_v1.tmp.json";
@@ -122,9 +123,15 @@ namespace GoldTon.Save
                 }
 
                 SaveData data = JsonUtility.FromJson<SaveData>(json);
-                if (data == null || data.version != CurrentVersion)
+                if (data == null || data.version < MinimumMigratableVersion || data.version > CurrentVersion)
                 {
                     return null;
+                }
+
+                if (data.version < CurrentVersion)
+                {
+                    // v1 -> v2: full version adds softened cell flags (absent = all hard) and 20-level progression.
+                    data.version = CurrentVersion;
                 }
 
                 return data;

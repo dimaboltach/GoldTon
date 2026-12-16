@@ -89,7 +89,10 @@ namespace GoldTon.Progression
         public const int SkillCount = SkillBranchCount * SkillsPerBranch;
         public const int CrownSpendCost = 1;
 
-        private static readonly int[] DefaultThresholds = { 50, 150, 350, 700, 1100 };
+        private static readonly int[] DefaultThresholds =
+        {
+            50, 150, 350, 700, 1100, 1700, 2600, 3900, 5800, 8500, 12400, 18000, 26000, 37500, 54000, 77000, 109000, 154000, 217000
+        };
         private static readonly int[] DefaultBasePrices = { 80, 120, 140, 180, 160 };
 
         private static readonly UpgradeDef[] UpgradeCatalog =

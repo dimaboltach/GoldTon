@@ -164,6 +164,100 @@ namespace GoldTon.Tests.EditMode
         }
 
         [Test]
+        public void DepositMaterials_ClayAndDenseGravel_StartHard_UntilSoftened()
+        {
+            // Sand / gravel are loose from the start and cannot be "softened".
+            var sand = new DepositGrid(1, 1, 5, 3, 3, 20, 20, DepositMaterial.Sand);
+            Assert.That(sand.IsSoftenableMaterial, Is.False);
+            Assert.That(sand.IsHardAt(0), Is.False);
+            Assert.That(sand.CanPanTake(0), Is.True);
+            Assert.That(sand.CanShovelTake(0), Is.True);
+            Assert.That(sand.CanEjectorTake(0), Is.True);
+            Assert.That(sand.Soften(0), Is.False);
+
+            // Clay: hard until softened; the pan never takes clay, the shovel and ejector take it only after softening.
+            var clay = new DepositGrid(1, 2, 5, 3, 3, 20, 20, DepositMaterial.Clay);
+            Assert.That(clay.GetCell(0).Material, Is.EqualTo(DepositMaterial.Clay));
+            Assert.That(clay.GetCell(0).IsHard, Is.True);
+            Assert.That(clay.CanPanTake(0), Is.False);
+            Assert.That(clay.CanShovelTake(0), Is.False);
+            Assert.That(clay.CanEjectorTake(0), Is.False);
+            Assert.That(clay.Soften(0), Is.True);
+            Assert.That(clay.Soften(0), Is.False, "Soften is idempotent.");
+            Assert.That(clay.GetCell(0).IsHard, Is.False);
+            Assert.That(clay.CanPanTake(0), Is.False, "The pan does not take clay even when soft.");
+            Assert.That(clay.CanShovelTake(0), Is.True);
+            Assert.That(clay.CanEjectorTake(0), Is.True);
+            Assert.That(clay.IsHardAt(1), Is.True, "Soften affects only the aimed cell.");
+
+            // Dense gravel: hard until softened; afterwards pan, shovel and ejector all work.
+            var dense = new DepositGrid(1, 2, 5, 3, 3, 20, 20, DepositMaterial.DenseGravel);
+            Assert.That(dense.CanPanTake(0), Is.False);
+            Assert.That(dense.CanShovelTake(0), Is.False);
+            Assert.That(dense.CanEjectorTake(0), Is.False);
+            Assert.That(dense.Soften(0), Is.True);
+            Assert.That(dense.CanPanTake(0), Is.True);
+            Assert.That(dense.CanShovelTake(0), Is.True);
+            Assert.That(dense.CanEjectorTake(0), Is.True);
+
+            // Ejector takes exactly one portion; soften state survives a save snapshot and restore.
+            long portion = dense.TakeOnePortion(0);
+            Assert.That(portion, Is.EqualTo(dense.GetCell(0).PortionGoldDg));
+            bool[] softenSnapshot = dense.GetSoftenSnapshot();
+            Assert.That(softenSnapshot[0], Is.True);
+            Assert.That(softenSnapshot[1], Is.False);
+            var restored = new DepositGrid(1, 2, 5, 3, 3, 20, 20, DepositMaterial.DenseGravel);
+            restored.RestoreSoften(softenSnapshot);
+            Assert.That(restored.CanPanTake(0), Is.True);
+            Assert.That(restored.IsHardAt(1), Is.True);
+        }
+
+        [Test]
+        public void SaveStore_MigratesVersion1Save_ToVersion2()
+        {
+            string directory = Path.Combine(Application.dataPath, "..", "Temp", "GoldTonSaveMigrationTests");
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, true);
+            }
+
+            try
+            {
+                var store = new SaveStore(directory);
+                Directory.CreateDirectory(directory);
+                // A v1 save written by the MVP build: no "softened" fields, version 1.
+                var oldData = new SaveData
+                {
+                    version = 1,
+                    totalGoldDg = 5000L,
+                    coins = 500L,
+                    level = 4,
+                    xp = 400,
+                    goalActiveIndex = 3,
+                    goalCompleted = new[] { true, true, true, false, false, false, false },
+                    deposits = new[] { new DepositSave { portionsRemaining = new[] { 3, 2 } } }
+                };
+                File.WriteAllText(store.SavePath, JsonUtility.ToJson(oldData, true));
+
+                SaveLoadResult result = store.Load();
+                Assert.That(result.Loaded, Is.True, "A v1 save must still load after the v2 schema update.");
+                Assert.That(result.UsedBackup, Is.False);
+                Assert.That(result.Data.version, Is.EqualTo(SaveStore.CurrentVersion));
+                Assert.That(result.Data.totalGoldDg, Is.EqualTo(5000L));
+                Assert.That(result.Data.level, Is.EqualTo(4));
+                Assert.That(result.Data.deposits[0].portionsRemaining, Is.EqualTo(new[] { 3, 2 }));
+                Assert.That(result.Data.deposits[0].softened, Is.Null.Or.Empty, "v1 saves have no softened flags; cells default to hard.");
+            }
+            finally
+            {
+                if (Directory.Exists(directory))
+                {
+                    Directory.Delete(directory, true);
+                }
+            }
+        }
+
+        [Test]
         public void SluiceCycle_ReportsLoadedWashedAndUnwashedProgress()
         {
             var cycle = new SluiceCycle(5, 12f);
@@ -360,8 +454,8 @@ namespace GoldTon.Tests.EditMode
             var progression = new PlayerProgression(balance, ledger);
             ledger.AddGold(20000L);
             progression.AddGoldXp(20000L);
-            Assert.That(progression.Level, Is.EqualTo(6));
-            Assert.That(progression.EarnedPoints, Is.EqualTo(5));
+            Assert.That(progression.Level, Is.EqualTo(7), "2 000 g = 2 000 XP reaches level 7 in the 20-level curve.");
+            Assert.That(progression.EarnedPoints, Is.EqualTo(6));
 
             Assert.That(progression.TryInvestSkill(6), Is.True, "Шлих 1");
             Assert.That(progression.PanMiniNuggetChanceBonusBp, Is.EqualTo(2500));
@@ -374,7 +468,7 @@ namespace GoldTon.Tests.EditMode
             Assert.That(progression.WaterSlowdownReductionBp, Is.EqualTo(2000));
             Assert.That(progression.TryInvestSkill(12), Is.True, "Выдержка 1");
             Assert.That(progression.HoldDurationBonusBp, Is.EqualTo(1500));
-            Assert.That(progression.FreePoints, Is.EqualTo(0));
+            Assert.That(progression.FreePoints, Is.EqualTo(1));
 
             // Crowns are learned flags.
             progression.TryResetSkills();

@@ -200,7 +200,10 @@ namespace GoldTon.Tests.EditMode
             Assert.That(balance.WaterRangeMeters, Is.EqualTo(3f));
             Assert.That(balance.NuggetPickupRadiusMeters, Is.EqualTo(1.8f));
             Assert.That(balance.NuggetPickupSeconds, Is.EqualTo(0.25f));
-            Assert.That(balance.XpThresholds, Is.EqualTo(new[] { 50, 150, 350, 700, 1100 }));
+            Assert.That(balance.XpThresholds, Is.EqualTo(new[]
+            {
+                50, 150, 350, 700, 1100, 1700, 2600, 3900, 5800, 8500, 12400, 18000, 26000, 37500, 54000, 77000, 109000, 154000, 217000
+            }));
             Assert.That(balance.UpgradeBasePrices, Is.EqualTo(new[] { 80, 120, 140, 180, 160 }));
             Assert.That(balance.UpgradePriceGrowth, Is.EqualTo(1.7f));
             Assert.That(balance.UpgradeMaxLevel, Is.EqualTo(5));

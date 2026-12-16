@@ -21,7 +21,8 @@ namespace GoldTon.UI
         private const long ToastLifetimeMs = 2600;
 
         private static readonly string[] SlotLabels = { "Руки", "Лоток", "Лопата", "Эжектор", "Гидромонитор", "Гидрофреза", "Драга" };
-        private static readonly string[] SlotIconClasses = { "slot-icon--hand", "slot-icon--pan", "slot-icon--shovel", "slot-icon--lock", "slot-icon--lock", "slot-icon--lock", "slot-icon--lock" };
+        private static readonly string[] SlotIconClasses = { "slot-icon--hand", "slot-icon--pan", "slot-icon--shovel", "slot-icon--ejector", "slot-icon--monitor", "slot-icon--lock", "slot-icon--lock" };
+        private static readonly string[] SlotIconSwapClasses = { "slot-icon--hand", "slot-icon--pan", "slot-icon--shovel", "slot-icon--ejector", "slot-icon--monitor", "slot-icon--lock" };
 
         [SerializeField] private GameSession _session;
         [SerializeField] private StyleSheet _styleSheet;
@@ -380,7 +381,7 @@ namespace GoldTon.UI
             {
                 if (progression.IsMaxLevel)
                 {
-                    _levelText.text = $"Ур. {progression.Level} · максимум демо";
+                    _levelText.text = $"Ур. {progression.Level} · максимум";
                 }
                 else
                 {
@@ -595,18 +596,20 @@ namespace GoldTon.UI
                     continue;
                 }
 
-                // Slot 3 (shovel) unlocks after goal 2; slots 4-7 belong to future acts.
-                bool unlocked = i == 0 || i == 1 || (i == 2 && _session != null && _session.IsToolUnlocked(ToolId.Shovel));
+                // Slot 3 (shovel) unlocks after goal 2; slots 4-5 (ejector, hydromonitor) unlock after the Verkhovye (1 kg);
+                // slots 6-7 belong to Acts 3-4.
+                bool unlocked = i < 5 && _session != null && _session.IsToolUnlocked((ToolId)i);
                 bool locked = !unlocked;
                 bool selected = unlocked && (int)tool == i;
                 item.EnableInClassList("selected", selected);
                 item.EnableInClassList("locked", locked);
                 if (_slotIcons[i] != null)
                 {
-                    _slotIcons[i].RemoveFromClassList("slot-icon--hand");
-                    _slotIcons[i].RemoveFromClassList("slot-icon--pan");
-                    _slotIcons[i].RemoveFromClassList("slot-icon--shovel");
-                    _slotIcons[i].RemoveFromClassList("slot-icon--lock");
+                    for (int c = 0; c < SlotIconSwapClasses.Length; c++)
+                    {
+                        _slotIcons[i].RemoveFromClassList(SlotIconSwapClasses[c]);
+                    }
+
                     _slotIcons[i].AddToClassList(locked ? "slot-icon--lock" : SlotIconClasses[i]);
                 }
             }

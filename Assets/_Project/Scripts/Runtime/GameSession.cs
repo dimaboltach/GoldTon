@@ -30,7 +30,7 @@ namespace GoldTon
         private const float SaveToastThrottleSeconds = 4f;
         private const float FishY = -0.06f;
 
-        private static readonly ToolId[] ToolOrder = { ToolId.Hands, ToolId.Pan, ToolId.Shovel };
+        private static readonly ToolId[] ToolOrder = { ToolId.Hands, ToolId.Pan, ToolId.Shovel, ToolId.Ejector, ToolId.Hydromonitor };
 
         [SerializeField] private BalanceConfig _balance;
         [SerializeField] private FirstPersonWalker _walker;
@@ -184,6 +184,10 @@ namespace GoldTon
                     return true;
                 case ToolId.Shovel:
                     return _goals != null && _goals.IsCompleted(1);
+                case ToolId.Ejector:
+                case ToolId.Hydromonitor:
+                    // Full version: the Act 2 tools open after the Verkhovye is closed (1 kg, GDD 3.1, 5.2).
+                    return _goals != null && _goals.IsCompleted(6);
                 default:
                     return false;
             }
@@ -198,6 +202,20 @@ namespace GoldTon
         public float PickupRadiusMeters => _progression.PickupRadiusMeters;
 
         public float PickupSeconds => _progression.PickupSeconds;
+
+        public float HydromonitorSoftenSeconds => EconomyRules.CalculateDurationSeconds(_balance.HydromonitorSoftenSeconds, ToolSpeedBonusBp);
+
+        public float EjectorSuckSeconds => EconomyRules.CalculateDurationSeconds(_balance.EjectorSuckSeconds, ToolSpeedBonusBp);
+
+        public float EjectorBlowSeconds => EconomyRules.CalculateDurationSeconds(_balance.EjectorBlowSeconds, ToolSpeedBonusBp);
+
+        public float HydromonitorRangeMeters => _balance.HydromonitorRangeMeters;
+
+        public float EjectorRangeMeters => _balance.EjectorRangeMeters;
+
+        public float HydromonitorBurstRadiusMeters => _balance.HydromonitorBurstRadiusMeters;
+
+        public float HydromonitorBurstCooldownSeconds => _balance.HydromonitorBurstCooldownSeconds;
 
         private int ToolSpeedBonusBp => _activeSkills != null ? _activeSkills.ToolSpeedBonusBp : 0;
 
@@ -241,7 +259,7 @@ namespace GoldTon
 
         public void SelectTool(ToolId tool)
         {
-            if (tool != ToolId.Hands && tool != ToolId.Pan && tool != ToolId.Shovel)
+            if (tool != ToolId.Hands && tool != ToolId.Pan && tool != ToolId.Shovel && tool != ToolId.Ejector && tool != ToolId.Hydromonitor)
             {
                 throw new ArgumentOutOfRangeException(nameof(tool));
             }
@@ -426,6 +444,85 @@ namespace GoldTon
 
             grid.ReturnPortion(cellIndex);
             _deposits[depositIndex].RefreshCell(cellIndex);
+        }
+
+        /// <summary>Softens one hard clay / dense gravel cell (hydromonitor jet / burst or ejector air blast).</summary>
+        public bool SoftenCell(int depositIndex, int cellIndex)
+        {
+            if (depositIndex < 0 || depositIndex >= _depositGrids.Length)
+            {
+                return false;
+            }
+
+            if (!_depositGrids[depositIndex].Soften(cellIndex))
+            {
+                return false;
+            }
+
+            _deposits[depositIndex].RefreshCell(cellIndex);
+            CellChanged?.Invoke(depositIndex, cellIndex);
+            return true;
+        }
+
+        /// <summary>Hydromonitor RMB burst: softens every hard cell of the deposit within the radius. Returns the cells softened.</summary>
+        public int SoftenCellsInRadius(int depositIndex, Vector3 worldCenter, float radius)
+        {
+            if (depositIndex < 0 || depositIndex >= _depositGrids.Length)
+            {
+                return 0;
+            }
+
+            DepositGrid grid = _depositGrids[depositIndex];
+            DepositView deposit = _deposits[depositIndex];
+            float radiusSquared = radius * radius;
+            int softened = 0;
+            for (int i = 0; i < grid.CellCount; i++)
+            {
+                if (!grid.IsHardAt(i) || grid.GetCell(i).IsEmpty)
+                {
+                    continue;
+                }
+
+                Vector3 cellWorld = deposit.GetCellWorldPosition(i);
+                float dx = cellWorld.x - worldCenter.x;
+                float dz = cellWorld.z - worldCenter.z;
+                if ((dx * dx) + (dz * dz) <= radiusSquared && SoftenCell(depositIndex, i))
+                {
+                    softened++;
+                }
+            }
+
+            return softened;
+        }
+
+        /// <summary>
+        /// Ejector suction: takes one portion from a loose / softened cell (turns nothing into gold yet — the caller
+        /// routes the portion into the sluice or a heap, GDD 5.4). Returns 0 when the cell cannot be sucked.
+        /// </summary>
+        public long TakeEjectorPortionFromCell(int depositIndex, int cellIndex, out bool fromRich)
+        {
+            fromRich = false;
+            if (depositIndex < 0 || depositIndex >= _depositGrids.Length)
+            {
+                return 0L;
+            }
+
+            DepositGrid grid = _depositGrids[depositIndex];
+            if (!grid.CanEjectorTake(cellIndex))
+            {
+                return 0L;
+            }
+
+            long goldDg = grid.TakeOnePortion(cellIndex);
+            if (goldDg > 0L)
+            {
+                _deposits[depositIndex].RefreshCell(cellIndex);
+                CellChanged?.Invoke(depositIndex, cellIndex);
+                NotifyRichOpenedIfNeeded(depositIndex);
+                fromRich = _deposits[depositIndex].IsRich;
+            }
+
+            return goldDg;
         }
 
         public long TakeShovelLoadFromCell(int depositIndex, int cellIndex, out int portionsTaken)
@@ -1055,7 +1152,11 @@ namespace GoldTon
             data.deposits = new DepositSave[_depositGrids.Length];
             for (int i = 0; i < _depositGrids.Length; i++)
             {
-                data.deposits[i] = new DepositSave { portionsRemaining = _depositGrids[i].GetPortionsSnapshot() };
+                data.deposits[i] = new DepositSave
+                {
+                    portionsRemaining = _depositGrids[i].GetPortionsSnapshot(),
+                    softened = _depositGrids[i].GetSoftenSnapshot()
+                };
             }
 
             data.nuggetsCollected = new bool[_nuggets.Length];
@@ -1216,6 +1317,7 @@ namespace GoldTon
                     }
 
                     _depositGrids[i].RestorePortions(saved.portionsRemaining);
+                    _depositGrids[i].RestoreSoften(saved.softened);
                     for (int cell = 0; cell < _depositGrids[i].CellCount; cell++)
                     {
                         _deposits[i].RefreshCell(cell);

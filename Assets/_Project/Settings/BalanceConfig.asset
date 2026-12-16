@@ -36,7 +36,7 @@ MonoBehaviour:
   _waterRangeMeters: 3
   _nuggetPickupRadiusMeters: 1.8
   _nuggetPickupSeconds: 0.25
-  _xpThresholds: 32000000960000005e010000bc0200004c040000i
+  _xpThresholds: 32000000960000005e010000bc0200004c040000a4060000280a00003c0f0000a8160000342100007030000050460000906500007c920000f0d20000c82c0100c8a9010090590200a84f0300i
   _upgradeBasePrices: 50000000780000008c000000b4000000a0000000i
   _upgradePriceGrowth: 1.7
   _upgradeMaxLevel: 5
@@ -71,6 +71,13 @@ MonoBehaviour:
   _panMiniNuggetGoldMaxDg: 30
   _maxHeaps: 3
   _heapMergeRadiusMeters: 2.5
+  _hydromonitorRangeMeters: 5.5
+  _hydromonitorSoftenSeconds: 1.6
+  _hydromonitorBurstRadiusMeters: 2.2
+  _hydromonitorBurstCooldownSeconds: 6
+  _ejectorRangeMeters: 3
+  _ejectorSuckSeconds: 0.9
+  _ejectorBlowSeconds: 1.2
   _richCellPortionsMin: 3
   _richCellPortionsMax: 4
   _richPortionGoldMinDg: 45

@@ -49,8 +49,11 @@ namespace GoldTon.Economy
         [SerializeField] private float _nuggetPickupSeconds = 0.25f;
 
         [Header("Progression (GDD 9.1, 10.2, 11.3, 13.3)")]
-        // XP needed to reach levels 2..6 (MVP max level is 6; XP above the last threshold is not accumulated).
-        [SerializeField] private int[] _xpThresholds = { 50, 150, 350, 700, 1100 };
+        // XP needed to reach levels 2..20 (full version: 19 level points; MVP used the first five thresholds up to L6).
+        [SerializeField] private int[] _xpThresholds =
+        {
+            50, 150, 350, 700, 1100, 1700, 2600, 3900, 5800, 8500, 12400, 18000, 26000, 37500, 54000, 77000, 109000, 154000, 217000
+        };
         // Base (first level) prices of the five upgrade cards: hands, pan, shovel, sluice, catcher.
         [SerializeField] private int[] _upgradeBasePrices = { 80, 120, 140, 180, 160 };
         [SerializeField] private float _upgradePriceGrowth = 1.7f;
@@ -96,6 +99,15 @@ namespace GoldTon.Economy
         [Header("Heaps (GDD 6.3)")]
         [SerializeField] private int _maxHeaps = 3;
         [SerializeField] private float _heapMergeRadiusMeters = 2.5f;
+
+        [Header("Act 2 tools: hydromonitor & ejector (GDD 5.4, 6.2, full version)")]
+        [SerializeField] private float _hydromonitorRangeMeters = 5.5f;
+        [SerializeField] private float _hydromonitorSoftenSeconds = 1.6f;
+        [SerializeField] private float _hydromonitorBurstRadiusMeters = 2.2f;
+        [SerializeField] private float _hydromonitorBurstCooldownSeconds = 6f;
+        [SerializeField] private float _ejectorRangeMeters = 3f;
+        [SerializeField] private float _ejectorSuckSeconds = 0.9f;
+        [SerializeField] private float _ejectorBlowSeconds = 1.2f;
 
         [Header("Rich pocket (GDD 6.2, 13.1)")]
         [SerializeField] private int _richCellPortionsMin = 3;
@@ -172,5 +184,12 @@ namespace GoldTon.Economy
         public int RichNuggetsCount => _richNuggetsCount;
         public int RichNuggetGoldMinDg => _richNuggetGoldMinDg;
         public int RichNuggetGoldMaxDg => _richNuggetGoldMaxDg;
+        public float HydromonitorRangeMeters => _hydromonitorRangeMeters;
+        public float HydromonitorSoftenSeconds => _hydromonitorSoftenSeconds;
+        public float HydromonitorBurstRadiusMeters => _hydromonitorBurstRadiusMeters;
+        public float HydromonitorBurstCooldownSeconds => _hydromonitorBurstCooldownSeconds;
+        public float EjectorRangeMeters => _ejectorRangeMeters;
+        public float EjectorSuckSeconds => _ejectorSuckSeconds;
+        public float EjectorBlowSeconds => _ejectorBlowSeconds;
     }
 }

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using GoldTon;
 using GoldTon.Audio;
+using GoldTon.Deposits;
 using GoldTon.Economy;
 using GoldTon.Player;
 using GoldTon.UI;
@@ -135,6 +136,7 @@ namespace GoldTon.Editor
             DepositView depositRich = BuildDeposit(environment, "Deposit_Rich", new Vector3(5.0f, NorthBankTopY, 15.25f), DepositSeedRich, 3, 1, materials["DepositRich"]);
             depositRich.ConfigureRich(true, balance.RichCellPortionsMin, balance.RichCellPortionsMax, balance.RichPortionGoldMinDg, balance.RichPortionGoldMaxDg);
             DepositView[] deposits = { depositWest, depositMid, depositEast, depositRich };
+            depositEast.ConfigureMaterial(DepositMaterial.Gravel);
             for (int i = 0; i < deposits.Length; i++)
             {
                 deposits[i].ConfigureHighlight(materials["Highlight"]);
@@ -310,6 +312,21 @@ namespace GoldTon.Editor
                 AssetDatabase.CreateAsset(balance, BalanceAssetPath);
             }
 
+            // Full-version level curve (L2..L20): keep the authored asset in sync with BalanceConfig defaults.
+            int[] thresholds = { 50, 150, 350, 700, 1100, 1700, 2600, 3900, 5800, 8500, 12400, 18000, 26000, 37500, 54000, 77000, 109000, 154000, 217000 };
+            var serialized = new SerializedObject(balance);
+            SerializedProperty thresholdsProperty = serialized.FindProperty("_xpThresholds");
+            if (thresholdsProperty != null && thresholdsProperty.arraySize != thresholds.Length)
+            {
+                thresholdsProperty.arraySize = thresholds.Length;
+                for (int i = 0; i < thresholds.Length; i++)
+                {
+                    thresholdsProperty.GetArrayElementAtIndex(i).intValue = thresholds[i];
+                }
+
+                serialized.ApplyModifiedPropertiesWithoutUndo();
+            }
+
             EditorUtility.SetDirty(balance);
             return balance;
         }
@@ -432,6 +449,10 @@ namespace GoldTon.Editor
             // Rich pocket cells (darker gold-bearing gravel) and the "Золотой глаз" crown highlight.
             materials["DepositRich"] = CreateLitFlat("DepositRich", "#A8905A", 0f, 0.12f);
             materials["Highlight"] = CreateLitFlat("Highlight", "#FFE169", 0.1f, 0.35f, 1f, new Color(1f, 0.72f, 0.18f));
+            // Act 2 rock types (full version).
+            materials["Clay"] = CreateLitFlat("Clay", "#A9795A", 0f, 0.18f);
+            materials["DenseGravel"] = CreateLitFlat("DenseGravel", "#687277", 0f, 0.14f);
+            materials["Pebbles"] = CreateLitFlat("Pebbles", "#9AA3A6", 0f, 0.16f);
             materials["PadHighlight"] = CreateUnlitMaterial("PadHighlight", "#58A6E8", 0.55f);
             materials["GhostFree"] = CreateUnlitMaterial("GhostFree", "#49A7FF", 0.62f);
             materials["GhostBlocked"] = CreateUnlitMaterial("GhostBlocked", "#E2574C", 0.62f);

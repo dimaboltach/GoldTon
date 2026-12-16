@@ -523,6 +523,8 @@
 .slot-icon--hand { background-image: url("Icons/icon-hand.png"); }
 .slot-icon--pan { background-image: url("Icons/icon-pan.png"); }
 .slot-icon--shovel { background-image: url("Icons/icon-shovel.png"); }
+.slot-icon--ejector { background-image: url("Icons/icon-ejector.png"); }
+.slot-icon--monitor { background-image: url("Icons/icon-monitor.png"); }
 .slot-icon--lock {
     width: 28px;
     height: 28px;

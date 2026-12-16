@@ -68,6 +68,9 @@ namespace GoldTon.Save
     public sealed class DepositSave
     {
         public int[] portionsRemaining = Array.Empty<int>();
+
+        // v2: which clay / dense gravel cells were already softened.
+        public bool[] softened = Array.Empty<bool>();
     }
 
     [Serializable]

@@ -24,6 +24,8 @@ namespace GoldTon.World
         [SerializeField] private int _goldMinDg;
         [SerializeField] private int _goldMaxDg;
         [SerializeField] private Material _highlightMaterial;
+        [SerializeField] private DepositMaterial _digMaterial = DepositMaterial.Sand;
+        private const float SoftenedHeightFactor = 0.68f;
 
         private DepositGrid _grid;
         private int[] _initialPortions;
@@ -44,6 +46,8 @@ namespace GoldTon.World
         public Vector2 CellSize => _cellSize;
 
         public bool IsRich => _isRich;
+
+        public DepositMaterial DigMaterial => _digMaterial;
 
         public void Configure(int seed, int columns, int rows, Vector2 cellSize, Transform[] cellVisuals)
         {
@@ -68,6 +72,11 @@ namespace GoldTon.World
             _highlightMaterial = highlightMaterial;
         }
 
+        public void ConfigureMaterial(DepositMaterial material)
+        {
+            _digMaterial = material;
+        }
+
         /// <summary>
         /// Creates the data grid for this deposit: the rich pocket uses its own ranges, regular deposits use BalanceConfig.
         /// </summary>
@@ -75,7 +84,7 @@ namespace GoldTon.World
         {
             if (!_isRich)
             {
-                return DepositGrid.Create(_columns, _rows, _seed, balance);
+                return DepositGrid.Create(_columns, _rows, _seed, balance, _digMaterial);
             }
 
             return new DepositGrid(
@@ -85,7 +94,8 @@ namespace GoldTon.World
                 _portionsMin > 0 ? _portionsMin : balance.RichCellPortionsMin,
                 _portionsMax > 0 ? _portionsMax : balance.RichCellPortionsMax,
                 _goldMinDg > 0 ? _goldMinDg : balance.RichPortionGoldMinDg,
-                _goldMaxDg > 0 ? _goldMaxDg : balance.RichPortionGoldMaxDg);
+                _goldMaxDg > 0 ? _goldMaxDg : balance.RichPortionGoldMaxDg,
+                _digMaterial);
         }
 
         /// <summary>Highlights the rich cells for the "Золотой глаз" crown (F). No-op on regular deposits.</summary>
@@ -249,14 +259,17 @@ namespace GoldTon.World
                 return;
             }
 
+            // Softened clay / dense gravel sits visibly lower than the compact hard blocks (feedback for the hydromonitor).
+            float softFactor = _grid.IsSoftenableMaterial && !cell.IsHard ? SoftenedHeightFactor : 1f;
+            float heightFactor = fraction * softFactor;
             visual.gameObject.SetActive(true);
             visual.localScale = new Vector3(
                 _baseLocalScales[cellIndex].x,
-                _baseLocalScales[cellIndex].y * fraction,
+                _baseLocalScales[cellIndex].y * heightFactor,
                 _baseLocalScales[cellIndex].z);
             visual.localPosition = new Vector3(
                 _baseLocalPositions[cellIndex].x,
-                _baseLocalPositions[cellIndex].y * fraction,
+                _baseLocalPositions[cellIndex].y * heightFactor,
                 _baseLocalPositions[cellIndex].z);
         }
     }

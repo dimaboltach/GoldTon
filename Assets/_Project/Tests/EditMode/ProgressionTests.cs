@@ -116,14 +116,22 @@ namespace GoldTon.Tests.EditMode
             Assert.That(levels, Is.EqualTo(new[] { 2, 3 }));
             Assert.That(progression.XpNextThreshold, Is.EqualTo(350));
 
+            // Full version: 20 levels (thresholds up to 217 000 XP).
             progression.AddXp(5000);
-            Assert.That(progression.Level, Is.EqualTo(6));
+            Assert.That(progression.Level, Is.EqualTo(9), "5 150 XP reaches level 9.");
+            Assert.That(progression.EarnedPoints, Is.EqualTo(8), "Levels 2..9 give 8 points.");
+            Assert.That(progression.Xp, Is.EqualTo(5150));
+            Assert.That(progression.IsMaxLevel, Is.False);
+            Assert.That(progression.XpNextThreshold, Is.EqualTo(5800));
+
+            progression.AddXp(300000);
+            Assert.That(progression.Level, Is.EqualTo(20));
             Assert.That(progression.IsMaxLevel, Is.True);
-            Assert.That(progression.EarnedPoints, Is.EqualTo(5));
-            Assert.That(progression.Xp, Is.EqualTo(1100), "XP is capped at the last threshold.");
+            Assert.That(progression.EarnedPoints, Is.EqualTo(19), "Levels 2..20 give 19 points.");
+            Assert.That(progression.Xp, Is.EqualTo(217000), "XP is capped at the last threshold.");
             progression.AddXp(100);
-            Assert.That(progression.Level, Is.EqualTo(6));
-            Assert.That(progression.EarnedPoints, Is.EqualTo(5), "No further levels after the MVP cap.");
+            Assert.That(progression.Level, Is.EqualTo(20));
+            Assert.That(progression.EarnedPoints, Is.EqualTo(19), "No further levels after the cap.");
         }
 
         [Test]
@@ -152,7 +160,8 @@ namespace GoldTon.Tests.EditMode
 
             // A crown needs 4 points in its branch.
             progression.AddXp(1800);
-            Assert.That(progression.FreePoints, Is.EqualTo(5), "Level 6 gives 5 points in total.");
+            Assert.That(progression.Level, Is.EqualTo(7), "1 950 XP reaches level 7.");
+            Assert.That(progression.FreePoints, Is.EqualTo(6), "Level 7 gives 6 points in total.");
             Assert.That(progression.IsCrownAvailable(4), Is.False);
             Assert.That(progression.TryInvestSkill(4), Is.False, "Crown is locked until the branch has 4 points.");
 
@@ -162,13 +171,13 @@ namespace GoldTon.Tests.EditMode
             Assert.That(progression.TryInvestSkill(3), Is.True);
             Assert.That(progression.BranchPoints(0), Is.EqualTo(4));
             Assert.That(progression.IsCrownAvailable(4), Is.True);
-            Assert.That(progression.FreePoints, Is.EqualTo(1));
+            Assert.That(progression.FreePoints, Is.EqualTo(2));
             Assert.That(progression.TryInvestSkill(4), Is.True, "Crown costs the fifth point.");
             Assert.That(progression.GetSkillRank(4), Is.EqualTo(1));
-            Assert.That(progression.FreePoints, Is.EqualTo(0));
+            Assert.That(progression.FreePoints, Is.EqualTo(1));
             Assert.That(progression.TryInvestSkill(4), Is.False, "Crown is a one-time node.");
             Assert.That(progression.TryResetSkills(), Is.True);
-            Assert.That(progression.FreePoints, Is.EqualTo(5));
+            Assert.That(progression.FreePoints, Is.EqualTo(6));
         }
 
         [Test]

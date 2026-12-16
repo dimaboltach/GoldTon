@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using GoldTon.Deposits;
 using GoldTon.Economy;
 using GoldTon.UI;
 using GoldTon.Washing;
@@ -28,6 +29,13 @@ namespace GoldTon.Player
         private const string MessageHeapDumped = "Порода высыпана в кучу";
         private const string MessageShovelLocked = "Лопата откроется после цели «Промыть по-настоящему»";
         private const string MessageFishFar = "Подойдите ближе к золотой рыбке";
+        private const string MessagePanNoClay = "Лоток не берёт глину";
+        private const string MessagePanHardDense = "Плотный гравий — сначала размягчите (гидромонитор, слот 5)";
+        private const string MessageShovelHardRock = "Порода слишком плотная — размягчите гидромонитором (слот 5)";
+        private const string MessageEjectorNoWater = "Эжектор работает у воды";
+        private const string MessageClayNeedsMonitor = "Глину размягчает только гидромонитор (слот 5)";
+        private const string MessageAlreadySoftened = "Порода уже размягчена — берите эжектор или лопату";
+        private const string MessageNothingToSoften = "Здесь нечего размывать — порода рыхлая";
 
         private static readonly string[] LockedSlotMessages =
         {
@@ -186,6 +194,18 @@ namespace GoldTon.Player
         private float _messageSecondsRemaining;
         private bool _waitForPrimaryRelease;
 
+        // Act 2 tools (hydromonitor / ejector) progress and cooldown state.
+        private float _burstCooldownRemaining;
+        private float _soakProgressSeconds;
+        private int _soakDepositIndex = -1;
+        private int _soakCellIndex = -1;
+        private float _suckProgressSeconds;
+        private int _suckDepositIndex = -1;
+        private int _suckCellIndex = -1;
+        private float _blowProgressSeconds;
+        private int _blowDepositIndex = -1;
+        private int _blowCellIndex = -1;
+
         public bool HasShovelLoad => _shovelHasLoad;
 
         public long ShovelLoadGoldDg => _shovelLoadGoldDg;
@@ -282,6 +302,11 @@ namespace GoldTon.Player
 
             HandleToolInput();
 
+            if (_burstCooldownRemaining > 0f)
+            {
+                _burstCooldownRemaining = Mathf.Max(0f, _burstCooldownRemaining - deltaTime);
+            }
+
             if (_escapeAction.WasPressedThisFrame())
             {
                 // In placement / removal modes Esc cancels the mode. Otherwise the Esc pause menu is opened by MenuView.
@@ -306,7 +331,17 @@ namespace GoldTon.Player
                 return;
             }
 
-            TickNormal(ResolveAim(), deltaTime);
+            float aimRange = _balance.InteractionRangeMeters;
+            if (_session.SelectedTool == ToolId.Hydromonitor)
+            {
+                aimRange = _session.HydromonitorRangeMeters;
+            }
+            else if (_session.SelectedTool == ToolId.Ejector)
+            {
+                aimRange = _session.EjectorRangeMeters;
+            }
+
+            TickNormal(ResolveAim(aimRange), deltaTime);
         }
 
         private void HandleToolInput()
@@ -335,12 +370,26 @@ namespace GoldTon.Player
 
             if (_slot4Action.WasPressedThisFrame())
             {
-                _session.Notify(LockedSlotMessages[0]);
+                if (_session.IsToolUnlocked(ToolId.Ejector))
+                {
+                    _session.SelectTool(ToolId.Ejector);
+                }
+                else
+                {
+                    _session.Notify(LockedSlotMessages[0]);
+                }
             }
 
             if (_slot5Action.WasPressedThisFrame())
             {
-                _session.Notify(LockedSlotMessages[1]);
+                if (_session.IsToolUnlocked(ToolId.Hydromonitor))
+                {
+                    _session.SelectTool(ToolId.Hydromonitor);
+                }
+                else
+                {
+                    _session.Notify(LockedSlotMessages[1]);
+                }
             }
 
             if (_slot6Action.WasPressedThisFrame())
@@ -526,6 +575,12 @@ namespace GoldTon.Player
                 case ToolId.Shovel:
                     TickShovel(aim, deltaTime);
                     break;
+                case ToolId.Ejector:
+                    TickEjector(aim, deltaTime);
+                    break;
+                case ToolId.Hydromonitor:
+                    TickHydromonitor(aim, deltaTime);
+                    break;
             }
 
             bool isPanWashing = _panPortionActive && _draft.IsRing;
@@ -612,9 +667,17 @@ namespace GoldTon.Player
 
             Vector3 playerPosition = GetPlayerPosition();
             bool isNearWater = InteractionRules.IsNearWater(_waterArea, playerPosition, _balance.WaterRangeMeters);
-            bool hasDepositTarget = aim.HasDepositCell && !_session.GetCell(aim.DepositIndex, aim.CellIndex).IsEmpty;
+            bool hasCell = aim.HasDepositCell && !_session.GetCell(aim.DepositIndex, aim.CellIndex).IsEmpty;
+            DepositGrid targetGrid = hasCell ? _session.DepositGrids[aim.DepositIndex] : null;
+            bool panAllowed = hasCell && targetGrid.CanPanTake(aim.CellIndex);
+            string panBlockMessage = null;
+            if (hasCell && !panAllowed)
+            {
+                panBlockMessage = targetGrid.Material == DepositMaterial.Clay ? MessagePanNoClay : MessagePanHardDense;
+            }
+
             bool hasHeapTarget = aim.HasHeap && aim.HeapIndex >= 0 && aim.HeapIndex < _session.Heaps.Count;
-            bool hasTarget = hasDepositTarget || hasHeapTarget;
+            bool hasTarget = panAllowed || hasHeapTarget;
 
             if (_secondaryAction.WasPressedThisFrame() && _panPortionActive)
             {
@@ -660,7 +723,7 @@ namespace GoldTon.Player
 
                         bool startedNext = hasHeapTarget
                             ? TryStartPanPortionFromHeap(aim.HeapIndex)
-                            : TryStartPanPortion(aim.DepositIndex, aim.CellIndex);
+                            : (panAllowed && TryStartPanPortion(aim.DepositIndex, aim.CellIndex));
                         if (hasTarget && _primaryAction.IsPressed() && startedNext)
                         {
                             _draft.IsRing = true;
@@ -687,6 +750,12 @@ namespace GoldTon.Player
                 _draft.SetSimpleRows(
                     new HudHintRow(HudHintSegment.PlainText("Удерживайте ЛКМ, чтобы промыть породу")),
                     new HudHintRow(HudHintSegment.KeyText("ПКМ", "слить хвосты")));
+                return;
+            }
+
+            if (hasCell && !panAllowed)
+            {
+                _draft.SetWarningRow(panBlockMessage);
                 return;
             }
 
@@ -754,6 +823,13 @@ namespace GoldTon.Player
             if (!isInDigRange)
             {
                 ResetDig();
+                return;
+            }
+
+            if (!_session.DepositGrids[aim.DepositIndex].CanShovelTake(aim.CellIndex))
+            {
+                ResetDig();
+                _draft.SetWarningRow(MessageShovelHardRock);
                 return;
             }
 
@@ -852,6 +928,236 @@ namespace GoldTon.Player
             _shovelFromRich = false;
         }
 
+        // ------------------------------------------------------------------ Act 2 tools: hydromonitor & ejector
+
+        private void TickHydromonitor(AimInfo aim, float deltaTime)
+        {
+            ResetDig();
+            ResetPickup();
+            ResetSuckProgress();
+
+            bool hasCell = aim.HasDepositCell && !_session.GetCell(aim.DepositIndex, aim.CellIndex).IsEmpty;
+            bool inRange = hasCell && InteractionRules.IsWithinRange(aim.Distance, _session.HydromonitorRangeMeters);
+            DepositGrid grid = hasCell ? _session.DepositGrids[aim.DepositIndex] : null;
+
+            // RMB: area burst with a cooldown — softens every hard cell around the aimed cell at once.
+            if (_secondaryAction.WasPressedThisFrame() && inRange)
+            {
+                if (_burstCooldownRemaining > 0f)
+                {
+                    ShowMessage($"Залп перезаряжается: {Mathf.CeilToInt(_burstCooldownRemaining)} с");
+                }
+                else
+                {
+                    Vector3 center = _session.Deposits[aim.DepositIndex].GetCellWorldPosition(aim.CellIndex);
+                    int softened = _session.SoftenCellsInRadius(aim.DepositIndex, center, _session.HydromonitorBurstRadiusMeters);
+                    _burstCooldownRemaining = _session.HydromonitorBurstCooldownSeconds;
+                    ShowMessage(softened > 0 ? $"Залп: размягчено ячеек — {softened}" : "Здесь нечего размывать");
+                }
+            }
+
+            if (!inRange || grid == null)
+            {
+                ResetSoakProgress();
+                return;
+            }
+
+            if (!grid.CanSoften(aim.CellIndex))
+            {
+                ResetSoakProgress();
+                if (grid.IsSoftenableMaterial)
+                {
+                    _draft.SetSimpleRow(new HudHintRow(HudHintSegment.PlainText(MessageAlreadySoftened)));
+                }
+                else
+                {
+                    _draft.SetSimpleRow(new HudHintRow(HudHintSegment.PlainText(MessageNothingToSoften)));
+                }
+
+                return;
+            }
+
+            _draft.SetSimpleRow(new HudHintRow(HudHintSegment.KeyText("ЛКМ", "удерживайте — размыть породу")));
+            if (_burstCooldownRemaining > 0f)
+            {
+                _draft.Rows.Add(new HudHintRow(HudHintSegment.PlainText($"Залп: {Mathf.CeilToInt(_burstCooldownRemaining)} с")));
+            }
+            else
+            {
+                _draft.Rows.Add(new HudHintRow(HudHintSegment.KeyText("ПКМ", "залп по области")));
+            }
+
+            if (!_primaryAction.IsPressed())
+            {
+                ResetSoakProgress();
+                return;
+            }
+
+            if (_soakDepositIndex != aim.DepositIndex || _soakCellIndex != aim.CellIndex)
+            {
+                _soakDepositIndex = aim.DepositIndex;
+                _soakCellIndex = aim.CellIndex;
+                _soakProgressSeconds = 0f;
+            }
+
+            _soakProgressSeconds += deltaTime;
+            float duration = _session.HydromonitorSoftenSeconds;
+            _draft.IsRing = true;
+            _draft.RingProgress = Mathf.Clamp01(_soakProgressSeconds / duration);
+            if (_soakProgressSeconds >= duration)
+            {
+                _session.SoftenCell(aim.DepositIndex, aim.CellIndex);
+                ResetSoakProgress();
+                _draft.IsRing = false;
+                _draft.RingProgress = 0f;
+            }
+        }
+
+        private void TickEjector(AimInfo aim, float deltaTime)
+        {
+            ResetDig();
+            ResetPickup();
+            ResetSoakProgress();
+
+            Vector3 playerPosition = GetPlayerPosition();
+            bool isNearWater = InteractionRules.IsNearWater(_waterArea, playerPosition, _balance.WaterRangeMeters);
+            bool hasCell = aim.HasDepositCell && !_session.GetCell(aim.DepositIndex, aim.CellIndex).IsEmpty;
+            bool inRange = hasCell && InteractionRules.IsWithinRange(aim.Distance, _session.EjectorRangeMeters);
+            DepositGrid grid = hasCell ? _session.DepositGrids[aim.DepositIndex] : null;
+
+            if (!inRange || grid == null)
+            {
+                ResetSuckProgress();
+                ResetBlowProgress();
+                return;
+            }
+
+            if (!isNearWater)
+            {
+                ResetSuckProgress();
+                ResetBlowProgress();
+                _draft.SetWarningRow(MessageEjectorNoWater);
+                return;
+            }
+
+            // Hard cells cannot be sucked. Dense gravel can be blown loose with RMB (hold); clay needs the hydromonitor.
+            if (!grid.CanEjectorTake(aim.CellIndex))
+            {
+                ResetSuckProgress();
+                if (grid.Material == DepositMaterial.DenseGravel)
+                {
+                    _draft.SetSimpleRow(new HudHintRow(HudHintSegment.KeyText("ПКМ", "удерживайте — продувка плотного слоя")));
+                    if (!_secondaryAction.IsPressed())
+                    {
+                        ResetBlowProgress();
+                        return;
+                    }
+
+                    if (_blowDepositIndex != aim.DepositIndex || _blowCellIndex != aim.CellIndex)
+                    {
+                        _blowDepositIndex = aim.DepositIndex;
+                        _blowCellIndex = aim.CellIndex;
+                        _blowProgressSeconds = 0f;
+                    }
+
+                    _blowProgressSeconds += deltaTime;
+                    float blowDuration = _session.EjectorBlowSeconds;
+                    _draft.IsRing = true;
+                    _draft.RingProgress = Mathf.Clamp01(_blowProgressSeconds / blowDuration);
+                    if (_blowProgressSeconds >= blowDuration)
+                    {
+                        _session.SoftenCell(aim.DepositIndex, aim.CellIndex);
+                        ResetBlowProgress();
+                    }
+
+                    return;
+                }
+
+                ResetBlowProgress();
+                _draft.SetWarningRow(MessageClayNeedsMonitor);
+                return;
+            }
+
+            ResetBlowProgress();
+            _draft.SetSimpleRow(new HudHintRow(HudHintSegment.KeyText("ЛКМ", "всасывать породу")));
+            if (_session.IsSluiceInstalled && _session.SluiceCycle != null && _session.SluiceCycle.CanAcceptLoad)
+            {
+                _draft.Rows.Add(new HudHintRow(HudHintSegment.PlainText($"→ желоб · загрузки {_session.SluiceCycle.LoadCount}/{_session.SluiceCycle.Capacity}")));
+            }
+            else
+            {
+                _draft.Rows.Add(new HudHintRow(HudHintSegment.PlainText("→ куча (желоб не установлен или полон)")));
+            }
+
+            if (!_primaryAction.IsPressed())
+            {
+                ResetSuckProgress();
+                return;
+            }
+
+            if (_suckDepositIndex != aim.DepositIndex || _suckCellIndex != aim.CellIndex)
+            {
+                _suckDepositIndex = aim.DepositIndex;
+                _suckCellIndex = aim.CellIndex;
+                _suckProgressSeconds = 0f;
+            }
+
+            _suckProgressSeconds += deltaTime;
+            float duration = _session.EjectorSuckSeconds;
+            _draft.IsRing = true;
+            _draft.RingProgress = Mathf.Clamp01(_suckProgressSeconds / duration);
+            if (_suckProgressSeconds < duration)
+            {
+                return;
+            }
+
+            _suckProgressSeconds = 0f;
+            long portionGoldDg = _session.TakeEjectorPortionFromCell(aim.DepositIndex, aim.CellIndex, out bool fromRich);
+            if (portionGoldDg <= 0L)
+            {
+                return;
+            }
+
+            bool toSluice = _session.IsSluiceInstalled
+                && _session.SluiceCycle != null
+                && _session.SluiceCycle.CanAcceptLoad
+                && _session.TryAddSluiceLoad(portionGoldDg, fromRich);
+            if (!toSluice)
+            {
+                // GDD 5.4: the ejector outputs into the sluice or into a heap. Without a free sluice slot the portion goes to a heap.
+                Vector3 forward = _camera != null ? _camera.transform.forward : Vector3.forward;
+                forward.y = 0f;
+                if (forward.sqrMagnitude < 0.001f)
+                {
+                    forward = Vector3.forward;
+                }
+
+                forward.Normalize();
+                _session.DumpHeap(playerPosition + (forward * 1.0f) + (Vector3.up * 0.02f), portionGoldDg, 1, out _);
+            }
+        }
+
+        private void ResetSoakProgress()
+        {
+            _soakProgressSeconds = 0f;
+            _soakDepositIndex = -1;
+            _soakCellIndex = -1;
+        }
+
+        private void ResetSuckProgress()
+        {
+            _suckProgressSeconds = 0f;
+            _suckDepositIndex = -1;
+            _suckCellIndex = -1;
+        }
+
+        private void ResetBlowProgress()
+        {
+            _blowProgressSeconds = 0f;
+            _blowDepositIndex = -1;
+            _blowCellIndex = -1;
+        }
+
         private void ApplySluiceCard()
         {
             SluiceCycle cycle = _session.SluiceCycle;
@@ -896,7 +1202,7 @@ namespace GoldTon.Player
                 HudHintSegment.KeyText("E", $"Забрать концентрат · {HudFormatting.FormatGrams(concentrateDg)} г")));
         }
 
-        private AimInfo ResolveAim()
+        private AimInfo ResolveAim(float maxDistance = -1f)
         {
             var aim = new AimInfo
             {
@@ -909,8 +1215,13 @@ namespace GoldTon.Player
                 return aim;
             }
 
+            if (maxDistance <= 0f)
+            {
+                maxDistance = _balance.InteractionRangeMeters;
+            }
+
             Ray ray = new Ray(_camera.transform.position, _camera.transform.forward);
-            if (!Physics.Raycast(ray, out RaycastHit hit, _balance.InteractionRangeMeters, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            if (!Physics.Raycast(ray, out RaycastHit hit, maxDistance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
             {
                 return aim;
             }
@@ -1047,6 +1358,9 @@ namespace GoldTon.Player
         {
             ResetDig();
             ResetPickup();
+            ResetSoakProgress();
+            ResetSuckProgress();
+            ResetBlowProgress();
         }
 
         private void ResetDig()

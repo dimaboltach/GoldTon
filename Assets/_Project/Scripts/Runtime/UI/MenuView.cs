@@ -37,7 +37,14 @@ namespace GoldTon.UI
         private static readonly string[] BranchIconClasses = { "branch-icon--gold", "branch-icon--miner", "branch-icon--spade" };
         private static readonly string[] NodeGoldClasses = { "node-icon--gold", "node-icon--miner-gold", "node-icon--spade-gold" };
         private static readonly string[] NodeMutedClasses = { "node-icon--muted", "node-icon--miner-muted", "node-icon--spade-muted" };
-        private static readonly string[] LevelTitles = { "Новичок", "Новичок", "Новичок", "Новичок", "Старатель", "Старатель" };
+        private static readonly string[] LevelTitles =
+        {
+            "Новичок", "Новичок", "Новичок", "Новичок",
+            "Старатель", "Старатель", "Старатель", "Старатель",
+            "Промывальщик", "Промывальщик", "Промывальщик", "Промывальщик",
+            "Мастер", "Мастер", "Мастер", "Мастер",
+            "Легенда реки", "Легенда реки", "Легенда реки", "Легенда реки"
+        };
 
         [SerializeField] private GameSession _session;
         [SerializeField] private StyleSheet _styleSheet;
