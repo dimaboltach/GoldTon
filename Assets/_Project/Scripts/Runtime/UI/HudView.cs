@@ -3,6 +3,7 @@ using System.Text;
 using GoldTon.Economy;
 using GoldTon.Goals;
 using GoldTon.Progression;
+using GoldTon.World;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -51,6 +52,10 @@ namespace GoldTon.UI
         private VisualElement _cinemaOverlay;
         private Label _cinemaEyebrow;
         private Label _cinemaCaption;
+        private VisualElement _skyChip;
+        private Label _skyTime;
+        private Label _skyWeather;
+        private string _skySignature;
         private string _coachPlacementClass;
         private int _orePopupPieces;
         private long _orePopupGoldDg;
@@ -139,6 +144,9 @@ namespace GoldTon.UI
             _cinemaEyebrow = _root.Q<Label>("cinema-eyebrow");
             _cinemaCaption = _root.Q<Label>("cinema-caption");
             if (_cinemaOverlay != null) _cinemaOverlay.style.display = DisplayStyle.None;
+            _skyChip = _root.Q<VisualElement>("sky-chip");
+            _skyTime = _root.Q<Label>("sky-time");
+            _skyWeather = _root.Q<Label>("sky-weather");
             _ringMount = _root.Q<VisualElement>("ring-mount");
             _crosshairDot = _root.Q<VisualElement>("crosshair-dot");
             _crosshairHand = _root.Q<VisualElement>("crosshair-hand");
@@ -166,7 +174,11 @@ namespace GoldTon.UI
 
             BuildSlots();
             BuildKeyHints();
-            _root.schedule.Execute(RefreshCinemaOverlay).Every(100);
+            _root.schedule.Execute(() =>
+            {
+                RefreshCinemaOverlay();
+                RefreshSkyChip();
+            }).Every(100);
 
             _isBound = _totalValue != null && _totalFill != null && _coinsValue != null && _crosshairDot != null
                 && _slotsContainer != null && _toastsContainer != null && _goalFill != null;
@@ -230,7 +242,7 @@ namespace GoldTon.UI
 
             _keyHintsContainer.Clear();
             _keyHintsContainer.Add(BuildKeyColumn(new[] { new[] { "TAB", "Снаряжение" }, new[] { "K", "Навыки" }, new[] { "J", "Задания" }, new[] { "H", "Справочник" }, new[] { "N", "Сеть" }, new[] { "ESC", "Меню" } }));
-            _keyHintsContainer.Add(BuildKeyColumn(new[] { new[] { "Q", "Азарт" }, new[] { "F", "Глаз" }, new[] { "R", "Дыхание" }, new[] { "SPACE", "Прыжок" }, new[] { "CTRL", "Присесть" } }));
+            _keyHintsContainer.Add(BuildKeyColumn(new[] { new[] { "Q", "Азарт" }, new[] { "F", "Глаз" }, new[] { "R", "Дыхание" }, new[] { "T", "Погода" }, new[] { "SPACE", "Прыжок" }, new[] { "CTRL", "Присесть" } }));
         }
 
         private static VisualElement BuildKeyColumn(string[][] rows)
@@ -372,6 +384,35 @@ namespace GoldTon.UI
         private void OnTutorialChanged()
         {
             RefreshTutorialTip();
+        }
+
+        /// <summary>Top-left sky chip: in-game clock and current weather (day/night + rain / snow / storm ...).</summary>
+        private void RefreshSkyChip()
+        {
+            if (_skyChip == null || _session == null)
+            {
+                return;
+            }
+
+            WeatherView weather = _session.Weather;
+            if (weather == null)
+            {
+                _skyChip.style.display = DisplayStyle.None;
+                return;
+            }
+
+            string time = weather.TimeLabel;
+            string label = weather.WeatherLabel;
+            string signature = time + "|" + label + "|" + (weather.IsNight ? "1" : "0");
+            if (signature == _skySignature)
+            {
+                return;
+            }
+
+            _skySignature = signature;
+            if (_skyTime != null) _skyTime.text = time;
+            if (_skyWeather != null) _skyWeather.text = label;
+            _skyChip.EnableInClassList("is-night", weather.IsNight);
         }
 
         private void OnIntroFilmStateChanged()

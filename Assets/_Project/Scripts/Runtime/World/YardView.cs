@@ -49,6 +49,7 @@ namespace GoldTon.World
         private float _truckYaw;
         private bool _convoyActive;
         private float _convoyTimer;
+        private Vector3[] _convoyPath;
         private Collider[] _truckColliders = new Collider[0];
 
         // Forward-only loop route (feedback 16.12.2026: the truck used to reverse into the yard and vanished on a
@@ -202,6 +203,14 @@ namespace GoldTon.World
             _convoyActive = true;
             _convoyTimer = 0f;
             _truckState = TruckState.Parked;
+            // Finale convoy path (feedback 17.12.2026): instead of vanishing right behind the hillock, the three trucks
+            // drive out of the yard onto the continuation country road and wind away down it into the distance.
+            _convoyPath = RoadMap.BuildConvoyPath(new[]
+            {
+                new Vector3(0.6f, 0f, -29.2f), new Vector3(-0.2f, 0f, -32.8f), new Vector3(-3.5f, 0f, -36.6f),
+                new Vector3(-6.1f, 0f, -40.8f), new Vector3(-6.7f, 0f, -45.8f), new Vector3(-5.9f, 0f, -50.2f),
+                new Vector3(-3.6f, 0f, -53.4f)
+            }, -1);
             if (_truck != null)
             {
                 _truck.position = _truckParkedPosition;
@@ -218,9 +227,9 @@ namespace GoldTon.World
                     continue;
                 }
 
-                float startU = (i + 1) * 0.24f;
-                convoy.position = CatmullRom(LeavePath, startU);
-                convoy.rotation = PathRotation(LeavePath, startU);
+                float startU = (i + 1) * 0.032f;
+                convoy.position = CatmullRom(_convoyPath != null ? _convoyPath : LeavePath, startU);
+                convoy.rotation = PathRotation(_convoyPath != null ? _convoyPath : LeavePath, startU);
                 convoy.gameObject.SetActive(true);
                 Transform cargo = i < _convoyCargos.Length ? _convoyCargos[i] : null;
                 SetCargoVisible(cargo, _cargoBaseScale, 1f);
@@ -388,11 +397,12 @@ namespace GoldTon.World
         private void UpdateConvoy(float dt)
         {
             _convoyTimer += dt;
-            // Three loaded trucks leave one after another (0.85 s apart) along the forward route and vanish behind
-            // the hillock; the whole convoy is gone in ~5 s.
+            // Three loaded trucks leave one after another (0.85 s apart), follow the yard lane behind the hillock and
+            // then wind away along the continuation country road; the first truck reaches the far bend in ~7.5 s.
             const float stagger = 0.85f;
-            const float travel = 3.4f;
-            const float hideAt = 0.86f;
+            const float travel = 8.2f;
+            const float hideAt = 0.90f;
+            Vector3[] path = _convoyPath != null ? _convoyPath : LeavePath;
             var trucks = new Transform[TruckCount];
             var cargos = new Transform[TruckCount];
             trucks[0] = _truck;
@@ -411,11 +421,11 @@ namespace GoldTon.World
                     continue;
                 }
 
-                float startU = t * 0.24f;
+                float startU = t * 0.032f;
                 float local = startU + (Mathf.Max(0f, _convoyTimer - (t * stagger)) / travel) * (1f - startU);
                 if (local >= hideAt)
                 {
-                    // The truck disappeared behind the hillock.
+                    // The truck has wound away down the country road into the distance.
                     truck.gameObject.SetActive(false);
                     if (cargos[t] != null)
                     {
@@ -426,8 +436,8 @@ namespace GoldTon.World
                 }
 
                 float u = Mathf.Clamp01(local);
-                truck.position = CatmullRom(LeavePath, u);
-                truck.rotation = PathRotation(LeavePath, u);
+                truck.position = CatmullRom(path, u);
+                truck.rotation = PathRotation(path, u);
             }
 
             if (_convoyTimer >= ((TruckCount - 1) * stagger) + (travel * 0.9f))

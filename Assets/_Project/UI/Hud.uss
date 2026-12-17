@@ -1642,3 +1642,37 @@
 .cinema-overlay { position: absolute; left: 0; top: 0; right: 0; bottom: 0; display: none; }
 .cinema-overlay .film-eyebrow { position: absolute; left: 0; right: 0; top: 17px; -unity-text-align: upper-center; }
 .cinema-overlay .film-text { position: absolute; left: 0; right: 0; bottom: 18px; margin-top: 0; font-size: 27px; -unity-text-align: upper-center; }
+
+/* ------------------------------ Sky chip: clock + weather ------------------------------ */
+
+.sky-chip {
+    position: absolute;
+    left: 36px;
+    top: 128px;
+    flex-direction: row;
+    align-items: center;
+    padding-left: 12px;
+    padding-right: 12px;
+    padding-top: 5px;
+    padding-bottom: 5px;
+    border-radius: 14px;
+    background-color: rgba(20, 24, 19, 0.62);
+    border-width: 1px;
+    border-color: rgba(243, 233, 211, 0.14);
+}
+
+.sky-time {
+    font-size: 15px;
+    -unity-font-style: bold;
+    color: #f3d48c;
+    margin-right: 8px;
+}
+
+.sky-weather {
+    font-size: 14px;
+    color: rgba(242, 233, 212, 0.86);
+}
+
+.sky-chip.is-night .sky-time {
+    color: #a9c1f0;
+}

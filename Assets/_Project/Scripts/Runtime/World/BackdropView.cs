@@ -28,7 +28,8 @@ namespace GoldTon.World
         public const int MatFoam = 11;
         public const int MatCloud = 12;
         public const int MatShore = 13;
-        public const int MaterialCount = 14;
+        public const int MatRoad = 14;
+        public const int MaterialCount = 15;
 
         [SerializeField] private Material[] _materials = new Material[MaterialCount];
 
@@ -91,6 +92,9 @@ namespace GoldTon.World
         private float _fallTheta;
         private Vector2 _poolCenter;
         private Vector2[] _riverSamples = new Vector2[0];
+        private float[] _roadHeights;
+        private MeshRenderer _cloudRenderer;
+        private MaterialPropertyBlock _cloudMpb;
 
         // Waterfall ribbon samples (for the flow animation).
         private const int FallSamples = 49;
@@ -131,6 +135,7 @@ namespace GoldTon.World
             float footRadius = CliffRadius * (1f + CliffRadiusNoise(_fallTheta));
             _poolCenter = CliffCenter + (_fallDir * (footRadius + 0.9f));
             _riverSamples = BuildRiverSamples();
+            BuildRoadHeights();
 
             BuildAll();
         }
@@ -235,7 +240,7 @@ namespace GoldTon.World
             return h;
         }
 
-        private float TerrainHeight(float x, float z)
+        private float TerrainHeightBase(float x, float z)
         {
             float bx = Mathf.Max(0f, Mathf.Max(PlayMinX - x, x - PlayMaxX));
             float bz = Mathf.Max(0f, Mathf.Max(PlayMinZ - z, z - PlayMaxZ));
@@ -252,7 +257,76 @@ namespace GoldTon.World
                 h = Mathf.Lerp(h, ValleyFloor, v);
             }
 
+            // Flat apron south of the yard: the ground behind the hillock stays level so the yard road hands over
+            // to the country road cleanly instead of climbing a hill right behind the hillock.
+            if (z < -36f)
+            {
+                float ax = 1f - Smooth01((Mathf.Abs(x) - 14f) / 14f);
+                float az = 1f - Smooth01(((-37f - z) - 12f) / 18f);
+                h = Mathf.Lerp(h, -0.18f, ax * az);
+            }
+
             return h;
+        }
+
+        /// <summary>Terrain height with the road corridor graded: the country road continues smoothly through the hills.</summary>
+        private float TerrainHeight(float x, float z)
+        {
+            float h = TerrainHeightBase(x, z);
+            if (_roadHeights == null)
+            {
+                return h;
+            }
+
+            int nearest = RoadMap.Nearest(x, z, out float rd);
+            const float corridorHalf = 9.4f;
+            const float corridorBlend = 10f;
+            if (rd < corridorHalf + corridorBlend && nearest >= 0 && nearest < _roadHeights.Length)
+            {
+                float target = _roadHeights[nearest] - 0.06f;
+                h = Mathf.Lerp(h, target, 1f - Smooth01((rd - corridorHalf) / corridorBlend));
+            }
+
+            return h;
+        }
+
+        /// <summary>Grades the continuation road: raw terrain heights along the centreline, smoothed into an even grade.</summary>
+        private void BuildRoadHeights()
+        {
+            Vector2[] samples = RoadMap.Samples;
+            int count = samples.Length;
+            var current = new float[count];
+            for (int i = 0; i < count; i++)
+            {
+                current[i] = TerrainHeightBase(samples[i].x, samples[i].y);
+            }
+
+            for (int pass = 0; pass < 5; pass++)
+            {
+                var next = new float[count];
+                for (int i = 0; i < count; i++)
+                {
+                    float sum = 0f;
+                    int n = 0;
+                    for (int j = Mathf.Max(0, i - 4); j <= Mathf.Min(count - 1, i + 4); j++)
+                    {
+                        sum += current[j];
+                        n++;
+                    }
+
+                    next[i] = sum / n;
+                }
+
+                current = next;
+            }
+
+            _roadHeights = new float[count];
+            for (int i = 0; i < count; i++)
+            {
+                _roadHeights[i] = Mathf.Max(0.07f, current[i]);
+            }
+
+            RoadMap.SetHeights(_roadHeights);
         }
 
         private static float CliffRadiusNoise(float theta)
@@ -412,6 +486,7 @@ namespace GoldTon.World
             massifs.Build("BackdropMountains", root, _materials, out _);
 
             BuildWater(root);
+            BuildRoad(root);
             BuildTrees(root);
             BuildClouds(root);
         }
@@ -854,6 +929,74 @@ namespace GoldTon.World
             if (halfWidth < 0.9f) halfWidth = 0.9f;
         }
 
+        // ------------------------------------------------------------------ Continuation road
+
+        private void BuildRoad(Transform parent)
+        {
+            Vector2[] samples = RoadMap.Samples;
+            int count = samples.Length;
+            var mb = new MeshBuilder();
+            Vector3 prevL = Vector3.zero;
+            Vector3 prevR = Vector3.zero;
+            int postIndex = 0;
+            for (int i = 0; i < count; i++)
+            {
+                Vector2 tan;
+                if (i == 0) tan = (samples[1] - samples[0]).normalized;
+                else if (i == count - 1) tan = (samples[i] - samples[i - 1]).normalized;
+                else tan = (samples[i + 1] - samples[i - 1]).normalized;
+                var side = new Vector2(-tan.y, tan.x);
+                float half = RoadMap.HalfWidthAtSample(i);
+                float y = _roadHeights[i] + 0.03f;
+                Vector2 c = samples[i];
+                Vector3 l = new Vector3(c.x - (side.x * half), y, c.y - (side.y * half));
+                Vector3 r = new Vector3(c.x + (side.x * half), y, c.y + (side.y * half));
+                if (i > 0)
+                {
+                    mb.Quad(MatRoad, prevL, prevR, r, l, Vector3.up);
+                }
+
+                // Roadside wooden marker posts every ~9 m along the country lane (start once the ribbon has narrowed).
+                if (i >= 22 && ((i - 22) % 8) == 0)
+                {
+                    int sideSign = ((postIndex % 2) == 0) ? 1 : -1;
+                    float off = half + 1.1f;
+                    Vector3 postBase = new Vector3(c.x + (side.x * off * sideSign), _roadHeights[i] + 0.02f, c.y + (side.y * off * sideSign));
+                    AddRoadPost(mb, postBase, postIndex);
+                    postIndex++;
+                }
+
+                prevL = l;
+                prevR = r;
+            }
+
+            mb.Build("BackdropRoad", parent, _materials, out _);
+        }
+
+        private static void AddRoadPost(MeshBuilder mb, Vector3 basePos, int index)
+        {
+            const float height = 1.15f;
+            const float radius = 0.09f;
+            const int sides = 4;
+            float yaw = index * 0.8f;
+            Vector3 top = basePos + (Vector3.up * height);
+            Vector3 axis = basePos + (Vector3.up * (height * 0.5f));
+            for (int i = 0; i < sides; i++)
+            {
+                float a0 = yaw + (i * Mathf.PI * 2f / sides);
+                float a1 = yaw + ((i + 1) * Mathf.PI * 2f / sides);
+                Vector3 b0 = basePos + new Vector3(Mathf.Cos(a0) * radius, 0f, Mathf.Sin(a0) * radius);
+                Vector3 b1 = basePos + new Vector3(Mathf.Cos(a1) * radius, 0f, Mathf.Sin(a1) * radius);
+                Vector3 t0 = top + new Vector3(Mathf.Cos(a0) * radius * 0.7f, 0f, Mathf.Sin(a0) * radius * 0.7f);
+                Vector3 t1 = top + new Vector3(Mathf.Cos(a1) * radius * 0.7f, 0f, Mathf.Sin(a1) * radius * 0.7f);
+                Vector3 mid = (b0 + b1 + t0 + t1) * 0.25f;
+                mb.Quad(MatTrunk, b0, b1, t1, t0, mid - axis);
+                Vector3 apex = top + (Vector3.up * 0.16f);
+                Vector3 capMid = (t0 + t1 + apex) / 3f;
+                mb.Tri(MatTrunk, t0, t1, apex, capMid - (top - (Vector3.up * 0.5f)));
+            }
+        }
+
         // ------------------------------------------------------------------ Trees
 
         private void BuildTrees(Transform parent)
@@ -868,6 +1011,8 @@ namespace GoldTon.World
             placed += ScatterTrees(mb, rng, placed, 640, 46f, 300f, 0.42f);
             // 3) Dense conifer skirts around each massif base.
             placed += ScatterAroundMassifs(mb, rng, placed, 16);
+            // 4) A tree alley along the continuation road (keeps the road readable and leads the eye into the distance).
+            placed += AddRoadsideTrees(mb, rng, placed);
 
             mb.Build("BackdropTrees", parent, _materials, out _);
         }
@@ -940,12 +1085,49 @@ namespace GoldTon.World
             return placed;
         }
 
+        private int AddRoadsideTrees(MeshBuilder mb, System.Random rng, int startIndex)
+        {
+            Vector2[] road = RoadMap.Samples;
+            int placed = 0;
+            for (int i = 14; i < road.Length - 6; i += 3)
+            {
+                Vector2 tan = (road[Mathf.Min(road.Length - 1, i + 2)] - road[Mathf.Max(0, i - 2)]).normalized;
+                Vector2 side = new Vector2(-tan.y, tan.x);
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    if (rng.NextDouble() < 0.28) continue;
+                    float offset = RoadMap.HalfWidthAtSample(i) + 6.0f + ((float)rng.NextDouble() * 5.5f);
+                    float x = road[i].x + (side.x * offset * s) + ((float)rng.NextDouble() - 0.5f) * 2.4f;
+                    float z = road[i].y + (side.y * offset * s) + ((float)rng.NextDouble() - 0.5f) * 2.4f;
+                    if (x < TerrainMinX + 8f || x > TerrainMaxX - 8f || z < TerrainMinZ + 8f || z > TerrainMaxZ - 8f)
+                    {
+                        continue;
+                    }
+
+                    if (!IsTreeSpot(x, z, out float y, out _, out bool inFootprint) || inFootprint)
+                    {
+                        continue;
+                    }
+
+                    AddTree(mb, rng, x, y, z, false, 0.45f);
+                    placed++;
+                }
+            }
+
+            return placed;
+        }
+
         private bool IsTreeSpot(float x, float z, out float y, out bool insideValley, out bool inFootprint)
         {
             y = TerrainHeight(x, z);
             insideValley = ValleyFactor(x, z) > 0.015f;
             inFootprint = false;
             if (y < 1.0f || insideValley)
+            {
+                return false;
+            }
+
+            if (RoadMap.Distance(x, z) < 11.5f)
             {
                 return false;
             }
@@ -1147,8 +1329,27 @@ namespace GoldTon.World
                 }
             }
 
-            mb.Build("Clouds", parent, _materials, out _, false);
-            _cloudsRoot = parent.Find("Clouds");
+            GameObject clouds = mb.Build("Clouds", parent, _materials, out _, false);
+            _cloudRenderer = clouds.GetComponent<MeshRenderer>();
+            _cloudsRoot = clouds.transform;
+        }
+
+        /// <summary>Weather hook: tints the backdrop clouds (white on a clear day, slate grey in rain and storms).</summary>
+        public void SetCloudTint(Color color)
+        {
+            if (_cloudRenderer == null)
+            {
+                return;
+            }
+
+            if (_cloudMpb == null)
+            {
+                _cloudMpb = new MaterialPropertyBlock();
+            }
+
+            _cloudMpb.SetColor("_BaseColor", color);
+            _cloudMpb.SetColor("_Color", color);
+            _cloudRenderer.SetPropertyBlock(_cloudMpb);
         }
 
         // ------------------------------------------------------------------ Runtime animation

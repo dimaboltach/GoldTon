@@ -89,7 +89,7 @@ namespace GoldTon.Editor
 
             PlayerSettings.productName = "Сердце горы";
             PlayerSettings.companyName = "GoldTon";
-            PlayerSettings.bundleVersion = "2.10.0";
+            PlayerSettings.bundleVersion = "2.11.0";
 
             BalanceConfig balance = EnsureBalanceConfig();
             Dictionary<string, Material> materials = EnsureMaterials();
@@ -101,13 +101,14 @@ namespace GoldTon.Editor
             if (hudUss == null) throw new InvalidOperationException("Hud.uss is missing at " + HudUssPath);
 
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            ConfigureRenderSettings(materials);
+            Light sun = ConfigureRenderSettings(materials);
             Transform environment = new GameObject("Environment").transform;
             BuildPostProcessing(environment);
-            BuildTerrain(environment, materials, palette);
+            BackdropView backdrop = BuildTerrain(environment, materials, palette);
             BuildCamp(environment, materials, palette);
             BuildDecor(environment, materials, palette);
             YardView yard = BuildYard(environment, materials);
+            BuildWeather(environment, sun, backdrop, materials);
             VillageView village = BuildVillage(environment, materials);
 
             // The mountain: runtime-generated organic voxel meshes.
@@ -223,7 +224,7 @@ namespace GoldTon.Editor
             return light;
         }
 
-        private static void BuildTerrain(Transform parent, Dictionary<string, Material> materials, Dictionary<string, Material> palette)
+        private static BackdropView BuildTerrain(Transform parent, Dictionary<string, Material> materials, Dictionary<string, Material> palette)
         {
             // Flat meadow with collider top at y = 0 (the world is 380 m wide).
             CreateBox(parent, "Ground", new Vector3(0f, -0.5f, 8f), new Vector3(380f, 1f, 380f), materials["GroundGrass"], true);
@@ -237,13 +238,30 @@ namespace GoldTon.Editor
             // river and lake, and slowly drifting clouds — all outside the play-area walls, with no colliders.
             var backdropObject = new GameObject("Backdrop");
             backdropObject.transform.SetParent(parent, false);
-            backdropObject.AddComponent<BackdropView>().Configure(BackdropMaterials(materials));
+            BackdropView backdrop = backdropObject.AddComponent<BackdropView>();
+            backdrop.Configure(BackdropMaterials(materials));
+
+            // Lush playable meadow (feedback 17.12.2026): a mosaic of grass colour patches, ~5200 grass tufts and
+            // wildflowers; hidden automatically while a village film plays.
+            var meadowObject = new GameObject("Meadow");
+            meadowObject.transform.SetParent(parent, false);
+            meadowObject.AddComponent<MeadowView>().Configure(MeadowMaterials(materials));
 
             // Invisible play-area boundary (x -40..40, z -38..54): a wide meadow around the big mountain.
             CreateInvisibleWall(parent, "Boundary_West", new Vector3(-40f, 5f, 8f), new Vector3(1f, 12f, 94f), Quaternion.identity);
             CreateInvisibleWall(parent, "Boundary_East", new Vector3(40f, 5f, 8f), new Vector3(1f, 12f, 94f), Quaternion.identity);
             CreateInvisibleWall(parent, "Boundary_South", new Vector3(0f, 5f, -38f), new Vector3(82f, 12f, 1f), Quaternion.identity);
             CreateInvisibleWall(parent, "Boundary_North", new Vector3(0f,5f, 54f), new Vector3(82f, 12f, 1f), Quaternion.identity);
+            return backdrop;
+        }
+
+        private static WeatherView BuildWeather(Transform parent, Light sun, BackdropView backdrop, Dictionary<string, Material> materials)
+        {
+            var weatherObject = new GameObject("Weather");
+            weatherObject.transform.SetParent(parent, false);
+            WeatherView weather = weatherObject.AddComponent<WeatherView>();
+            weather.Configure(sun, backdrop, materials["WeatherParticle"]);
+            return weather;
         }
 
         private static void BuildCamp(Transform parent, Dictionary<string, Material> materials, Dictionary<string, Material> palette)
@@ -277,6 +295,9 @@ namespace GoldTon.Editor
             decor.SetParent(parent, false);
             Material fallback = materials["DefaultMat"];
             var rng = new System.Random(20261216);
+            // All playable-area trees are built by ForestView as detailed procedural low-poly meshes (more polygons,
+            // root flares, limbs, multi-puff crowns / layered spruce boughs); trunk colliders stay individual objects.
+            var treeSpecs = new List<TreeSpec>();
 
             // A ring of trees around the mountain, keeping the camp and the southern approach clear.
             (float x, float z, string model, float h, float yaw)[] trees =
@@ -292,8 +313,7 @@ namespace GoldTon.Editor
                 var t = trees[i];
                 var basePosition = WorldPos(t.x, t.z);
                 float treeHeight = t.h * 1.55f;
-                PlaceModel(decor, KenneyModelFolder + t.model + ".fbx", "Tree_" + i, basePosition, treeHeight, t.yaw, palette, fallback);
-                AddTrunkCollider(decor, "Tree_" + i, basePosition, treeHeight);
+                AddDetailedTree(treeSpecs, t.model, basePosition, treeHeight, t.yaw, decor, "Tree_" + i, true);
             }
 
             // Dense mixed forest around the mountain + explicit tree lines along the south road, around the hillock
@@ -333,7 +353,7 @@ namespace GoldTon.Editor
                 float height = 5.4f + ((float)forestRng.NextDouble() * 4.4f);
                 float yaw = (float)(forestRng.NextDouble() * 360.0);
                 string model = forestModels[placedForest % forestModels.Length];
-                AddTree(decor, "ForestTree_" + placedForest, new Vector3(x, 0f, z), model, height, yaw, palette, fallback, true);
+                AddDetailedTree(treeSpecs, model, new Vector3(x, 0f, z), height, yaw, decor, "ForestTree_" + placedForest, true);
                 placedForest++;
             }
 
@@ -369,7 +389,7 @@ namespace GoldTon.Editor
                     continue;
                 }
 
-                AddTree(decor, "RoadTree_" + i, new Vector3(rt.x, 0f, rt.z), rt.model, rt.h, (i * 53f) % 360f, palette, fallback, rt.z > -38f);
+                AddDetailedTree(treeSpecs, rt.model, new Vector3(rt.x, 0f, rt.z), rt.h, (i * 53f) % 360f, decor, "RoadTree_" + i, rt.z > -38f);
             }
 
             // Extra loose trees on the free south-east and south-west meadow patches outside the clearings.
@@ -383,7 +403,7 @@ namespace GoldTon.Editor
             for (int i = 0; i < southTrees.Length; i++)
             {
                 var st = southTrees[i];
-                AddTree(decor, "SouthTree_" + i, new Vector3(st.x, 0f, st.z), st.model, st.h, (i * 71f) % 360f, palette, fallback, true);
+                AddDetailedTree(treeSpecs, st.model, new Vector3(st.x, 0f, st.z), st.h, (i * 71f) % 360f, decor, "SouthTree_" + i, true);
             }
 
             // Processing yard (crusher + truck + road): keep scatter away from the yard pad east of the camp.
@@ -427,15 +447,55 @@ namespace GoldTon.Editor
             PlaceSouthScatter(decor, rng, "SouthFlower", flowerModels, 100, 0.3f, 0.44f, palette, fallback);
             PlaceSouthScatter(decor, rng, "SouthPebble", pebbleModels, 40, 0.22f, 0.44f, palette, fallback);
             PlaceSouthScatter(decor, rng, "SouthMushroom", mushroomModels, 22, 0.16f, 0.3f, palette, fallback);
+
+            // Detailed procedural near forest (combined quadrant meshes; ~2-4x the triangles of the old tree models).
+            var forestObject = new GameObject("NearForest");
+            forestObject.transform.SetParent(decor, false);
+            forestObject.AddComponent<ForestView>().Configure(ForestMaterials(materials), treeSpecs.ToArray());
         }
 
-        private static void AddTree(Transform parent, string name, Vector3 position, string model, float height, float yaw, Dictionary<string, Material> palette, Material fallback, bool collider)
+        private static TreeSpecies SpeciesForModel(string model)
         {
-            PlaceModel(parent, KenneyModelFolder + model + ".fbx", name, position, height, yaw, palette, fallback);
+            if (string.IsNullOrEmpty(model)) return TreeSpecies.OakGreen;
+            if (model.Contains("pine")) return TreeSpecies.Spruce;
+            if (model.Contains("tall") || model.Contains("thin") || model.Contains("simple_fall")) return TreeSpecies.Poplar;
+            if (model.Contains("oak_fall") || model.Contains("default_fall")) return TreeSpecies.OakAutumn;
+            if (model.Contains("fat") || model.Contains("detailed")) return TreeSpecies.BigOak;
+            if (model.Contains("oak")) return TreeSpecies.OakGreen;
+            return TreeSpecies.Birch;
+        }
+
+        private static void AddDetailedTree(List<TreeSpec> specs, string model, Vector3 position, float height, float yaw, Transform colliderParent, string name, bool collider)
+        {
+            specs.Add(new TreeSpec
+            {
+                Position = position,
+                Height = height,
+                YawDeg = yaw,
+                Species = (int)SpeciesForModel(model)
+            });
             if (collider)
             {
-                AddTrunkCollider(parent, name, position, height);
+                AddTrunkCollider(colliderParent, name, position, height);
             }
+        }
+
+        private static Material[] ForestMaterials(Dictionary<string, Material> materials)
+        {
+            return new[]
+            {
+                materials["WoodDark"], materials["Birch"], materials["LeafGreen"], materials["LeafDark"],
+                materials["LeafLight"], materials["LeafFall"], materials["LeafGold"]
+            };
+        }
+
+        private static Material[] MeadowMaterials(Dictionary<string, Material> materials)
+        {
+            return new[]
+            {
+                materials["MeadowGrass"], materials["MeadowGrassLight"], materials["MeadowGrassDark"], materials["MeadowGrassDry"],
+                materials["ColorYellow"], materials["ColorPurple"], materials["ColorRed"], materials["EyeWhite"]
+            };
         }
 
         /// <summary>Low-poly ground cover scattered over the south meadow, skipping the camp dirt, the yard/road and the film corridor.</summary>
@@ -538,9 +598,15 @@ namespace GoldTon.Editor
             // Grassy hillock with trees that hides the far turn of the road (trucks vanish behind it).
             CreatePrimitive(yard, "HillockA", PrimitiveType.Sphere, new Vector3(0f, -0.2f, -47.5f), new Vector3(10.5f, 9.0f, 9.0f), Quaternion.identity, materials["GroundGrass"], false);
             CreatePrimitive(yard, "HillockB", PrimitiveType.Sphere, new Vector3(4.4f, -0.4f, -49.0f), new Vector3(7.0f, 6.0f, 6.5f), Quaternion.identity, materials["LeafGreen"], false);
-            PlaceModel(yard, KenneyModelFolder + "tree_oak.fbx", "HillTree_A", new Vector3(0.2f, 3.6f, -47.4f), 5.4f, 40f, BuildPalette(materials), materials["DefaultMat"]);
-            PlaceModel(yard, KenneyModelFolder + "tree_tall.fbx", "HillTree_B", new Vector3(-2.4f, 2.2f, -46.6f), 5.8f, 150f, BuildPalette(materials), materials["DefaultMat"]);
-            PlaceModel(yard, KenneyModelFolder + "tree_oak_fall.fbx", "HillTree_C", new Vector3(3.6f, 2.0f, -47.8f), 4.8f, 260f, BuildPalette(materials), materials["DefaultMat"]);
+            var hillTrees = new List<TreeSpec>
+            {
+                new TreeSpec { Position = new Vector3(0.2f, 3.6f, -47.4f), Height = 5.4f, YawDeg = 40f, Species = (int)TreeSpecies.OakGreen },
+                new TreeSpec { Position = new Vector3(-2.4f, 2.2f, -46.6f), Height = 5.8f, YawDeg = 150f, Species = (int)TreeSpecies.Spruce },
+                new TreeSpec { Position = new Vector3(3.6f, 2.0f, -47.8f), Height = 4.8f, YawDeg = 260f, Species = (int)TreeSpecies.OakAutumn }
+            };
+            var hillForest = new GameObject("HillockTrees");
+            hillForest.transform.SetParent(yard, false);
+            hillForest.AddComponent<ForestView>().Configure(ForestMaterials(materials), hillTrees.ToArray());
 
             // Roadside marker posts with warm lanterns along both sides of the road.
             for (int p = 0; p < 6; p++)
@@ -1632,6 +1698,13 @@ namespace GoldTon.Editor
             materials["LeafGreen"] = CreateLitFlat("LeafGreen", "#5E8C4A", 0f, 0.08f);
             materials["LeafDark"] = CreateLitFlat("LeafDark", "#3F6B4F", 0f, 0.08f);
             materials["LeafFall"] = CreateLitFlat("LeafFall", "#D79B3C", 0f, 0.08f);
+            materials["LeafLight"] = CreateLitFlat("LeafLight", "#7FAE5A", 0f, 0.08f);
+            materials["LeafGold"] = CreateLitFlat("LeafGold", "#E8B54B", 0f, 0.08f);
+            // Playable meadow palette (MeadowView): grass colour patches + blades.
+            materials["MeadowGrass"] = CreateLitFlat("MeadowGrass", "#7C9A55", 0f, 0.05f);
+            materials["MeadowGrassLight"] = CreateLitFlat("MeadowGrassLight", "#8EAE62", 0f, 0.05f);
+            materials["MeadowGrassDark"] = CreateLitFlat("MeadowGrassDark", "#6B8E4D", 0f, 0.05f);
+            materials["MeadowGrassDry"] = CreateLitFlat("MeadowGrassDry", "#A2AA6B", 0f, 0.05f);
             materials["Grass"] = CreateLitFlat("Grass", "#6FA04E", 0f, 0.08f);
             materials["Dirt"] = CreateLitFlat("Dirt", "#8E7B62", 0f, 0.08f);
             materials["Stone"] = CreateLitFlat("Stone", "#8C8F8C", 0f, 0.1f);
@@ -1681,6 +1754,7 @@ namespace GoldTon.Editor
             materials["ParticleStar"] = CreateParticleMaterial("ParticleStar", ParticleTexFolder + "star_01.png");
             materials["ParticleSmoke"] = CreateParticleMaterial("ParticleSmoke", ParticleTexFolder + "smoke_01.png");
             materials["ParticleFlame"] = CreateParticleMaterial("ParticleFlame", ParticleTexFolder + "flame_01.png");
+            materials["WeatherParticle"] = CreateParticleMaterial("WeatherParticle", ParticleTexFolder + "star_01.png");
 
             AssetDatabase.SaveAssets();
             return materials;
@@ -1694,7 +1768,7 @@ namespace GoldTon.Editor
                 materials["BackdropGrass"], materials["BackdropGrassDark"], materials["BackdropRock"], materials["BackdropRockDark"],
                 materials["BackdropSnow"], materials["BackdropTrunk"], materials["BackdropFoliageDark"], materials["BackdropFoliageLight"],
                 materials["BackdropFoliageFall"], materials["BackdropWater"], materials["BackdropWaterfall"], materials["BackdropFoam"],
-                materials["BackdropCloud"], materials["BackdropShore"]
+                materials["BackdropCloud"], materials["BackdropShore"], materials["PathDirt"]
             };
         }
 

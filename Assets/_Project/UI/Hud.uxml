@@ -9,6 +9,12 @@
             <ui:Label name="goal-text" text="Разбейте первый кусок породы (ЛКМ)" class="goal-text" picking-mode="Ignore" />
         </ui:VisualElement>
 
+        <!-- Top-left under the goal: sky chip (clock + weather) -->
+        <ui:VisualElement name="sky-chip" class="sky-chip" picking-mode="Ignore">
+            <ui:Label name="sky-time" text="10:00" class="sky-time" picking-mode="Ignore" />
+            <ui:Label name="sky-weather" text="Ясно" class="sky-weather" picking-mode="Ignore" />
+        </ui:VisualElement>
+
         <!-- Top-center: total gold -->
         <ui:VisualElement name="total-block" class="total-block" picking-mode="Ignore">
             <ui:Label name="total-eyebrow" text="ДОБЫТО" class="total-eyebrow" picking-mode="Ignore" />

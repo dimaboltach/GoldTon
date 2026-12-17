@@ -64,6 +64,7 @@ namespace GoldTon
         private bool _qaApplied;
         private float _qaConvoyCountdown;
         private NetworkSession _network;
+        private WeatherView _weather;
         private bool _introFilmActive;
         private float _introFilmTime;
         private const float IntroFilmSeconds = 8.5f;
@@ -147,6 +148,8 @@ namespace GoldTon
         public FirstPersonWalker Walker => _walker;
         public Camera PlayerCamera => _playerCamera;
         public NetworkSession Network => _network;
+
+        public WeatherView Weather => _weather;
         public bool IsNetworkHost => _network != null && _network.IsHost;
         public bool IsNetworkClient => _network != null && _network.IsConnectedClient;
         public PlayerTools PlayerTools => _playerTools;
@@ -1631,6 +1634,7 @@ namespace GoldTon
 
             _network.Configure(this);
             _network.Changed += OnNetworkChanged;
+            _weather = UnityEngine.Object.FindAnyObjectByType<WeatherView>();
             _progression.Changed += OnProgressionChanged;
             _progression.LevelGained += OnLevelGained;
             _progression.UpgradePurchased += OnUpgradePurchased;

@@ -92,6 +92,7 @@ namespace GoldTon.Player
         private InputAction _rAction;
         private InputAction _interactAction;
         private InputAction _scrollAction;
+        private InputAction _weatherAction;
         private float _wheelCooldown;
         private bool _waitForSecondaryRelease;
         private readonly HudDraft _draft = new HudDraft();
@@ -147,6 +148,7 @@ namespace GoldTon.Player
             _rAction = new InputAction("CrownBreath", InputActionType.Button, "<Keyboard>/r");
             _interactAction = new InputAction("Interact", InputActionType.Button, "<Keyboard>/e");
             _scrollAction = new InputAction("ScrollTool", InputActionType.Value, "<Mouse>/scroll");
+            _weatherAction = new InputAction("Weather", InputActionType.Button, "<Keyboard>/t");
             _primaryAction.Enable();
             _secondaryAction.Enable();
             _qAction.Enable();
@@ -154,6 +156,7 @@ namespace GoldTon.Player
             _rAction.Enable();
             _interactAction.Enable();
             _scrollAction.Enable();
+            _weatherAction.Enable();
         }
 
         private void OnDestroy()
@@ -181,6 +184,8 @@ namespace GoldTon.Player
             _interactAction?.Dispose();
             _scrollAction?.Disable();
             _scrollAction?.Dispose();
+            _weatherAction?.Disable();
+            _weatherAction?.Dispose();
         }
 
         public void Tick(float deltaTime)
@@ -314,6 +319,12 @@ namespace GoldTon.Player
                     CycleTool(scrollY > 0f ? 1 : -1);
                     _wheelCooldown = 0.09f;
                 }
+            }
+
+            if (_weatherAction != null && _weatherAction.WasPressedThisFrame() && _session.Weather != null)
+            {
+                _session.Weather.CycleWeather();
+                _session.Notify("Погода: " + _session.Weather.WeatherLabel);
             }
 
             if (_qAction.WasPressedThisFrame())
