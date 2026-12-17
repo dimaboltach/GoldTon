@@ -89,7 +89,7 @@ namespace GoldTon.Editor
 
             PlayerSettings.productName = "Сердце горы";
             PlayerSettings.companyName = "GoldTon";
-            PlayerSettings.bundleVersion = "2.12.0";
+            PlayerSettings.bundleVersion = "2.12.1";
 
             BalanceConfig balance = EnsureBalanceConfig();
             Dictionary<string, Material> materials = EnsureMaterials();
@@ -521,8 +521,8 @@ namespace GoldTon.Editor
                     continue;
                 }
 
-                // Yard, turnaround and the road heading south.
-                if (x > -11.5f && x < 11.0f && z < -22f)
+                // Yard, turnaround and the asphalt loop road heading south.
+                if (x > -13.5f && x < 13.5f && z < -22f)
                 {
                     continue;
                 }
@@ -553,7 +553,7 @@ namespace GoldTon.Editor
                 float x = MountainGrid.MountainCenter.x + (Mathf.Cos(angle) * radius);
                 float z = MountainGrid.MountainCenter.z + (Mathf.Sin(angle) * radius);
                 // Keep the camp, the spawn, the yard and the village (south-east of the camp) clear.
-                if (x > -22f && x < 6.5f && z < -15f)
+                if (x > -22f && x < 13.5f && z < -15f)
                 {
                     continue;
                 }
@@ -594,39 +594,32 @@ namespace GoldTon.Editor
             // the hillock, disappears behind it and comes back forward along the east turnaround lane.
             CreateBox(yard, "YardPad", new Vector3(-1.6f, 0.005f, -28.5f), new Vector3(18.5f, 0.01f, 8.0f), materials["PathDirt"], false);
             CreateBox(yard, "YardTurnPad", new Vector3(4.4f, 0.0065f, -28.6f), new Vector3(11.5f, 0.012f, 7.2f), materials["PathDirt"], false);
-            // Asphalt truck road (feedback 17.12.2026: «сделать асфальт»): starts just past the dirt yard apron, runs
-            // south around the hillock and hands over to the continuation country road at z = -54.5. White edge lines
-            // and a dashed centreline make it read as a real road; it sits above the dirt pads and ground so nothing
-            // z-fights or pokes through it.
-            CreateBox(yard, "YardRoad", new Vector3(0.2f, 0.0075f, -43.25f), new Vector3(18.0f, 0.015f, 22.5f), materials["Asphalt"], false);
-            CreateBox(yard, "YardRoadEdgeL", new Vector3(-7.82f, 0.0083f, -43.25f), new Vector3(0.16f, 0.0166f, 22.5f), materials["RoadPaint"], false);
-            CreateBox(yard, "YardRoadEdgeR", new Vector3(8.22f, 0.0083f, -43.25f), new Vector3(0.16f, 0.0166f, 22.5f), materials["RoadPaint"], false);
-            for (int d = 0; d < 4; d++)
-            {
-                CreateBox(yard, "YardRoadDash_" + d, new Vector3(0.2f, 0.0084f, -35.4f - (d * 4.6f)), new Vector3(0.22f, 0.0168f, 2.0f), materials["RoadPaint"], false);
-            }
+            // Asphalt road: feedback 17.12.2026 — the hillock must not stand on a paved slab and there must be no
+            // grass on the road. The asphalt is now a proper ring road AROUND the hillock island (built at runtime by
+            // BackdropView.BuildYardLoop with edge lines, dashed centreline and skirts) plus the country road tail;
+            // the square YardRoad slab was removed.
 
-            // Grassy hillock with trees that hides the far turn of the road (trucks vanish behind it).
-            CreatePrimitive(yard, "HillockA", PrimitiveType.Sphere, new Vector3(0f, -0.2f, -47.5f), new Vector3(10.5f, 9.0f, 9.0f), Quaternion.identity, materials["GroundGrass"], false);
-            CreatePrimitive(yard, "HillockB", PrimitiveType.Sphere, new Vector3(4.4f, -0.4f, -49.0f), new Vector3(7.0f, 6.0f, 6.5f), Quaternion.identity, materials["LeafGreen"], false);
+            // Grassy hillock island inside the loop (smaller, so there is a clear grass gap to the asphalt edges).
+            CreatePrimitive(yard, "HillockA", PrimitiveType.Sphere, new Vector3(0f, -0.35f, -47.3f), new Vector3(6.6f, 6.4f, 6.2f), Quaternion.identity, materials["GroundGrass"], false);
+            CreatePrimitive(yard, "HillockB", PrimitiveType.Sphere, new Vector3(1.7f, -0.4f, -48.0f), new Vector3(3.8f, 3.6f, 3.8f), Quaternion.identity, materials["LeafGreen"], false);
             var hillTrees = new List<TreeSpec>
             {
-                new TreeSpec { Position = new Vector3(0.2f, 3.6f, -47.4f), Height = 5.4f, YawDeg = 40f, Species = (int)TreeSpecies.OakGreen },
-                new TreeSpec { Position = new Vector3(-2.4f, 2.2f, -46.6f), Height = 5.8f, YawDeg = 150f, Species = (int)TreeSpecies.Spruce },
-                new TreeSpec { Position = new Vector3(3.6f, 2.0f, -47.8f), Height = 4.8f, YawDeg = 260f, Species = (int)TreeSpecies.OakAutumn }
+                new TreeSpec { Position = new Vector3(0.2f, 2.35f, -47.3f), Height = 4.4f, YawDeg = 40f, Species = (int)TreeSpecies.OakGreen },
+                new TreeSpec { Position = new Vector3(-1.7f, 1.9f, -46.9f), Height = 4.8f, YawDeg = 150f, Species = (int)TreeSpecies.Spruce },
+                new TreeSpec { Position = new Vector3(1.9f, 0.95f, -48.0f), Height = 4.0f, YawDeg = 260f, Species = (int)TreeSpecies.OakAutumn }
             };
             var hillForest = new GameObject("HillockTrees");
             hillForest.transform.SetParent(yard, false);
             hillForest.AddComponent<ForestView>().Configure(ForestMaterials(materials), hillTrees.ToArray());
 
-            // Roadside marker posts with warm lanterns along both sides of the road.
+            // Roadside marker posts with warm lanterns along both outer sides of the loop road (clear of the asphalt).
             for (int p = 0; p < 6; p++)
             {
-                float pz = -34.5f - (p * 3.4f);
-                CreateBox(yard, "RoadPostL_" + p, new Vector3(-9.2f, 0.65f, pz), new Vector3(0.14f, 1.3f, 0.14f), materials["WoodDark"], false);
-                CreateBox(yard, "RoadLampL_" + p, new Vector3(-9.2f, 1.36f, pz), new Vector3(0.22f, 0.22f, 0.22f), materials["EmissionSpark"], false);
-                CreateBox(yard, "RoadPostR_" + p, new Vector3(9.8f, 0.65f, pz + 1.2f), new Vector3(0.14f, 1.3f, 0.14f), materials["WoodDark"], false);
-                CreateBox(yard, "RoadLampR_" + p, new Vector3(9.8f, 1.36f, pz + 1.2f), new Vector3(0.22f, 0.22f, 0.22f), materials["EmissionSpark"], false);
+                float pz = -33.8f - (p * 3.3f);
+                CreateBox(yard, "RoadPostL_" + p, new Vector3(-12.0f, 0.65f, pz), new Vector3(0.14f, 1.3f, 0.14f), materials["WoodDark"], false);
+                CreateBox(yard, "RoadLampL_" + p, new Vector3(-12.0f, 1.36f, pz), new Vector3(0.22f, 0.22f, 0.22f), materials["EmissionSpark"], false);
+                CreateBox(yard, "RoadPostR_" + p, new Vector3(12.2f, 0.65f, pz + 1.2f), new Vector3(0.14f, 1.3f, 0.14f), materials["WoodDark"], false);
+                CreateBox(yard, "RoadLampR_" + p, new Vector3(12.2f, 1.36f, pz + 1.2f), new Vector3(0.22f, 0.22f, 0.22f), materials["EmissionSpark"], false);
             }
 
             // --- Crusher machine

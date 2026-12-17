@@ -54,19 +54,22 @@ namespace GoldTon.World
 
         // Forward-only loop route (feedback 16.12.2026: the truck used to reverse into the yard and vanished on a
         // tiny road; now it leaves forward behind the hillock and comes back forward around the east turnaround lane).
+        // Feedback 17.12.2026: the hillock must not stand on the road — the truck follows the asphalt loop road
+        // AROUND the grassy hillock island (matches BackdropView.YardLoopControl): west lane south, U-turn behind
+        // the hill, east lane back to the yard.
         private static readonly Vector3[] LeavePath =
         {
-            new Vector3(0.6f, 0f, -29.2f), new Vector3(-0.2f, 0f, -32.8f), new Vector3(-3.5f, 0f, -36.6f),
-            new Vector3(-6.1f, 0f, -40.8f), new Vector3(-6.7f, 0f, -45.8f), new Vector3(-5.9f, 0f, -50.2f),
-            new Vector3(-3.5f, 0f, -52.9f), new Vector3(-0.3f, 0f, -53.5f)
+            new Vector3(0.6f, 0f, -29.2f), new Vector3(-0.2f, 0f, -33.4f), new Vector3(-4.0f, 0f, -37.7f),
+            new Vector3(-7.0f, 0f, -42.2f), new Vector3(-7.7f, 0f, -47.2f), new Vector3(-6.5f, 0f, -51.6f),
+            new Vector3(-3.4f, 0f, -54.4f), new Vector3(-0.2f, 0f, -54.9f)
         };
 
         private static readonly Vector3[] ReturnPath =
         {
-            new Vector3(3.6f, 0f, -53.0f), new Vector3(6.2f, 0f, -50.4f), new Vector3(6.8f, 0f, -45.0f),
-            new Vector3(6.6f, 0f, -39.0f), new Vector3(6.5f, 0f, -34.0f), new Vector3(6.3f, 0f, -31.0f),
-            new Vector3(5.3f, 0f, -28.4f), new Vector3(3.2f, 0f, -27.0f), new Vector3(1.2f, 0f, -27.7f),
-            new Vector3(0.6f, 0f, -29.2f)
+            new Vector3(1.6f, 0f, -54.9f), new Vector3(4.8f, 0f, -54.2f), new Vector3(7.3f, 0f, -51.4f),
+            new Vector3(7.9f, 0f, -46.5f), new Vector3(7.7f, 0f, -41.0f), new Vector3(7.6f, 0f, -35.8f),
+            new Vector3(7.1f, 0f, -31.9f), new Vector3(5.5f, 0f, -29.2f), new Vector3(3.0f, 0f, -28.2f),
+            new Vector3(1.4f, 0f, -28.6f), new Vector3(0.6f, 0f, -29.2f)
         };
 
         public bool IsCrushing => _crushRemaining > 0f;
@@ -205,12 +208,7 @@ namespace GoldTon.World
             _truckState = TruckState.Parked;
             // Finale convoy path (feedback 17.12.2026): instead of vanishing right behind the hillock, the three trucks
             // drive out of the yard onto the continuation country road and wind away down it into the distance.
-            _convoyPath = RoadMap.BuildConvoyPath(new[]
-            {
-                new Vector3(0.6f, 0f, -29.2f), new Vector3(-0.2f, 0f, -32.8f), new Vector3(-3.5f, 0f, -36.6f),
-                new Vector3(-6.1f, 0f, -40.8f), new Vector3(-6.7f, 0f, -45.8f), new Vector3(-5.9f, 0f, -50.2f),
-                new Vector3(-3.6f, 0f, -53.4f)
-            }, -1);
+            _convoyPath = RoadMap.BuildConvoyPath(LeavePath, -1);
             if (_truck != null)
             {
                 _truck.position = _truckParkedPosition;

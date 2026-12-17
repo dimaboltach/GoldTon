@@ -110,7 +110,7 @@ namespace GoldTon.World
         {
             if (x > -20.25f && x < 0.45f && z > -29.35f && z < -17.3f) return true;     // camp dirt
             if (x > -11.25f && x < 10.65f && z > -33.15f && z < -24.15f) return true;   // yard pad + turnaround pad
-            if (x > -9.35f && x < 9.75f && z <= -24.15f) return true;                   // yard road heading south
+            if (x > -12.8f && x < 12.8f && z <= -24.15f) return true;                   // asphalt loop road & yard road
             float fx = x;
             float fz = z - 8f;
             if ((fx * fx) + (fz * fz) < 24.6f * 24.6f) return true;                    // mountain foot

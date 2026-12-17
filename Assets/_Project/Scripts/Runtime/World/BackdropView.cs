@@ -57,6 +57,16 @@ namespace GoldTon.World
         private const float LakeRadiusX = 23f;
         private const float LakeRadiusZ = 15f;
 
+        // Closed asphalt loop road around the grassy hillock behind the yard (the truck drives around the hill on it
+        // instead of the hill standing on a paved slab; feedback 17.12.2026). Matches YardView.LeavePath/ReturnPath.
+        private static readonly Vector2[] YardLoopControl =
+        {
+            new Vector2(0.8f, -29.6f), new Vector2(-0.2f, -33.4f), new Vector2(-4.0f, -37.7f), new Vector2(-7.0f, -42.2f),
+            new Vector2(-7.7f, -47.2f), new Vector2(-6.5f, -51.6f), new Vector2(-3.4f, -54.4f), new Vector2(0.6f, -54.9f),
+            new Vector2(4.6f, -54.3f), new Vector2(7.3f, -51.4f), new Vector2(7.9f, -46.5f), new Vector2(7.7f, -41.0f),
+            new Vector2(7.6f, -35.8f), new Vector2(7.1f, -31.9f), new Vector2(5.5f, -29.2f), new Vector2(3.0f, -28.2f)
+        };
+
         private struct Massif
         {
             public float X, Z, H, R, Snow;
@@ -271,13 +281,13 @@ namespace GoldTon.World
                 h = Mathf.Lerp(h, ValleyFloor, v);
             }
 
-            // Flat apron south of the yard: the ground behind the hillock stays level so the yard road hands over
-            // to the country road cleanly instead of climbing a hill right behind the hillock.
+            // Flat bowl south of the yard: the ground under the hillock loop and the country road start stays below
+            // the asphalt (green terrain must never rise through the road — feedback 17.12.2026: «на дороге трава»).
             if (z < -36f)
             {
-                float ax = 1f - Smooth01((Mathf.Abs(x) - 14f) / 14f);
-                float az = 1f - Smooth01(((-37f - z) - 12f) / 18f);
-                h = Mathf.Lerp(h, -0.18f, ax * az);
+                float ax = 1f - Smooth01((Mathf.Abs(x) - 15f) / 12f);
+                float az = 1f - Smooth01(((-37f - z) - 17f) / 12f);
+                h = Mathf.Lerp(h, -0.25f, ax * az);
             }
 
             return h;
@@ -939,11 +949,99 @@ namespace GoldTon.World
 
         // ------------------------------------------------------------------ Continuation road
 
+        private static Vector2 Catmull2D(Vector2 p0, Vector2 p1, Vector2 p2, Vector2 p3, float t)
+        {
+            float t2 = t * t;
+            float t3 = t2 * t;
+            return 0.5f * ((2f * p1) + ((-p0 + p2) * t) + ((2f * p0 - 5f * p1 + 4f * p2 - p3) * t2) + ((-p0 + 3f * p1 - 3f * p2 + p3) * t3));
+        }
+
+        private static Vector2[] SampleLoop(Vector2[] control, int perSegment)
+        {
+            int n = control.Length;
+            var result = new Vector2[n * perSegment];
+            for (int s = 0; s < n; s++)
+            {
+                Vector2 p0 = control[(s - 1 + n) % n];
+                Vector2 p1 = control[s];
+                Vector2 p2 = control[(s + 1) % n];
+                Vector2 p3 = control[(s + 2) % n];
+                for (int k = 0; k < perSegment; k++)
+                {
+                    result[(s * perSegment) + k] = Catmull2D(p0, p1, p2, p3, k / (float)perSegment);
+                }
+            }
+
+            return result;
+        }
+
+        /// <summary>Asphalt ring road around the grassy hillock island (west lane south, U-turn behind the hillock,
+        /// east lane back to the yard). Flat at y = 0.018 above the ground and dirt pads, with edge lines, a dashed
+        /// centreline and a small skirt so nothing pokes through it.</summary>
+        private void BuildYardLoop(MeshBuilder mb)
+        {
+            Vector2[] loop = SampleLoop(YardLoopControl, 6);
+            int n = loop.Length;
+            const float half = 3.05f;
+            const float y = 0.018f;
+            const float paintY = y + 0.007f;
+            const float skirt = 0.10f;
+            Vector3 prevL = Vector3.zero, prevR = Vector3.zero, prevSL = Vector3.zero, prevSR = Vector3.zero;
+            Vector3 prevEL0 = Vector3.zero, prevEL1 = Vector3.zero, prevER0 = Vector3.zero, prevER1 = Vector3.zero;
+            Vector3 prevDL = Vector3.zero, prevDR = Vector3.zero;
+            bool prevDrawing = false;
+            for (int i = 0; i <= n; i++)
+            {
+                int idx = i % n;
+                Vector2 tan = (loop[(idx + 1) % n] - loop[(idx - 1 + n) % n]).normalized;
+                var side2 = new Vector2(-tan.y, tan.x);
+                Vector2 c = loop[idx];
+                var side3 = new Vector3(side2.x, 0f, side2.y);
+                var center = new Vector3(c.x, y, c.y);
+                Vector3 l = center - (side3 * half);
+                Vector3 r = center + (side3 * half);
+                Vector3 sl = new Vector3(l.x, y - skirt, l.z);
+                Vector3 sr = new Vector3(r.x, y - skirt, r.z);
+                Vector3 eL0 = new Vector3(c.x, paintY, c.y) - (side3 * (half - 0.58f));
+                Vector3 eL1 = new Vector3(c.x, paintY, c.y) - (side3 * (half - 0.42f));
+                Vector3 eR0 = new Vector3(c.x, paintY, c.y) + (side3 * (half - 0.58f));
+                Vector3 eR1 = new Vector3(c.x, paintY, c.y) + (side3 * (half - 0.42f));
+                Vector3 dL = new Vector3(c.x, paintY, c.y) - (side3 * 0.11f);
+                Vector3 dR = new Vector3(c.x, paintY, c.y) + (side3 * 0.11f);
+                bool drawing = ((i % 9) < 4);
+                if (i > 0)
+                {
+                    mb.Quad(MatAsphalt, prevL, prevR, r, l, Vector3.up);
+                    mb.Quad(MatAsphalt, prevL, l, sl, prevSL, -side3);
+                    mb.Quad(MatAsphalt, prevR, sr, r, prevSR, side3);
+                    mb.Quad(MatRoadPaint, prevEL0, prevEL1, eL1, eL0, Vector3.up);
+                    mb.Quad(MatRoadPaint, prevER0, prevER1, eR1, eR0, Vector3.up);
+                    if (drawing && prevDrawing)
+                    {
+                        mb.Quad(MatRoadPaint, prevDL, prevDR, dR, dL, Vector3.up);
+                    }
+                }
+
+                prevL = l;
+                prevR = r;
+                prevSL = sl;
+                prevSR = sr;
+                prevEL0 = eL0;
+                prevEL1 = eL1;
+                prevER0 = eR0;
+                prevER1 = eR1;
+                prevDL = dL;
+                prevDR = dR;
+                prevDrawing = drawing;
+            }
+        }
+
         private void BuildRoad(Transform parent)
         {
             Vector2[] samples = RoadMap.Samples;
             int count = samples.Length;
             var mb = new MeshBuilder();
+            BuildYardLoop(mb);
             Vector3 prevL = Vector3.zero;
             Vector3 prevR = Vector3.zero;
             Vector3 prevEL0 = Vector3.zero, prevEL1 = Vector3.zero, prevER0 = Vector3.zero, prevER1 = Vector3.zero;
