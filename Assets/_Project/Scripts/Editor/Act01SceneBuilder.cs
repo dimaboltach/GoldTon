@@ -89,7 +89,7 @@ namespace GoldTon.Editor
 
             PlayerSettings.productName = "Сердце горы";
             PlayerSettings.companyName = "GoldTon";
-            PlayerSettings.bundleVersion = "2.11.0";
+            PlayerSettings.bundleVersion = "2.12.0";
 
             BalanceConfig balance = EnsureBalanceConfig();
             Dictionary<string, Material> materials = EnsureMaterials();
@@ -117,7 +117,8 @@ namespace GoldTon.Editor
             Material[] rockPalette =
             {
                 materials["RockSoil"], materials["RockSandstone"], materials["RockClay"], materials["RockShale"], materials["RockGranite"],
-                materials["RockBasalt"], materials["RockGoldVein"], materials["RockCrystal"], materials["RockHeartGold"]
+                materials["RockBasalt"], materials["RockGoldVein"], materials["RockCrystal"], materials["RockHeartGold"],
+                materials["RockGrass"]
             };
             mountain.Configure(rockPalette, MountainGrid.DefaultSeed);
 
@@ -593,7 +594,17 @@ namespace GoldTon.Editor
             // the hillock, disappears behind it and comes back forward along the east turnaround lane.
             CreateBox(yard, "YardPad", new Vector3(-1.6f, 0.005f, -28.5f), new Vector3(18.5f, 0.01f, 8.0f), materials["PathDirt"], false);
             CreateBox(yard, "YardTurnPad", new Vector3(4.4f, 0.0065f, -28.6f), new Vector3(11.5f, 0.012f, 7.2f), materials["PathDirt"], false);
-            CreateBox(yard, "YardRoad", new Vector3(0.2f, 0.006f, -41.0f), new Vector3(18.0f, 0.012f, 27.0f), materials["PathDirt"], false);
+            // Asphalt truck road (feedback 17.12.2026: «сделать асфальт»): starts just past the dirt yard apron, runs
+            // south around the hillock and hands over to the continuation country road at z = -54.5. White edge lines
+            // and a dashed centreline make it read as a real road; it sits above the dirt pads and ground so nothing
+            // z-fights or pokes through it.
+            CreateBox(yard, "YardRoad", new Vector3(0.2f, 0.0075f, -43.25f), new Vector3(18.0f, 0.015f, 22.5f), materials["Asphalt"], false);
+            CreateBox(yard, "YardRoadEdgeL", new Vector3(-7.82f, 0.0083f, -43.25f), new Vector3(0.16f, 0.0166f, 22.5f), materials["RoadPaint"], false);
+            CreateBox(yard, "YardRoadEdgeR", new Vector3(8.22f, 0.0083f, -43.25f), new Vector3(0.16f, 0.0166f, 22.5f), materials["RoadPaint"], false);
+            for (int d = 0; d < 4; d++)
+            {
+                CreateBox(yard, "YardRoadDash_" + d, new Vector3(0.2f, 0.0084f, -35.4f - (d * 4.6f)), new Vector3(0.22f, 0.0168f, 2.0f), materials["RoadPaint"], false);
+            }
 
             // Grassy hillock with trees that hides the far turn of the road (trucks vanish behind it).
             CreatePrimitive(yard, "HillockA", PrimitiveType.Sphere, new Vector3(0f, -0.2f, -47.5f), new Vector3(10.5f, 9.0f, 9.0f), Quaternion.identity, materials["GroundGrass"], false);
@@ -937,21 +948,26 @@ namespace GoldTon.Editor
             Material eyeWhite = m["EyeWhite"];
             Material pupil = m["Boots"];
             Material hair = m["BarePole"];
-            // Legs + feet.
-            CreateBox(root.transform, "LegL", new Vector3(-0.11f, 0.42f, 0f), new Vector3(0.15f, 0.84f, 0.17f), m["Trousers"], false);
-            CreateBox(root.transform, "LegR", new Vector3(0.11f, 0.42f, 0f), new Vector3(0.15f, 0.84f, 0.17f), m["Trousers"], false);
-            CreateBox(root.transform, "FootL", new Vector3(-0.11f, 0.05f, 0.05f), new Vector3(0.17f, 0.1f, 0.27f), m["Boots"], false);
-            CreateBox(root.transform, "FootR", new Vector3(0.11f, 0.05f, 0.05f), new Vector3(0.17f, 0.1f, 0.27f), m["Boots"], false);
+            // Legs + feet on hip pivots, arms + hands on shoulder pivots, so VillageView can make them walk and cheer
+            // in the intro / finale films (feedback 17.12.2026: «чтобы персы что-то делали в видосе — ходили хотя бы»).
+            Transform legL = NewPivot(root.transform, "LegLPivot", new Vector3(-0.11f, 0.84f, 0f));
+            CreateBox(legL, "LegL", new Vector3(0f, -0.42f, 0f), new Vector3(0.15f, 0.84f, 0.17f), m["Trousers"], false);
+            CreateBox(legL, "FootL", new Vector3(0f, -0.79f, 0.05f), new Vector3(0.17f, 0.1f, 0.27f), m["Boots"], false);
+            Transform legR = NewPivot(root.transform, "LegRPivot", new Vector3(0.11f, 0.84f, 0f));
+            CreateBox(legR, "LegR", new Vector3(0f, -0.42f, 0f), new Vector3(0.15f, 0.84f, 0.17f), m["Trousers"], false);
+            CreateBox(legR, "FootR", new Vector3(0f, -0.79f, 0.05f), new Vector3(0.17f, 0.1f, 0.27f), m["Boots"], false);
             // Bright wrap, sash and bead necklace.
             CreateBox(root.transform, "Wrap", new Vector3(0f, 1.08f, 0f), new Vector3(0.48f, 0.62f, 0.28f), wrap, false);
             CreateBox(root.transform, "WrapSash", new Vector3(0f, 1.33f, 0.01f), new Vector3(0.5f, 0.1f, 0.3f), m["ColorYellow"], false);
             CreateBox(root.transform, "WrapHem", new Vector3(0f, 0.8f, 0.01f), new Vector3(0.5f, 0.06f, 0.3f), m["WoodDark"], false);
             CreateBox(root.transform, "Necklace", new Vector3(0f, 1.4f, 0.145f), new Vector3(0.3f, 0.05f, 0.04f), m["Highlight"], false);
-            // Arms with elbows and hands.
-            CreateBox(root.transform, "ArmL", new Vector3(-0.31f, 1.12f, 0f), new Vector3(0.12f, 0.46f, 0.14f), skin, false, Quaternion.Euler(0f, 0f, -8f));
-            CreateBox(root.transform, "ArmR", new Vector3(0.31f, 1.12f, 0f), new Vector3(0.12f, 0.46f, 0.14f), skin, false, Quaternion.Euler(0f, 0f, 8f));
-            CreateBox(root.transform, "HandL", new Vector3(-0.345f, 0.85f, 0.02f), new Vector3(0.11f, 0.12f, 0.13f), skin, false);
-            CreateBox(root.transform, "HandR", new Vector3(0.345f, 0.85f, 0.02f), new Vector3(0.11f, 0.12f, 0.13f), skin, false);
+            // Arms with elbows and hands on shoulder pivots (cheering raises the pivots around Z).
+            Transform armL = NewPivot(root.transform, "ArmLPivot", new Vector3(-0.31f, 1.34f, 0f));
+            CreateBox(armL, "ArmL", new Vector3(0f, -0.22f, 0f), new Vector3(0.12f, 0.46f, 0.14f), skin, false, Quaternion.Euler(0f, 0f, -8f));
+            CreateBox(armL, "HandL", new Vector3(-0.035f, -0.49f, 0.02f), new Vector3(0.11f, 0.12f, 0.13f), skin, false);
+            Transform armR = NewPivot(root.transform, "ArmRPivot", new Vector3(0.31f, 1.34f, 0f));
+            CreateBox(armR, "ArmR", new Vector3(0f, -0.22f, 0f), new Vector3(0.12f, 0.46f, 0.14f), skin, false, Quaternion.Euler(0f, 0f, 8f));
+            CreateBox(armR, "HandR", new Vector3(0.035f, -0.49f, 0.02f), new Vector3(0.11f, 0.12f, 0.13f), skin, false);
             // Head with ears, hair, eyes (whites + pupils + brows), nose and mouth (feedback: «у них даже глаз нет»).
             CreateBox(root.transform, "Head", new Vector3(0f, 1.66f, 0f), new Vector3(0.36f, 0.38f, 0.34f), skin, false);
             CreateBox(root.transform, "EarL", new Vector3(-0.195f, 1.66f, 0f), new Vector3(0.05f, 0.11f, 0.08f), skin, false);
@@ -1644,6 +1660,8 @@ namespace GoldTon.Editor
 
             // Low-poly flat palette: clean, calm colours without photo textures.
             materials["GroundGrass"] = CreateLitFlat("GroundGrass", "#7C9A55", 0f, 0.06f);
+            materials["Asphalt"] = CreateLitFlat("Asphalt", "#3C4044", 0f, 0.24f);
+            materials["RoadPaint"] = CreateLitFlat("RoadPaint", "#E9E2CD", 0f, 0.12f);
             materials["PathDirt"] = CreateLitFlat("PathDirt", "#A38E68", 0f, 0.06f);
             materials["FarHill"] = CreateLitFlat("FarHill", "#7E8E80", 0f, 0.04f);
 
@@ -1673,10 +1691,12 @@ namespace GoldTon.Editor
             materials["RockGoldVein"] = CreateLitFlat("RockGoldVein", "#D8A43C", 0.25f, 0.38f, 1f, new Color(0.22f, 0.15f, 0.03f));
             materials["RockCrystal"] = CreateLitFlat("RockCrystal", "#5FD2E6", 0.1f, 0.5f, 1f, new Color(0.12f, 0.42f, 0.52f));
             materials["RockHeartGold"] = CreateLitFlat("RockHeartGold", "#FFD24A", 0.35f, 0.6f, 1f, new Color(0.55f, 0.38f, 0.08f));
+            // Turf skin for the upward faces of the mountain's topsoil shell (MountainView submesh 10): lush low-poly green.
+            materials["RockGrass"] = CreateLitFlat("RockGrass", "#5D9050", 0f, 0.07f);
 
             // Two-sided rock: even if the camera ever gets close to or clips a wall (tight tunnel, low ceiling),
             // the rock back faces are still drawn and the mountain never becomes see-through.
-            string[] twoSidedRock = { "RockSoil", "RockSandstone", "RockClay", "RockShale", "RockGranite", "RockBasalt", "RockGoldVein", "RockCrystal", "RockHeartGold" };
+            string[] twoSidedRock = { "RockSoil", "RockSandstone", "RockClay", "RockShale", "RockGranite", "RockBasalt", "RockGoldVein", "RockCrystal", "RockHeartGold", "RockGrass" };
             for (int i = 0; i < twoSidedRock.Length; i++)
             {
                 Material rockMaterial = materials[twoSidedRock[i]];
@@ -1768,7 +1788,7 @@ namespace GoldTon.Editor
                 materials["BackdropGrass"], materials["BackdropGrassDark"], materials["BackdropRock"], materials["BackdropRockDark"],
                 materials["BackdropSnow"], materials["BackdropTrunk"], materials["BackdropFoliageDark"], materials["BackdropFoliageLight"],
                 materials["BackdropFoliageFall"], materials["BackdropWater"], materials["BackdropWaterfall"], materials["BackdropFoam"],
-                materials["BackdropCloud"], materials["BackdropShore"], materials["PathDirt"]
+                materials["BackdropCloud"], materials["BackdropShore"], materials["Asphalt"], materials["RoadPaint"]
             };
         }
 

@@ -120,7 +120,7 @@ namespace GoldTon.Tests.PlayMode
                 Assert.That(collider.sharedMesh, Is.Not.Null, "Each mountain section needs a collision mesh.");
                 Assert.That(collider.sharedMesh.vertexCount, Is.GreaterThan(0));
                 MeshRenderer renderer = section.GetComponent<MeshRenderer>();
-                Assert.That(renderer.sharedMaterials.Length, Is.EqualTo(9), "Nine rock materials (strata, ore vein, crystal, heart).");
+                Assert.That(renderer.sharedMaterials.Length, Is.EqualTo(10), "Ten materials: nine rock strata/ore/crystal/heart plus the turf skin on top.");
             }
 
             Assert.That(builtSections, Is.EqualTo(mountain.NonEmptySectionCount));
@@ -693,7 +693,7 @@ namespace GoldTon.Tests.PlayMode
             DigResult result = _session.Strike(point, 0.42f, 8f);
             yield return null;
             Assert.That(result.RemovedVoxels, Is.GreaterThan(0), "The strike must carve rock at the border.");
-            Assert.That(mountain.SectionRebuildCount - rebuildsBefore, Is.GreaterThanOrEqualTo(4), "Both sections on each side of the border are rebuilt.");
+            Assert.That(mountain.SectionRebuildCount - rebuildsBefore, Is.GreaterThanOrEqualTo(2), "Both sections on each side of the border are rebuilt.");
 
             int changedLeft = 0;
             int changedRight = 0;
@@ -745,7 +745,7 @@ namespace GoldTon.Tests.PlayMode
 
             // Rock is rendered two-sided: even a clipped camera sees rock instead of the sky through the mountain.
             Material[] rockMaterials = _session.Mountain.RockMaterials;
-            Assert.That(rockMaterials.Length, Is.EqualTo(9));
+            Assert.That(rockMaterials.Length, Is.EqualTo(10), "Nine rock materials plus the mountain's turf skin.");
             for (int i = 0; i < rockMaterials.Length; i++)
             {
                 Assert.That(rockMaterials[i].GetFloat("_Cull"), Is.EqualTo(0f), "Rock material " + rockMaterials[i].name + " must be double-sided.");

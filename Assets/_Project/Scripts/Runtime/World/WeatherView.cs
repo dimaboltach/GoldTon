@@ -27,7 +27,8 @@ namespace GoldTon.World
     /// </summary>
     public sealed class WeatherView : MonoBehaviour
     {
-        public const float DayLengthSeconds = 480f;
+        // Feedback 17.12.2026: the old 8-minute day ran too fast — now a full day is 24 real minutes (1 game hour = 60 s).
+        public const float DayLengthSeconds = 1440f;
         private static readonly string[] WeatherNames = { "Ясно", "Облачно", "Дождь", "Гроза", "Снег", "Град" };
 
         [SerializeField] private Light _sun;
@@ -49,7 +50,7 @@ namespace GoldTon.World
         private float _snow;
         private float _hail;
         private float _storm;
-        private float _autoTimer = 85f;
+        private float _autoTimer = 170f;
         private bool _manualWeather;
         private float _lightningTimer = 4f;
         private float _flash;
@@ -66,14 +67,22 @@ namespace GoldTon.World
 
         public float Precipitation => Mathf.Max(_rain, Mathf.Max(_snow, _hail));
 
+        /// <summary>Smoothed weather intensities for audio (rain loop volume / pitch).</summary>
+        public float RainIntensity => Mathf.Clamp01(_rain + (_storm * 0.85f));
+
+        public float SnowIntensity => Mathf.Clamp01(_snow);
+
+        public float HailIntensity => Mathf.Clamp01(_hail);
+
+        public float StormIntensity => Mathf.Clamp01(_storm);
+
+        /// <summary>Clock shown in the HUD: whole hours only (the chip ticks once per game hour, not every minute).</summary>
         public string TimeLabel
         {
             get
             {
-                float h = Mathf.Repeat(_timeHours, 24f);
-                int hh = Mathf.FloorToInt(h);
-                int mm = Mathf.FloorToInt((h - hh) * 60f);
-                return hh.ToString("00") + ":" + mm.ToString("00");
+                int hh = Mathf.FloorToInt(Mathf.Repeat(_timeHours, 24f));
+                return hh.ToString("00") + ":00";
             }
         }
 
@@ -128,7 +137,7 @@ namespace GoldTon.World
         {
             _weather = (WeatherKind)(((int)_weather + 1) % WeatherNames.Length);
             _manualWeather = true;
-            _autoTimer = 110f;
+            _autoTimer = 180f;
             _lightningTimer = 2.2f;
         }
 
@@ -156,15 +165,17 @@ namespace GoldTon.World
 
         private void ChooseNextWeather()
         {
+            // Rarer bad weather (feedback 17.12.2026: «чтобы погодные условия были пореже»): mostly clear or cloudy,
+            // rain / storm / snow / hail are occasional events.
             WeatherKind previous = _weather;
             for (int attempt = 0; attempt < 6; attempt++)
             {
                 double roll = _rng.NextDouble();
-                WeatherKind next = roll < 0.30 ? WeatherKind.Clear
-                    : roll < 0.55 ? WeatherKind.Cloudy
-                    : roll < 0.77 ? WeatherKind.Rain
-                    : roll < 0.87 ? WeatherKind.Storm
-                    : roll < 0.95 ? WeatherKind.Snow
+                WeatherKind next = roll < 0.46 ? WeatherKind.Clear
+                    : roll < 0.76 ? WeatherKind.Cloudy
+                    : roll < 0.89 ? WeatherKind.Rain
+                    : roll < 0.94 ? WeatherKind.Storm
+                    : roll < 0.98 ? WeatherKind.Snow
                     : WeatherKind.Hail;
                 if (next != previous)
                 {
@@ -308,19 +319,19 @@ namespace GoldTon.World
 
             _timeHours = Mathf.Repeat(_timeHours + (dt * (24f / DayLengthSeconds)), 24f);
 
-            // Auto weather: changes every 60-120 s; a manual choice (T / QA flag) sticks for ~110 s.
+            // Auto weather is rare now: one front lasts 3-7 real minutes; a manual choice (T / QA flag) sticks for 3 min.
             _autoTimer -= dt;
             if (_autoTimer <= 0f)
             {
                 if (_manualWeather)
                 {
                     _manualWeather = false;
-                    _autoTimer = 45f;
+                    _autoTimer = 120f + ((float)_rng.NextDouble() * 180f);
                 }
                 else
                 {
                     ChooseNextWeather();
-                    _autoTimer = 60f + ((float)_rng.NextDouble() * 60f);
+                    _autoTimer = 180f + ((float)_rng.NextDouble() * 240f);
                 }
             }
 

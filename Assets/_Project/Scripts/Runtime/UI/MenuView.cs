@@ -1518,7 +1518,7 @@ namespace GoldTon.UI
             node.Add(icon);
 
             VisualElement body = Decor("node-body");
-            body.Add(Lbl((crown ? "★ " : string.Empty) + def.Name, "node-name"));
+            body.Add(Lbl(def.Name, "node-name"));
             if (crown)
             {
                 string tag = rank > 0 ? "ВЕНЕЦ · ОТКРЫТ" : (crownAvailable ? "ВЕНЕЦ · ДОСТУПЕН ЗА 1 ОЧКО" : $"ВЕНЕЦ · НУЖНО {crownNeed} РАНГА В ВЕТКЕ");
@@ -1644,7 +1644,7 @@ namespace GoldTon.UI
             VisualElement nameRow = Decor(null);
             nameRow.style.flexDirection = FlexDirection.Row;
             nameRow.style.alignItems = Align.Center;
-            nameRow.Add(Lbl((def.IsCrown ? "★ " : string.Empty) + def.Name, "skill-detail-name"));
+            nameRow.Add(Lbl(def.Name, "skill-detail-name"));
             string rankLabel = def.IsCrown ? (rank > 0 ? "открыт" : "не открыт") : $"ранг {rank} / {def.MaxRank}";
             nameRow.Add(Lbl(rankLabel, "skill-detail-rank"));
             main.Add(nameRow);
@@ -1841,7 +1841,7 @@ namespace GoldTon.UI
             Button continueButton = MakeButton("Продолжить", "btn-primary btn-lg", CloseScreen);
             continueButton.AddToClassList("menu-continue");
             top.Add(continueButton);
-            top.Add(Lbl("Сердце горы · v2.11", "menu-version"));
+            top.Add(Lbl("Сердце горы · v2.12", "menu-version"));
             window.Add(top);
 
             window.Add(Lbl("ЗВУК", "menu-section-title"));

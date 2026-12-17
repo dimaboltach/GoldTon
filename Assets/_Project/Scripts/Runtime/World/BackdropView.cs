@@ -28,8 +28,12 @@ namespace GoldTon.World
         public const int MatFoam = 11;
         public const int MatCloud = 12;
         public const int MatShore = 13;
-        public const int MatRoad = 14;
-        public const int MaterialCount = 15;
+        public const int MatAsphalt = 14;
+        public const int MatRoadPaint = 15;
+        public const int MaterialCount = 16;
+
+        private const int MistPuffs = 10;
+        private const int MistTrisPerPuff = 32;
 
         [SerializeField] private Material[] _materials = new Material[MaterialCount];
 
@@ -95,6 +99,16 @@ namespace GoldTon.World
         private float[] _roadHeights;
         private MeshRenderer _cloudRenderer;
         private MaterialPropertyBlock _cloudMpb;
+        private Mesh _mistMesh;
+        private Vector3[] _mistVerts;
+        private float[] _mistOffsetsX;
+        private float[] _mistOffsetsZ;
+        private float[] _mistPhases;
+        private float[] _mistLifetimes;
+        private float[] _mistRadii;
+        private float[] _mistRise;
+        private float[] _mistSeeds;
+        private float _mistTime;
 
         // Waterfall ribbon samples (for the flow animation).
         private const int FallSamples = 49;
@@ -279,11 +293,12 @@ namespace GoldTon.World
             }
 
             int nearest = RoadMap.Nearest(x, z, out float rd);
-            const float corridorHalf = 9.4f;
+            const float corridorHalf = 10.4f;
             const float corridorBlend = 10f;
             if (rd < corridorHalf + corridorBlend && nearest >= 0 && nearest < _roadHeights.Length)
             {
-                float target = _roadHeights[nearest] - 0.06f;
+                // The graded corridor sits clearly below the asphalt surface so the terrain never pokes through it.
+                float target = _roadHeights[nearest] - 0.30f;
                 h = Mathf.Lerp(h, target, 1f - Smooth01((rd - corridorHalf) / corridorBlend));
             }
 
@@ -323,7 +338,7 @@ namespace GoldTon.World
             _roadHeights = new float[count];
             for (int i = 0; i < count; i++)
             {
-                _roadHeights[i] = Mathf.Max(0.07f, current[i]);
+                _roadHeights[i] = Mathf.Max(0.02f, current[i]);
             }
 
             RoadMap.SetHeights(_roadHeights);
@@ -783,18 +798,10 @@ namespace GoldTon.World
                 }
             }
 
-            // Pool at the cliff foot with a white foam centre and mist puffs.
+            // Pool at the cliff foot with a white foam centre. The spray mist is a separate animated mesh
+            // (SetupMist): puffs rise a little above the pool and shrink away (feedback 17.12.2026).
             AddDisc(mb, MatWater, _poolCenter, PoolRadius + 0.7f, PoolRadius + 0.5f, WaterLevel, 20, 0.09f, 3);
             AddDisc(mb, MatFoam, _poolCenter + (_fallDir * 0.6f), 2.5f, 2.2f, WaterLevel + 0.06f, 12, 0.2f, 7);
-            var mistRng = new System.Random(4242);
-            for (int i = 0; i < 5; i++)
-            {
-                float a = (float)mistRng.NextDouble() * Mathf.PI * 2f;
-                float r = 1.6f + ((float)mistRng.NextDouble() * 2.2f);
-                Vector3 p = new Vector3(_poolCenter.x + (Mathf.Cos(a) * r), WaterLevel + 0.8f + ((float)mistRng.NextDouble() * 1.6f), _poolCenter.y + (Mathf.Sin(a) * r));
-                float rr = 1.0f + ((float)mistRng.NextDouble() * 0.9f);
-                AddBlob(mb, MatFoam, p, new Vector3(rr, rr * 0.62f, rr), 10f + i);
-            }
 
             // Top lip: a small pond on the plateau feeding the waterfall.
             Vector3 lip = CliffSurface(0.285f, outward, out _) + (outward * 1.2f) + (Vector3.up * 0.22f);
@@ -808,6 +815,7 @@ namespace GoldTon.World
 
             mb.Build("BackdropWater", parent, _materials, out _);
             SetupFlow(parent);
+            SetupMist(parent);
         }
 
         private void BuildRiverStrip(MeshBuilder mb, Vector2[] pts, float halfWidth, float y)
@@ -938,6 +946,9 @@ namespace GoldTon.World
             var mb = new MeshBuilder();
             Vector3 prevL = Vector3.zero;
             Vector3 prevR = Vector3.zero;
+            Vector3 prevEL0 = Vector3.zero, prevEL1 = Vector3.zero, prevER0 = Vector3.zero, prevER1 = Vector3.zero;
+            Vector3 prevSL = Vector3.zero, prevSR = Vector3.zero;
+            Vector3 prevDrawL = Vector3.zero, prevDrawR = Vector3.zero;
             int postIndex = 0;
             for (int i = 0; i < count; i++)
             {
@@ -947,14 +958,41 @@ namespace GoldTon.World
                 else tan = (samples[i + 1] - samples[i - 1]).normalized;
                 var side = new Vector2(-tan.y, tan.x);
                 float half = RoadMap.HalfWidthAtSample(i);
-                float y = _roadHeights[i] + 0.03f;
+                float y = _roadHeights[i] + 0.04f;
                 Vector2 c = samples[i];
                 Vector3 l = new Vector3(c.x - (side.x * half), y, c.y - (side.y * half));
                 Vector3 r = new Vector3(c.x + (side.x * half), y, c.y + (side.y * half));
+                // Skirt going straight down from both edges so the asphalt never leaves a gap over the terrain.
+                Vector3 sl = new Vector3(l.x, y - 0.70f, l.z);
+                Vector3 sr = new Vector3(r.x, y - 0.70f, r.z);
+                // White edge lines 0.55-0.42 m in from the asphalt edges.
+                float eHalf0 = half - 0.58f;
+                float eHalf1 = half - 0.42f;
+                var side3 = new Vector3(side.x, 0f, side.y);
+                Vector3 eL0 = new Vector3(c.x, y + 0.012f, c.y) - (side3 * eHalf0);
+                Vector3 eL1 = new Vector3(c.x, y + 0.012f, c.y) - (side3 * eHalf1);
+                Vector3 eR0 = new Vector3(c.x, y + 0.012f, c.y) + (side3 * eHalf0);
+                Vector3 eR1 = new Vector3(c.x, y + 0.012f, c.y) + (side3 * eHalf1);
                 if (i > 0)
                 {
-                    mb.Quad(MatRoad, prevL, prevR, r, l, Vector3.up);
+                    mb.Quad(MatAsphalt, prevL, prevR, r, l, Vector3.up);
+                    mb.Quad(MatAsphalt, prevL, l, sl, prevSL, new Vector3(-side.x, 0f, -side.y));
+                    mb.Quad(MatAsphalt, prevR, sr, r, prevSR, new Vector3(side.x, 0f, side.y));
+                    mb.Quad(MatRoadPaint, prevEL0, prevEL1, eL1, eL0, Vector3.up);
+                    mb.Quad(MatRoadPaint, prevER0, prevER1, eR1, eR0, Vector3.up);
                 }
+
+                // Dashed centreline (4 samples on, 5 off; dash ~4 m, gap ~6 m).
+                bool drawing = (i % 9) < 4;
+                Vector3 drawL = new Vector3(c.x, y + 0.012f, c.y) - (side3 * 0.11f);
+                Vector3 drawR = new Vector3(c.x, y + 0.012f, c.y) + (side3 * 0.11f);
+                if (drawing && i > 0 && ((i - 1) % 9) < 4)
+                {
+                    mb.Quad(MatRoadPaint, prevDrawL, prevDrawR, drawR, drawL, Vector3.up);
+                }
+
+                prevDrawL = drawL;
+                prevDrawR = drawR;
 
                 // Roadside wooden marker posts every ~9 m along the country lane (start once the ribbon has narrowed).
                 if (i >= 22 && ((i - 22) % 8) == 0)
@@ -968,9 +1006,139 @@ namespace GoldTon.World
 
                 prevL = l;
                 prevR = r;
+                prevSL = sl;
+                prevSR = sr;
+                prevEL0 = eL0;
+                prevEL1 = eL1;
+                prevER0 = eR0;
+                prevER1 = eR1;
             }
 
             mb.Build("BackdropRoad", parent, _materials, out _);
+        }
+
+        // ------------------------------------------------------------------ Waterfall spray mist (rises and fades away)
+
+        private void SetupMist(Transform parent)
+        {
+            if (_materials == null || _materials[MatFoam] == null)
+            {
+                return;
+            }
+
+            var rng = new System.Random(4242);
+            _mistOffsetsX = new float[MistPuffs];
+            _mistOffsetsZ = new float[MistPuffs];
+            _mistPhases = new float[MistPuffs];
+            _mistLifetimes = new float[MistPuffs];
+            _mistRadii = new float[MistPuffs];
+            _mistRise = new float[MistPuffs];
+            _mistSeeds = new float[MistPuffs];
+            for (int i = 0; i < MistPuffs; i++)
+            {
+                float a = (float)rng.NextDouble() * Mathf.PI * 2f;
+                float r = 0.6f + ((float)rng.NextDouble() * 2.8f);
+                _mistOffsetsX[i] = Mathf.Cos(a) * r;
+                _mistOffsetsZ[i] = Mathf.Sin(a) * r;
+                _mistPhases[i] = (float)rng.NextDouble();
+                _mistLifetimes[i] = 2.0f + ((float)rng.NextDouble() * 1.2f);
+                _mistRadii[i] = 0.75f + ((float)rng.NextDouble() * 0.85f);
+                _mistRise[i] = 1.6f + ((float)rng.NextDouble() * 1.5f);
+                _mistSeeds[i] = 11f + (i * 2.7f);
+            }
+
+            int vertsPerPuff = MistTrisPerPuff * 3;
+            _mistVerts = new Vector3[MistPuffs * vertsPerPuff];
+            int triCount = MistPuffs * MistTrisPerPuff;
+            var tris = new int[triCount * 6];
+            for (int t = 0; t < triCount; t++)
+            {
+                int b = t * 3;
+                // Double-sided so every puff facet renders from any camera angle.
+                tris[(t * 6) + 0] = b; tris[(t * 6) + 1] = b + 1; tris[(t * 6) + 2] = b + 2;
+                tris[(t * 6) + 3] = b; tris[(t * 6) + 4] = b + 2; tris[(t * 6) + 5] = b + 1;
+            }
+            _mistMesh = new Mesh { name = "WaterfallMist" };
+            _mistMesh.MarkDynamic();
+            _mistMesh.vertices = _mistVerts;
+            _mistMesh.triangles = tris;
+            _mistMesh.RecalculateBounds();
+
+            var go = new GameObject("WaterfallMist");
+            go.transform.SetParent(parent, false);
+            go.AddComponent<MeshFilter>().sharedMesh = _mistMesh;
+            MeshRenderer renderer = go.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = _materials[MatFoam];
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+            UpdateMist(0f);
+        }
+
+        private void UpdateMist(float dt)
+        {
+            if (_mistMesh == null || _mistVerts == null)
+            {
+                return;
+            }
+
+            _mistTime += dt;
+            Vector3 outward = new Vector3(_fallDir.x, 0f, _fallDir.y).normalized;
+            var baseCenter = new Vector3(_poolCenter.x, WaterLevel + 0.35f, _poolCenter.y) + (outward * 0.9f);
+            int vi = 0;
+            for (int p = 0; p < MistPuffs; p++)
+            {
+                float t = Mathf.Repeat((_mistTime / _mistLifetimes[p]) + _mistPhases[p], 1f);
+                // Grow quickly, rise slowly, then shrink back to nothing at the end of the cycle.
+                float scale = Mathf.Sin(Mathf.Clamp01(t) * Mathf.PI);
+                scale = Mathf.Pow(Mathf.Max(0f, scale), 0.62f);
+                float rise = _mistRise[p] * (t * (1.35f - (0.35f * t)));
+                float driftX = _mistOffsetsX[p] + (Mathf.Sin((_mistTime * 1.7f) + p) * 0.25f * t);
+                float driftZ = _mistOffsetsZ[p] + (Mathf.Cos((_mistTime * 1.3f) + (p * 1.6f)) * 0.25f * t);
+                float r = _mistRadii[p] * scale;
+                var center = new Vector3(baseCenter.x + driftX, baseCenter.y + rise, baseCenter.z + driftZ);
+                var radii = new Vector3(r, r * 0.72f, r);
+                float seed = _mistSeeds[p];
+                for (int f = 0; f < OctaFaces.Length; f += 3)
+                {
+                    Vector3 a = Octa[OctaFaces[f]];
+                    Vector3 b = Octa[OctaFaces[f + 1]];
+                    Vector3 c = Octa[OctaFaces[f + 2]];
+                    Vector3 ab = ((a + b) * 0.5f).normalized;
+                    Vector3 bc = ((b + c) * 0.5f).normalized;
+                    Vector3 ca = ((c + a) * 0.5f).normalized;
+                    vi = MistTri(vi, center, radii, seed, a, ab, ca);
+                    vi = MistTri(vi, center, radii, seed, ab, b, bc);
+                    vi = MistTri(vi, center, radii, seed, ca, bc, c);
+                    vi = MistTri(vi, center, radii, seed, ab, bc, ca);
+                }
+            }
+
+            _mistMesh.vertices = _mistVerts;
+            _mistMesh.RecalculateBounds();
+        }
+
+        private int MistTri(int vi, Vector3 center, Vector3 radii, float seed, Vector3 da, Vector3 db, Vector3 dc)
+        {
+            // Reuse the jittered blob shape used for clouds (flat-shaded facets, low-poly).
+            Vector3 a = center + Vector3.Scale(Normalized(da) * BlobFactor(da, seed), radii);
+            Vector3 b = center + Vector3.Scale(Normalized(db) * BlobFactor(db, seed), radii);
+            Vector3 c = center + Vector3.Scale(Normalized(dc) * BlobFactor(dc, seed), radii);
+            _mistVerts[vi] = a;
+            _mistVerts[vi + 1] = b;
+            _mistVerts[vi + 2] = c;
+            return vi + 3;
+        }
+
+        private static Vector3 Normalized(Vector3 d)
+        {
+            float m = Mathf.Sqrt((d.x * d.x) + (d.y * d.y) + (d.z * d.z));
+            return m > 1e-5f ? new Vector3(d.x / m, d.y / m, d.z / m) : Vector3.up;
+        }
+
+        private static float BlobFactor(Vector3 d, float seed)
+        {
+            Vector3 n = d.normalized;
+            return 1f + (0.17f * Mathf.Sin((n.x * 3.3f) + seed)) + (0.14f * Mathf.Sin((n.y * 4.1f) + (seed * 1.7f))) + (0.12f * Mathf.Sin((n.z * 3.7f) + (seed * 2.3f)));
         }
 
         private static void AddRoadPost(MeshBuilder mb, Vector3 basePos, int index)
@@ -1369,6 +1537,7 @@ namespace GoldTon.World
             }
 
             UpdateFlow(dt);
+            UpdateMist(dt);
         }
     }
 }

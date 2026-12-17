@@ -130,7 +130,7 @@ namespace GoldTon.World
         /// <summary>Road half-width: broad at the junction with the yard road, narrowing to a country lane.</summary>
         public static float HalfWidthAt(float s01)
         {
-            return Mathf.Lerp(8.4f, 4.2f, Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(s01 / 0.16f)));
+            return Mathf.Lerp(9.0f, 4.2f, Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(s01 / 0.16f)));
         }
 
         /// <summary>Half-width for sample index i.</summary>

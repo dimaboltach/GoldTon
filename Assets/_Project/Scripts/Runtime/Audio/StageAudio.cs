@@ -1,5 +1,6 @@
 using System;
 using GoldTon.Player;
+using GoldTon.World;
 using UnityEngine;
 
 namespace GoldTon.Audio
@@ -33,6 +34,9 @@ namespace GoldTon.Audio
         private float _sfxScale = 1f;
         private float _ambienceScale = 1f;
         private AudioSource _crushLoopSource;
+        private AudioSource _rainSource;
+        private static AudioClip _rainClipCache;
+        private float _rainVolume;
 
         /// <summary>Extra clips authored by the scene builder: crusher loop and truck rumble.</summary>
         public void ConfigureExtraClips(AudioClip[] crushClips, AudioClip[] truckClips)
@@ -247,8 +251,115 @@ namespace GoldTon.Audio
             _sfxSource.PlayOneShot(clip, volume * _sfxScale);
         }
 
+        /// <summary>
+        /// Weather ambience (feedback 17.12.2026: «звук дождя»): a procedurally synthesised seamless rain-noise loop that
+        /// fades in with rain / storm / hail (and whispers quietly in snow), scaled by the ambience volume setting.
+        /// </summary>
+        private void UpdateWeatherAudio(float dt)
+        {
+            WeatherView weather = _session != null ? _session.Weather : null;
+            float target = 0f;
+            float pitch = 1f;
+            if (weather != null)
+            {
+                target = (weather.RainIntensity * 0.62f) + (weather.StormIntensity * 0.10f) + (weather.HailIntensity * 0.36f) + (weather.SnowIntensity * 0.10f);
+                target *= Mathf.Clamp01(Mathf.Max(_ambienceScale, _sfxScale * 0.8f));
+                pitch = 1f + (weather.HailIntensity * 0.26f) - (weather.SnowIntensity * 0.10f);
+            }
+
+            _rainVolume = Mathf.MoveTowards(_rainVolume, target, Mathf.Max(0.0001f, dt) * 0.85f);
+            if (_rainVolume <= 0.002f)
+            {
+                if (_rainSource != null && _rainSource.isPlaying)
+                {
+                    _rainSource.Stop();
+                }
+
+                return;
+            }
+
+            if (_rainSource == null)
+            {
+                if (_rainClipCache == null)
+                {
+                    _rainClipCache = CreateRainClip();
+                }
+
+                var rainObject = new GameObject("RainLoop");
+                rainObject.transform.SetParent(transform, false);
+                _rainSource = rainObject.AddComponent<AudioSource>();
+                _rainSource.clip = _rainClipCache;
+                _rainSource.loop = true;
+                _rainSource.spatialBlend = 0f;
+                _rainSource.playOnAwake = false;
+                _rainSource.priority = 64;
+                _rainSource.volume = 0f;
+            }
+
+            if (!_rainSource.isPlaying)
+            {
+                _rainSource.Play();
+            }
+
+            _rainSource.volume = _rainVolume;
+            _rainSource.pitch = Mathf.Lerp(_rainSource.pitch, pitch, 0.08f);
+        }
+
+        /// <summary>Synthesises a 3-second seamless stereo-ish rain bed (hiss + soft low rumble + slow gusts) as mono PCM.</summary>
+        private static AudioClip CreateRainClip()
+        {
+            const int sampleRate = 44100;
+            const float seconds = 3f;
+            int count = Mathf.RoundToInt(sampleRate * seconds);
+            int fade = sampleRate / 5;
+            var rng = new System.Random(20261217);
+            var raw = new float[count + fade];
+            float low = 0f;
+            float low2 = 0f;
+            float mid = 0f;
+            for (int i = 0; i < raw.Length; i++)
+            {
+                float white = ((float)rng.NextDouble() * 2f) - 1f;
+                low += 0.22f * (white - low);
+                low2 += 0.010f * (white - low2);
+                mid += 0.45f * ((white - low) - mid);
+                float hiss = white - low;
+                float t = i / (float)sampleRate;
+                float gust = 0.80f + (0.14f * Mathf.Sin(t * 2.1f)) + (0.06f * Mathf.Sin((t * 5.7f) + 1.3f));
+                // Sparse heavier drops on top of the steady bed.
+                float drop = 0f;
+                if (rng.NextDouble() < 0.0009)
+                {
+                    drop = (((float)rng.NextDouble() * 0.6f) + 0.4f) * (rng.NextDouble() < 0.5 ? 1f : -1f);
+                }
+
+                float value = ((hiss * 0.42f) + (mid * 0.34f) + (low * 0.18f) + (low2 * 1.2f) + drop * 0.25f) * gust * 0.62f;
+                raw[i] = Mathf.Clamp(value, -0.95f, 0.95f);
+            }
+
+            // Crossfade the tail into the head so the loop point is inaudible.
+            var samples = new float[count];
+            for (int i = 0; i < count; i++)
+            {
+                if (i < fade)
+                {
+                    float u = i / (float)fade;
+                    samples[i] = (raw[i] * u) + (raw[count + i] * (1f - u));
+                }
+                else
+                {
+                    samples[i] = raw[i];
+                }
+            }
+
+            AudioClip clip = AudioClip.Create("RainLoop", count, 1, sampleRate, false);
+            clip.SetData(samples, 0);
+            return clip;
+        }
+
         private void Update()
         {
+            UpdateWeatherAudio(Time.unscaledDeltaTime);
             if (_walker == null || !_walker.IsCursorLocked)
             {
                 _hasStepOrigin = false;

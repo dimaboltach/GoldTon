@@ -12,7 +12,8 @@ namespace GoldTon.World
 
         private static List<int>[] CreateSubmeshes()
         {
-            var lists = new List<int>[RockCatalog.Count - 1];
+            // Submeshes 0..8 = rock materials 1..9, submesh 9 = surface turf skin (grass on top of the outer shell).
+            var lists = new List<int>[RockCatalog.Count];
             for (int i = 0; i < lists.Length; i++)
             {
                 lists[i] = new List<int>(256);
@@ -118,7 +119,8 @@ namespace GoldTon.World
                         Vector3 p1 = CubeAt(positions, ci, cjLow + 1, ckLow);
                         Vector3 p2 = CubeAt(positions, ci, cjLow + 1, ckLow + 1);
                         Vector3 p3 = CubeAt(positions, ci, cjLow, ckLow + 1);
-                        AddQuad(data, p0, p1, p2, p3, s0 ? Vector3.right : Vector3.left, material);
+                        int effMat = FaceMaterial(grid, s0 ? i : i + 1, j, k, material, s0 ? Vector3.right : Vector3.left);
+                        AddQuad(data, p0, p1, p2, p3, s0 ? Vector3.right : Vector3.left, effMat);
                     }
                 }
             }
@@ -147,7 +149,8 @@ namespace GoldTon.World
                         Vector3 p1 = CubeAt(positions, i - (x0 - 1), cj, k - 1 - (z0 - 1));
                         Vector3 p2 = CubeAt(positions, i - (x0 - 1), cj, k - (z0 - 1));
                         Vector3 p3 = CubeAt(positions, i - 1 - (x0 - 1), cj, k - (z0 - 1));
-                        AddQuad(data, p0, p1, p2, p3, s0 ? Vector3.up : Vector3.down, material);
+                        int effMat = FaceMaterial(grid, i, s0 ? j : j + 1, k, material, s0 ? Vector3.up : Vector3.down);
+                        AddQuad(data, p0, p1, p2, p3, s0 ? Vector3.up : Vector3.down, effMat);
                     }
                 }
             }
@@ -180,12 +183,59 @@ namespace GoldTon.World
                         Vector3 p1 = CubeAt(positions, iHigh, jLow, ck);
                         Vector3 p2 = CubeAt(positions, iHigh, jHigh, ck);
                         Vector3 p3 = CubeAt(positions, iLow, jHigh, ck);
-                        AddQuad(data, p0, p1, p2, p3, s0 ? Vector3.forward : Vector3.back, material);
+                        int effMat = FaceMaterial(grid, i, j, s0 ? k : k + 1, material, s0 ? Vector3.forward : Vector3.back);
+                        AddQuad(data, p0, p1, p2, p3, s0 ? Vector3.forward : Vector3.back, effMat);
                     }
                 }
             }
 
             return data;
+        }
+
+        /// <summary>
+        /// Presentation skin for the outer shell (feedback 17.12.2026: the mountain looked like a bare brown heap):
+        /// upward-facing faces of the topmost soft rock layer (soil / sandstone / clay, depth < 0.6 m) turn into turf —
+        /// a separate "grass" submesh (index RockCatalog.Count - 1) — broken by noise patches, altitude and bare spots.
+        /// Steep side faces and everything deeper keep the real rock/soil material, so digging immediately exposes
+        /// ordinary strata again. Ore veins, crystals and the Heart are never skinned.
+        /// </summary>
+        private static int FaceMaterial(MountainGrid grid, int vx, int vy, int vz, int rockMaterial, Vector3 desiredNormal)
+        {
+            if (rockMaterial <= 0 || rockMaterial > (int)RockMaterial.Clay)
+            {
+                return rockMaterial;
+            }
+
+            // Two topmost voxel layers (depths ~0.25 m and ~0.75 m of the 0.5 m grid) form the visual shell.
+            if (grid.GetVoxelDepthMeters(vx, vy, vz) > 1.15f)
+            {
+                return rockMaterial;
+            }
+
+            // Coherent two-zone mountain look (feedback 17.12.2026): a lush green turf belt climbs the lower slopes
+            // up to an irregular boundary (~14-16 m, wobbling with large low-frequency noise), above it the summit is
+            // bare grey craggy rock (granite / shale patches and strata bands) — no per-voxel confetti. Steep step
+            // faces in the green belt show plain dark soil under the turf, rock cliffs above show grey strata.
+            Vector3 center = MountainGrid.VoxelCenter(vx, vy, vz);
+            float broad = MountainGrid.SurfaceNoise((center.x * 0.045f) + 4.3f, (center.z * 0.045f) + 1.7f, MountainGrid.DefaultSeed + 77);
+            float fine = MountainGrid.SurfaceNoise((center.x * 0.13f) + 9.1f, (center.z * 0.13f) + 6.2f, MountainGrid.DefaultSeed + 79);
+            float grassLine = 14.0f + ((broad - 0.5f) * 5.5f) + ((fine - 0.5f) * 1.8f);
+            bool grassy = center.y < grassLine;
+            if (grassy)
+            {
+                // The whole lower belt is covered in turf (top ledges and step risers alike): the flat-shaded facets
+                // read as a clean lush green mountain slope instead of zebra stripes of brown soil and green tops.
+                return RockCatalog.Count; // turf skin submesh
+            }
+
+            if (desiredNormal.y >= 0.5f)
+            {
+                float band = MountainGrid.SurfaceNoise((center.x * 0.05f) + 2.1f, (center.z * 0.05f) + 7.9f, MountainGrid.DefaultSeed + 81);
+                return (band > 0.44f || center.y > 26.5f) ? (int)RockMaterial.Granite : (int)RockMaterial.Shale;
+            }
+
+            float strata = MountainGrid.SurfaceNoise((center.y * 0.32f) + 3.3f, ((center.x + center.z) * 0.035f) + 8.1f, MountainGrid.DefaultSeed + 83);
+            return strata > 0.48f ? (int)RockMaterial.Granite : (int)RockMaterial.Shale;
         }
 
         private static Vector3 CubeAt(Vector3[] positions, int ci, int cj, int ck)

@@ -177,7 +177,7 @@ namespace GoldTon.Tests.EditMode
             int sections = 0;
             int totalQuads = 0;
             int materialsUsed = 0;
-            var used = new bool[RockCatalog.Count - 1];
+            var used = new bool[RockCatalog.Count]; // 9 rock submeshes + 1 turf-skin submesh
             for (int sy = 0; sy < MountainGrid.SectionsY; sy++)
             {
                 for (int sz = 0; sz < MountainGrid.SectionsZ; sz++)

@@ -872,14 +872,34 @@ namespace GoldTon.World
                     float dx = wx - MountainCenter.x;
                     float dz = wz - MountainCenter.z;
                     float dist = Mathf.Sqrt((dx * dx) + (dz * dz));
-                    float radius = BaseRadius * (0.94f + (0.12f * Noise2(wx * 0.055f, wz * 0.055f, Seed + 5)));
+                    // Shape overhaul (feedback 17.12.2026: «гора выглядит как куча»): instead of a smooth round cone
+                    // the massif now has a star-shaped footprint with spurs and bays, a steep main summit, radial
+                    // buttress ridges and gullies on the mid slopes, horizontal rock benches (terraces) and four
+                    // jagged secondary shoulders. Near the very summit the height is unchanged so the hidden caves,
+                    // geodes and the Heart stay buried; the base stays inside the same ~23-25 m footprint.
+                    float theta = Mathf.Atan2(dz, dx);
+                    float footprint = BaseRadius * (0.97f + (0.10f * Noise2(wx * 0.055f, wz * 0.055f, Seed + 5))
+                        + (0.055f * Mathf.Cos((3f * theta) + 0.8f)) + (0.035f * Mathf.Cos((5f * theta) + 2.1f)));
+                    float radius = Mathf.Min(24.3f, footprint);
                     float t = 1f - (dist / radius);
                     float h = 0f;
                     if (t > 0f)
                     {
-                        h = (MaxHeight * Mathf.Pow(t, 0.9f))
-                            + ((Noise2(wx * 0.11f, wz * 0.11f, Seed + 9) - 0.5f) * 5.0f * t)
-                            + ((Noise2(wx * 0.28f, wz * 0.28f, Seed + 11) - 0.5f) * 1.8f * t);
+                        float main = MaxHeight * Mathf.Pow(t, 1.0f);
+                        // Buttress ridges & gullies on the mid/lower slopes; fade out toward the summit.
+                        float rimBlend = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((0.84f - t) / 0.34f));
+                        float ridge = Noise2((Mathf.Cos(theta) * 1.9f) + 3.1f, (Mathf.Sin(theta) * 1.9f) + 7.7f, Seed + 41);
+                        main *= 1f + (((ridge - 0.47f) * 2f) * 0.17f * rimBlend);
+                        main += (Noise2(wx * 0.11f, wz * 0.11f, Seed + 9) - 0.5f) * 4.6f * t;
+                        main += (Noise2(wx * 0.28f, wz * 0.28f, Seed + 11) - 0.5f) * 1.6f * t;
+                        // Stepped rock benches: rocky ledges instead of a smooth heap.
+                        float bench = Mathf.Sin((main * 0.66f) + (Noise2(wx * 0.07f, wz * 0.08f, Seed + 51) * 3.4f));
+                        main += bench * 1.05f * t * rimBlend;
+                        h = Mathf.Max(0f, main);
+                        h = Mathf.Max(h, ShoulderHeight(wx, wz, MountainCenter.x - 11.8f, MountainCenter.z - 3.0f, 11.2f, MaxHeight * 0.72f, Seed + 61));
+                        h = Mathf.Max(h, ShoulderHeight(wx, wz, MountainCenter.x + 10.9f, MountainCenter.z + 2.2f, 10.6f, MaxHeight * 0.68f, Seed + 67));
+                        h = Mathf.Max(h, ShoulderHeight(wx, wz, MountainCenter.x - 1.6f, MountainCenter.z + 11.4f, 10.4f, MaxHeight * 0.64f, Seed + 71));
+                        h = Mathf.Max(h, ShoulderHeight(wx, wz, MountainCenter.x + 3.8f, MountainCenter.z - 10.6f, 9.2f, MaxHeight * 0.56f, Seed + 73));
                     }
 
                     bool insideMargin = x >= 3 && x <= NX - 4 && z >= 3 && z <= NZ - 4;
@@ -1057,6 +1077,32 @@ namespace GoldTon.World
 
             InitialCounts = counts;
             InitialGoldDg = totalGold;
+        }
+
+        /// <summary>One secondary rocky horn of the massif: a noisy, slightly star-shaped cone in its own footprint.</summary>
+        private static float ShoulderHeight(float wx, float wz, float sx, float sz, float r, float height, int seed)
+        {
+            float dx = wx - sx;
+            float dz = wz - sz;
+            float dist = Mathf.Sqrt((dx * dx) + (dz * dz));
+            float theta = Mathf.Atan2(dz, dx);
+            float rad = r * (0.90f + (0.12f * Noise2((wx * 0.06f) + 17f, (wz * 0.06f) + 5f, seed)) + (0.08f * Mathf.Cos((3f * theta) + (seed * 0.7f))));
+            float tt = 1f - (dist / rad);
+            if (tt <= 0f)
+            {
+                return 0f;
+            }
+
+            float hs = height * Mathf.Pow(tt, 1.35f);
+            hs += (Noise2(wx * 0.16f, wz * 0.16f, seed + 3) - 0.5f) * 3.2f * tt;
+            hs += Mathf.Sin((hs * 0.8f) + (Noise2(wx * 0.09f, wz * 0.09f, seed + 5) * 3.0f)) * 0.7f * tt;
+            return Mathf.Max(0f, hs);
+        }
+
+        /// <summary>Deterministic 2D value noise (0..1) shared with the mesher for the surface turf mask.</summary>
+        public static float SurfaceNoise(float x, float z, int seed)
+        {
+            return Noise2(x, z, seed);
         }
 
         private static float DistanceToShape(Vector3 point, CaveShape shape)

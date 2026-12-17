@@ -22,6 +22,11 @@ namespace GoldTon.World
         [SerializeField] private Transform _water;
         [SerializeField] private Transform _god;
         [SerializeField] private Transform[] _villagers = new Transform[0];
+
+        private Transform[] _legLPivots = new Transform[0];
+        private Transform[] _legRPivots = new Transform[0];
+        private Transform[] _armLPivots = new Transform[0];
+        private Transform[] _armRPivots = new Transform[0];
         [SerializeField] private float _waterRiseSeconds = 2.6f;
         [SerializeField] private float _godHoverAmplitude = 0.45f;
         [SerializeField] private float _godHoverSpeed = 1.1f;
@@ -94,11 +99,19 @@ namespace GoldTon.World
 
             _villagerBasePositions = new Vector3[_villagers.Length];
             _villagerPhases = new float[_villagers.Length];
+            _legLPivots = new Transform[_villagers.Length];
+            _legRPivots = new Transform[_villagers.Length];
+            _armLPivots = new Transform[_villagers.Length];
+            _armRPivots = new Transform[_villagers.Length];
             for (int i = 0; i < _villagers.Length; i++)
             {
                 if (_villagers[i] != null)
                 {
                     _villagerBasePositions[i] = _villagers[i].localPosition;
+                    _legLPivots[i] = _villagers[i].Find("LegLPivot");
+                    _legRPivots[i] = _villagers[i].Find("LegRPivot");
+                    _armLPivots[i] = _villagers[i].Find("ArmLPivot");
+                    _armRPivots[i] = _villagers[i].Find("ArmRPivot");
                 }
 
                 _villagerPhases[i] = i * 1.7f;
@@ -263,15 +276,26 @@ namespace GoldTon.World
                 }
                 else
                 {
-                    // Shot 3: close-up of a villager's face (eyes, brows, nose, mouth).
+                    // Shot 3: close-up of a walking villager's face (eyes, brows, nose, mouth). The camera tracks the
+                    // villager around the well so the face stays centred while they keep walking.
                     u = Smooth01((_cineTime - 5.5f) / 3.0f);
-                    Vector3 villager = new Vector3(2.5f, 0f, -2.4f);
-                    Vector3 dir = new Vector3(-2.5f, 0f, 2.4f).normalized;
-                    Vector3 side = new Vector3(dir.z, 0f, -dir.x);
-                    Vector3 eye = villager + (dir * 0.24f) + new Vector3(0f, 1.67f, 0f);
-                    from = eye + (dir * 1.28f) + (side * 0.10f);
-                    to = eye + (dir * 1.02f) + (side * 0.05f);
-                    lookFrom = eye + new Vector3(0f, 0.04f, 0f);
+                    // Everything below is in the village's local space (the caller applies transform.TransformPoint).
+                    Vector3 villagerLocal = _villagers.Length > 3 && _villagers[3] != null
+                        ? _villagers[3].localPosition
+                        : new Vector3(2.5f, 0f, -2.4f);
+                    // Stand in front of the walking villager's face (along their facing direction, a little to the side),
+                    // so the close-up shows eyes, brows, nose and mouth while they keep walking around the well.
+                    Vector3 faceDir = _villagers.Length > 3 && _villagers[3] != null
+                        ? _villagers[3].localRotation * Vector3.forward
+                        : Vector3.forward;
+                    faceDir.y = 0f;
+                    if (faceDir.sqrMagnitude < 0.01f) faceDir = Vector3.forward;
+                    faceDir.Normalize();
+                    Vector3 side = new Vector3(faceDir.z, 0f, -faceDir.x);
+                    Vector3 eye = villagerLocal + new Vector3(0f, 1.68f, 0f);
+                    from = eye + (faceDir * 1.30f) + (side * 0.16f) + new Vector3(0f, 0.02f, 0f);
+                    to = eye + (faceDir * 1.04f) + (side * 0.10f) + new Vector3(0f, 0.02f, 0f);
+                    lookFrom = eye + new Vector3(0f, 0.02f, 0f);
                     lookTo = lookFrom;
                     fov = 30f;
                 }
@@ -381,6 +405,14 @@ namespace GoldTon.World
 
         private void Update()
         {
+            // The film camera runs on wall-clock time (same clock as the intro timer and captions), so its shot cuts
+            // (wide -> well -> close-up) stay in sync no matter what the scaled game time is doing.
+            if (_mode != CinematicMode.None)
+            {
+                _cineTime += Time.unscaledDeltaTime;
+                UpdateCinematicCamera();
+            }
+
             float dt = Time.deltaTime;
             if (dt <= 0f)
             {
@@ -397,12 +429,6 @@ namespace GoldTon.World
                 }
             }
 
-            if (_mode != CinematicMode.None)
-            {
-                _cineTime += dt;
-                UpdateCinematicCamera();
-            }
-
             if (_stage != null && !_stage.gameObject.activeSelf)
             {
                 return;
@@ -414,8 +440,11 @@ namespace GoldTon.World
                 ApplyWater();
             }
 
-            // Villagers: sad slow sway while the well is dry, joyful hopping once the water arrives.
-            float time = Time.time;
+            // Villagers (feedback 17.12.2026: «чтобы персы что-то делали в видосе — ходили хотя бы»): they walk in
+            // two loose rings around the well with a real leg/arm stride. While the well is dry (intro) the walk is
+            // slow and stooped with arms hanging; once the water arrives (finale) they hurry round, hopping and waving
+            // both arms overhead.
+            float time = _mode != CinematicMode.None ? Time.unscaledTime : Time.time;
             bool happy = _waterTarget > 0.5f && _waterLevel > 0.35f;
             for (int i = 0; i < _villagers.Length; i++)
             {
@@ -425,11 +454,48 @@ namespace GoldTon.World
                     continue;
                 }
 
-                float hop = happy ? Mathf.Abs(Mathf.Sin((time * 4.2f) + _villagerPhases[i])) * 0.16f : 0f;
-                float sway = Mathf.Sin((time * (happy ? 2.2f : 0.9f)) + _villagerPhases[i]) * (happy ? 0.07f : 0.03f);
-                Vector3 basePos = _villagerBasePositions[i];
-                villager.localPosition = new Vector3(basePos.x, basePos.y + hop, basePos.z);
-                villager.localRotation = Quaternion.Euler(0f, sway * 90f, 0f);
+                bool inner = (i % 2) == 1;
+                float rx = inner ? 2.82f : 3.35f;
+                float rz = inner ? 2.14f : 2.55f;
+                float speed = (happy ? 0.64f : 0.31f) * (inner ? 1.12f : 1f);
+                float phase = (i * Mathf.PI * 0.5f) + (inner ? 0.35f : 0.0f) + (time * speed);
+                float cx = Mathf.Cos(phase) * rx;
+                float cz = Mathf.Sin(phase) * rz;
+                float vx = -Mathf.Sin(phase) * rx;
+                float vz = Mathf.Cos(phase) * rz;
+                float yaw = Mathf.Atan2(vx, vz) * Mathf.Rad2Deg;
+
+                float stepHz = (happy ? 8.2f : 4.9f) * (inner ? 1.12f : 1f);
+                float step = (time * stepHz) + (i * 1.9f);
+                float swing = Mathf.Sin(step);
+                float bob = Mathf.Abs(swing) * (happy ? 0.15f : 0.03f);
+                if (happy)
+                {
+                    bob += Mathf.Abs(Mathf.Sin((time * 4.6f) + _villagerPhases[i])) * 0.06f;
+                }
+
+                villager.localPosition = new Vector3(cx, bob, cz);
+                villager.localRotation = Quaternion.Euler(0f, yaw, 0f);
+
+                if (i < _legLPivots.Length)
+                {
+                    float legAngle = swing * (happy ? 34f : 24f);
+                    if (_legLPivots[i] != null) _legLPivots[i].localRotation = Quaternion.Euler(legAngle, 0f, 0f);
+                    if (_legRPivots[i] != null) _legRPivots[i].localRotation = Quaternion.Euler(-legAngle, 0f, 0f);
+                    if (_armLPivots[i] != null)
+                    {
+                        _armLPivots[i].localRotation = happy
+                            ? Quaternion.Euler(0f, 0f, -148f + (Mathf.Sin(step * 1.2f) * 16f))
+                            : Quaternion.Euler(-swing * 17f, 0f, -5f);
+                    }
+
+                    if (_armRPivots[i] != null)
+                    {
+                        _armRPivots[i].localRotation = happy
+                            ? Quaternion.Euler(0f, 0f, 148f - (Mathf.Sin((step * 1.2f) + 0.9f) * 16f))
+                            : Quaternion.Euler(swing * 17f, 0f, 5f);
+                    }
+                }
             }
 
             if (_god != null && _god.gameObject.activeSelf)

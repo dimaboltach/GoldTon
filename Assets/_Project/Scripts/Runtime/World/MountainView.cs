@@ -33,8 +33,9 @@ namespace GoldTon.World
 
 
         [SerializeField] private int _seed = MountainGrid.DefaultSeed;
-        // 9 materials for rock ids 1..9: Soil, Sandstone, Clay, Shale, Granite, Basalt, GoldVein, Crystal, HeartGold.
-        [SerializeField] private Material[] _rockMaterials = new Material[RockCatalog.Count - 1];
+        // 9 rock materials for ids 1..9 (Soil, Sandstone, Clay, Shale, Granite, Basalt, GoldVein, Crystal, HeartGold)
+        // plus index 9 = turf skin for upward faces of the topmost soft layer (submesh RockCatalog.Count - 1).
+        [SerializeField] private Material[] _rockMaterials = new Material[RockCatalog.Count];
 
         private readonly Section[] _sections = new Section[MountainGrid.SectionsX * MountainGrid.SectionsY * MountainGrid.SectionsZ];
         private readonly List<Debris> _debris = new List<Debris>();
@@ -200,9 +201,9 @@ namespace GoldTon.World
             mesh.Clear();
             mesh.SetVertices(data.Vertices);
             mesh.SetUVs(0, data.Uvs);
-            int submeshCount = RockCatalog.Count - 1;
+            int submeshCount = data.Submeshes.Length;
             mesh.subMeshCount = submeshCount;
-            for (int i = 0; i < submeshCount; i++)
+            for (int i = 0; i < submeshCount && i < _rockMaterials.Length; i++)
             {
                 mesh.SetTriangles(data.Submeshes[i], i, false);
             }
