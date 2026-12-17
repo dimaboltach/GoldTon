@@ -281,12 +281,12 @@ namespace GoldTon.World
                 h = Mathf.Lerp(h, ValleyFloor, v);
             }
 
-            // Flat bowl south of the yard: the ground under the hillock loop and the country road start stays below
-            // the asphalt (green terrain must never rise through the road — feedback 17.12.2026: «на дороге трава»).
+            // Flat bowl south of the yard: the ground under the whole hillock loop (down to z = -58) and the country
+            // road start stays below the asphalt, so green terrain can never rise through the road.
             if (z < -36f)
             {
-                float ax = 1f - Smooth01((Mathf.Abs(x) - 15f) / 12f);
-                float az = 1f - Smooth01(((-37f - z) - 17f) / 12f);
+                float ax = 1f - Smooth01((Mathf.Abs(x) - 16f) / 12f);
+                float az = 1f - Smooth01(((-37f - z) - 24f) / 12f);
                 h = Mathf.Lerp(h, -0.25f, ax * az);
             }
 
@@ -1355,7 +1355,7 @@ namespace GoldTon.World
         {
             Vector2[] road = RoadMap.Samples;
             int placed = 0;
-            for (int i = 14; i < road.Length - 6; i += 3)
+            for (int i = 16; i < road.Length - 6; i += 3)
             {
                 Vector2 tan = (road[Mathf.Min(road.Length - 1, i + 2)] - road[Mathf.Max(0, i - 2)]).normalized;
                 Vector2 side = new Vector2(-tan.y, tan.x);
@@ -1388,6 +1388,15 @@ namespace GoldTon.World
             y = TerrainHeight(x, z);
             insideValley = ValleyFactor(x, z) > 0.015f;
             inFootprint = false;
+
+            // Background forest stays completely clear of the yard loop road, the hillock island inside it and the
+            // country-road start behind the hillock (feedback 17.12.2026: trees/grass were growing out of the asphalt).
+            if (x > -16f && x < 16f && z > -65f && z < -23.5f)
+            {
+                inFootprint = true;
+                return false;
+            }
+
             if (y < 1.0f || insideValley)
             {
                 return false;

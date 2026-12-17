@@ -89,7 +89,7 @@ namespace GoldTon.Editor
 
             PlayerSettings.productName = "Сердце горы";
             PlayerSettings.companyName = "GoldTon";
-            PlayerSettings.bundleVersion = "2.12.1";
+            PlayerSettings.bundleVersion = "2.12.2";
 
             BalanceConfig balance = EnsureBalanceConfig();
             Dictionary<string, Material> materials = EnsureMaterials();
@@ -466,8 +466,29 @@ namespace GoldTon.Editor
             return TreeSpecies.Birch;
         }
 
+        /// <summary>
+        /// True where no tree may stand: inside the yard bowl with the hillock loop road (x ±16, z −65…−23.5) or closer
+        /// than 8.5 m to the continuation country road (feedback 17.12.2026: old «grove behind the hillock» trees ended
+        /// up growing out of the new asphalt loop and the road tail).
+        /// </summary>
+        private static bool IsOnOrNearRoadNetwork(float x, float z)
+        {
+            if (x > -16f && x < 16f && z > -65f && z < -23.5f)
+            {
+                return true;
+            }
+
+            return GoldTon.World.RoadMap.Distance(x, z) < 8.5f;
+        }
+
         private static void AddDetailedTree(List<TreeSpec> specs, string model, Vector3 position, float height, float yaw, Transform colliderParent, string name, bool collider)
         {
+            if (IsOnOrNearRoadNetwork(position.x, position.z))
+            {
+                // No trees on the road or right in front of it; the road keeps a clean asphalt corridor with lawns.
+                return;
+            }
+
             specs.Add(new TreeSpec
             {
                 Position = position,
