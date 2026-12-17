@@ -48,6 +48,9 @@ namespace GoldTon.UI
         private VisualElement _coachTip;
         private Label _coachArrow;
         private Label _coachText;
+        private VisualElement _cinemaOverlay;
+        private Label _cinemaEyebrow;
+        private Label _cinemaCaption;
         private string _coachPlacementClass;
         private int _orePopupPieces;
         private long _orePopupGoldDg;
@@ -132,6 +135,10 @@ namespace GoldTon.UI
             _coachTip = _root.Q<VisualElement>("coach-tip");
             _coachArrow = _root.Q<Label>("coach-arrow");
             _coachText = _root.Q<Label>("coach-text");
+            _cinemaOverlay = _root.Q<VisualElement>("cinema-overlay");
+            _cinemaEyebrow = _root.Q<Label>("cinema-eyebrow");
+            _cinemaCaption = _root.Q<Label>("cinema-caption");
+            if (_cinemaOverlay != null) _cinemaOverlay.style.display = DisplayStyle.None;
             _ringMount = _root.Q<VisualElement>("ring-mount");
             _crosshairDot = _root.Q<VisualElement>("crosshair-dot");
             _crosshairHand = _root.Q<VisualElement>("crosshair-hand");
@@ -159,6 +166,7 @@ namespace GoldTon.UI
 
             BuildSlots();
             BuildKeyHints();
+            _root.schedule.Execute(RefreshCinemaOverlay).Every(100);
 
             _isBound = _totalValue != null && _totalFill != null && _coinsValue != null && _crosshairDot != null
                 && _slotsContainer != null && _toastsContainer != null && _goalFill != null;
@@ -264,6 +272,8 @@ namespace GoldTon.UI
             _session.TutorialChanged += OnTutorialChanged;
             _session.IntroFilmStarted += OnIntroFilmStateChanged;
             _session.IntroFilmFinished += OnIntroFilmStateChanged;
+            _session.FinaleCutsceneStarted += OnIntroFilmStateChanged;
+            _session.FinaleReady += OnIntroFilmStateChanged;
             _isSubscribed = true;
         }
 
@@ -289,6 +299,8 @@ namespace GoldTon.UI
             _session.TutorialChanged -= OnTutorialChanged;
             _session.IntroFilmStarted -= OnIntroFilmStateChanged;
             _session.IntroFilmFinished -= OnIntroFilmStateChanged;
+            _session.FinaleCutsceneStarted -= OnIntroFilmStateChanged;
+            _session.FinaleReady -= OnIntroFilmStateChanged;
             _isSubscribed = false;
         }
 
@@ -306,7 +318,27 @@ namespace GoldTon.UI
         private void OnEffectsChanged()
         {
             RefreshHudVisibility();
+            RefreshCinemaOverlay();
             RefreshContextHint();
+        }
+
+        /// <summary>Shows the letterbox caption bars while a live cinematic fly-through film is playing.</summary>
+        private void RefreshCinemaOverlay()
+        {
+            if (_cinemaOverlay == null || _session == null)
+            {
+                return;
+            }
+
+            bool visible = _session.IsCinemaOverlayVisible;
+            _cinemaOverlay.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
+            if (!visible)
+            {
+                return;
+            }
+
+            if (_cinemaEyebrow != null) _cinemaEyebrow.text = _session.CinemaEyebrow;
+            if (_cinemaCaption != null) _cinemaCaption.text = _session.CinemaCaption;
         }
 
         private void OnToolUnlockChanged()
@@ -331,6 +363,7 @@ namespace GoldTon.UI
             RefreshSlots(_session.SelectedTool);
             RefreshBackpack();
             RefreshHudVisibility();
+            RefreshCinemaOverlay();
             RefreshTutorialTip();
             OnHudStateChanged(_session.CurrentHudState ?? HudState.Idle);
             OnProgressChanged();
@@ -343,8 +376,9 @@ namespace GoldTon.UI
 
         private void OnIntroFilmStateChanged()
         {
-            // During the intro film the HUD is hidden completely: only the film, one short caption and the skip button.
+            // During a film the HUD is hidden completely: only the fly-through, the letterbox captions and a skip button.
             RefreshHudVisibility();
+            RefreshCinemaOverlay();
             RefreshTutorialTip();
         }
 

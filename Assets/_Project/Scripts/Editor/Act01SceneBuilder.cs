@@ -89,7 +89,7 @@ namespace GoldTon.Editor
 
             PlayerSettings.productName = "Сердце горы";
             PlayerSettings.companyName = "GoldTon";
-            PlayerSettings.bundleVersion = "2.8.0";
+            PlayerSettings.bundleVersion = "2.9.0";
 
             BalanceConfig balance = EnsureBalanceConfig();
             Dictionary<string, Material> materials = EnsureMaterials();
@@ -299,18 +299,22 @@ namespace GoldTon.Editor
                 AddTrunkCollider(decor, "Tree_" + i, basePosition, treeHeight);
             }
 
-            // Dense forest ring around the mountain (feedback 16.12.2026: «очень мало деревьев»): 48 extra low-poly
-            // trees of mixed species and heights, keeping the camp, the yard, the road, the village film set and the
-            // southern approach clear. The southern trees stand on the outer edge and frame the road.
-            string[] forestModels = { "tree_tall", "tree_oak", "tree_default_fall", "tree_oak_fall", "tree_default", "tree_simple_fall", "tree_detailed", "tree_oak_fall" };
+            // Dense mixed forest around the mountain + explicit tree lines along the south road, around the hillock
+            // and behind it (feedback 17.12.2026: «очень мало растительности, там, где машина уезжает, вообще деревьев
+            // нет; намного больше деревьев различных»). More species, taller trees, ~170 trees in total.
+            string[] forestModels =
+            {
+                "tree_tall", "tree_oak", "tree_default_fall", "tree_oak_fall", "tree_default", "tree_simple_fall",
+                "tree_detailed", "tree_fat", "tree_thin", "tree_pineSmallA", "tree_pineSmallC", "tree_oak_fall"
+            };
             var forestRng = new System.Random(77123);
             int placedForest = 0;
             int forestAttempts = 0;
-            while (placedForest < 48 && forestAttempts < 1400)
+            while (placedForest < 105 && forestAttempts < 2600)
             {
                 forestAttempts++;
                 float angle = (float)(forestRng.NextDouble() * Math.PI * 2.0);
-                float radius = 27.0f + ((float)forestRng.NextDouble() * 12.5f);
+                float radius = 26.8f + ((float)forestRng.NextDouble() * 13.6f);
                 float x = MountainGrid.MountainCenter.x + (Mathf.Cos(angle) * radius);
                 float z = MountainGrid.MountainCenter.z + (Mathf.Sin(angle) * radius * 0.86f);
                 if (Mathf.Abs(x) > 38.4f || z < -34.5f || z > 52.2f)
@@ -324,18 +328,65 @@ namespace GoldTon.Editor
                     continue;
                 }
 
-                if (x > 4.5f && x < 31f && z > -36f && z < -4f)
+                if (x > 7f && x < 28f && z > -34f && z < -6f)
                 {
                     continue;
                 }
 
-                float height = 5.4f + ((float)forestRng.NextDouble() * 3.6f);
+                float height = 5.4f + ((float)forestRng.NextDouble() * 4.4f);
                 float yaw = (float)(forestRng.NextDouble() * 360.0);
                 string model = forestModels[placedForest % forestModels.Length];
-                var basePosition = new Vector3(x, 0f, z);
-                PlaceModel(decor, KenneyModelFolder + model + ".fbx", "ForestTree_" + placedForest, basePosition, height, yaw, palette, fallback);
-                AddTrunkCollider(decor, "ForestTree_" + placedForest, basePosition, height);
+                AddTree(decor, "ForestTree_" + placedForest, new Vector3(x, 0f, z), model, height, yaw, palette, fallback, true);
                 placedForest++;
+            }
+
+            // Tree lines along the road south (both sides), around the hillock and a tall backdrop forest behind it.
+            (float x, float z, string model, float h)[] roadTrees =
+            {
+                // West side of the road (outside the dirt road, clear of the camp).
+                (-12.5f, -32.8f, "tree_tall", 7.6f), (-12.8f, -36.8f, "tree_oak", 8.4f), (-12.3f, -40.8f, "tree_default_fall", 7.0f),
+                (-12.6f, -44.8f, "tree_oak_fall", 8.8f), (-13.0f, -48.8f, "tree_detailed", 7.4f), (-12.4f, -52.8f, "tree_pineSmallC", 6.2f),
+                (-17.2f, -34.2f, "tree_oak", 9.0f), (-17.8f, -38.6f, "tree_tall", 8.2f), (-17.0f, -43.2f, "tree_fat", 7.6f),
+                (-17.9f, -47.6f, "tree_oak_fall", 9.4f), (-17.1f, -52.2f, "tree_default", 8.0f), (-18.0f, -56.4f, "tree_tall", 8.8f),
+                (-22.8f, -33.4f, "tree_thin", 7.2f), (-23.6f, -37.8f, "tree_oak", 9.2f), (-22.6f, -42.6f, "tree_detailed", 8.2f),
+                (-23.9f, -47.0f, "tree_tall", 9.6f), (-22.9f, -51.6f, "tree_oak_fall", 8.4f), (-23.8f, -56.0f, "tree_default_fall", 8.6f),
+                (-29.0f, -36.0f, "tree_tall", 9.8f), (-29.6f, -41.2f, "tree_oak", 8.8f), (-28.6f, -46.4f, "tree_fat", 8.4f), (-29.8f, -52.0f, "tree_detailed", 9.2f),
+                // East side, beyond the return lane and south of the film corridor.
+                (13.0f, -37.8f, "tree_oak", 8.6f), (13.4f, -42.0f, "tree_tall", 8.0f), (12.8f, -46.2f, "tree_default_fall", 7.6f),
+                (13.6f, -50.4f, "tree_oak_fall", 9.2f), (13.0f, -54.6f, "tree_detailed", 8.2f),
+                (18.0f, -38.2f, "tree_tall", 9.0f), (18.6f, -43.2f, "tree_fat", 8.0f), (17.8f, -48.2f, "tree_oak", 9.4f), (18.8f, -53.2f, "tree_pineSmallA", 6.6f),
+                (24.0f, -39.2f, "tree_oak_fall", 8.8f), (24.6f, -44.8f, "tree_tall", 9.6f), (23.8f, -50.4f, "tree_default", 8.4f), (25.0f, -55.4f, "tree_pineSmallC", 6.8f),
+                (30.2f, -38.4f, "tree_detailed", 8.6f), (31.0f, -44.0f, "tree_oak", 9.0f), (30.4f, -49.8f, "tree_tall", 9.2f), (31.4f, -55.0f, "tree_oak_fall", 8.8f),
+                // Tall backdrop grove right behind the hillock (closes the southern horizon).
+                (-14.0f, -59.5f, "tree_tall", 10.4f), (-9.2f, -58.2f, "tree_oak", 9.6f), (-4.6f, -60.4f, "tree_tall", 11.0f),
+                (0.0f, -59.0f, "tree_oak_fall", 10.2f), (4.8f, -60.6f, "tree_fat", 9.8f), (9.6f, -58.6f, "tree_tall", 10.8f),
+                (14.4f, -60.2f, "tree_oak", 10.0f), (19.4f, -59.0f, "tree_tall", 10.6f), (24.2f, -60.8f, "tree_detailed", 9.6f),
+                (-7.0f, -63.6f, "tree_tall", 11.4f), (-1.8f, -64.2f, "tree_oak", 10.8f), (3.6f, -64.0f, "tree_tall", 11.6f),
+                (9.0f, -63.8f, "tree_oak_fall", 10.6f), (14.8f, -64.4f, "tree_tall", 11.2f), (20.6f, -63.4f, "tree_fat", 10.2f)
+            };
+            for (int i = 0; i < roadTrees.Length; i++)
+            {
+                var rt = roadTrees[i];
+                if (rt.h <= 0.1f)
+                {
+                    continue;
+                }
+
+                AddTree(decor, "RoadTree_" + i, new Vector3(rt.x, 0f, rt.z), rt.model, rt.h, (i * 53f) % 360f, palette, fallback, rt.z > -38f);
+            }
+
+            // Extra loose trees on the free south-east and south-west meadow patches outside the clearings.
+            (float x, float z, string model, float h)[] southTrees =
+            {
+                (31.5f, -13.5f, "tree_oak", 8.0f), (34.0f, -18.0f, "tree_tall", 8.8f), (31.0f, -22.5f, "tree_detailed", 7.6f),
+                (35.0f, -27.0f, "tree_oak_fall", 8.4f), (32.0f, -31.5f, "tree_tall", 9.0f), (34.5f, -35.5f, "tree_default_fall", 7.8f),
+                (-31.0f, -22.0f, "tree_tall", 8.6f), (-34.5f, -26.8f, "tree_oak", 8.2f), (-31.8f, -31.0f, "tree_detailed", 8.8f),
+                (-35.0f, -34.5f, "tree_oak_fall", 8.0f), (-34.0f, -13.0f, "tree_tall", 8.4f), (-31.5f, -17.5f, "tree_fat", 7.8f)
+            };
+            for (int i = 0; i < southTrees.Length; i++)
+            {
+                var st = southTrees[i];
+                AddTree(decor, "SouthTree_" + i, new Vector3(st.x, 0f, st.z), st.model, st.h, (i * 71f) % 360f, palette, fallback, true);
             }
 
             // Processing yard (crusher + truck + road): keep scatter away from the yard pad east of the camp.
@@ -356,18 +407,80 @@ namespace GoldTon.Editor
             PlaceModel(decor, KenneyModelFolder + "log_large.fbx", "Log_A", WorldPos(-9.8f, -11.0f), 0.75f, 24f, palette, fallback, true, true);
             PlaceModel(decor, KenneyModelFolder + "stump_old.fbx", "Stump_A", WorldPos(-11.8f, -4.0f), 0.95f, 60f, palette, fallback, true, true);
 
-            // Grass, bushes, flowers and pebbles in a ring around the mountain (outside the playable foot, inside the boundary).
-            string[] bushModels = { "plant_bush", "plant_bushDetailed", "plant_bushSmall" };
+            // Lush ground cover (feedback 17.12.2026: «травы практически нет, хочется намного больше растительности»):
+            // ring around the mountain PLUS dedicated patches in the south meadow, so grass, wild plants, bushes,
+            // flowers, pebbles and mushrooms cover the whole playable area — low-poly, just far denser.
+            string[] bushModels = { "plant_bush", "plant_bushDetailed", "plant_bushSmall", "plant_bushLarge" };
             string[] grassModels = { "grass", "grass_large", "grass_leafs" };
+            string[] plantModels = { "plant_flatShort", "plant_flatTall", "plant_bushDetailed", "plant_bushLarge" };
             string[] flowerModels = { "flower_yellowA", "flower_purpleA", "flower_redA" };
             string[] pebbleModels = { "rock_smallA", "rock_smallC", "rock_smallE", "rock_smallF", "stone_smallA" };
-            PlaceRingScatter(decor, rng, "Bush", bushModels, 86, 25.4f, 41.5f, 0.65f, 1.25f, palette, fallback);
-            PlaceRingScatter(decor, rng, "Grass", grassModels, 430, 24.8f, 42.0f, 0.28f, 0.5f, palette, fallback);
-            PlaceRingScatter(decor, rng, "Flower", flowerModels, 118, 24.8f, 41.8f, 0.3f, 0.44f, palette, fallback);
-            PlaceRingScatter(decor, rng, "Pebble", pebbleModels, 94, 24.8f, 41.2f, 0.24f, 0.48f, palette, fallback);
+            string[] mushroomModels = { "mushroom_red", "mushroom_tan" };
+            PlaceRingScatter(decor, rng, "Bush", bushModels, 210, 25.2f, 42.0f, 0.65f, 1.25f, palette, fallback);
+            PlaceRingScatter(decor, rng, "Plant", plantModels, 280, 24.8f, 42.0f, 0.35f, 0.8f, palette, fallback);
+            PlaceRingScatter(decor, rng, "Grass", grassModels, 1250, 24.8f, 42.0f, 0.28f, 0.56f, palette, fallback);
+            PlaceRingScatter(decor, rng, "Flower", flowerModels, 310, 24.8f, 41.8f, 0.3f, 0.46f, palette, fallback);
+            PlaceRingScatter(decor, rng, "Pebble", pebbleModels, 160, 24.8f, 41.2f, 0.24f, 0.48f, palette, fallback);
+            PlaceRingScatter(decor, rng, "Mushroom", mushroomModels, 40, 25.0f, 41.0f, 0.16f, 0.3f, palette, fallback);
 
-            // Small patch of ferns / grass near the camp edge.
-            PlaceRingScatter(decor, rng, "CampGrass", grassModels, 46, 24.6f, 41.5f, 0.24f, 0.4f, palette, fallback);
+            // South meadow patches (around the camp, along the road edges, near the yard fence posts).
+            PlaceSouthScatter(decor, rng, "SouthGrass", grassModels, 360, 0.28f, 0.54f, palette, fallback);
+            PlaceSouthScatter(decor, rng, "SouthPlant", plantModels, 80, 0.34f, 0.74f, palette, fallback);
+            PlaceSouthScatter(decor, rng, "SouthBush", bushModels, 36, 0.6f, 1.1f, palette, fallback);
+            PlaceSouthScatter(decor, rng, "SouthFlower", flowerModels, 100, 0.3f, 0.44f, palette, fallback);
+            PlaceSouthScatter(decor, rng, "SouthPebble", pebbleModels, 40, 0.22f, 0.44f, palette, fallback);
+            PlaceSouthScatter(decor, rng, "SouthMushroom", mushroomModels, 22, 0.16f, 0.3f, palette, fallback);
+        }
+
+        private static void AddTree(Transform parent, string name, Vector3 position, string model, float height, float yaw, Dictionary<string, Material> palette, Material fallback, bool collider)
+        {
+            PlaceModel(parent, KenneyModelFolder + model + ".fbx", name, position, height, yaw, palette, fallback);
+            if (collider)
+            {
+                AddTrunkCollider(parent, name, position, height);
+            }
+        }
+
+        /// <summary>Low-poly ground cover scattered over the south meadow, skipping the camp dirt, the yard/road and the film corridor.</summary>
+        private static void PlaceSouthScatter(Transform parent, System.Random rng, string prefix, string[] models, int count, float heightMin, float heightMax, Dictionary<string, Material> palette, Material fallback)
+        {
+            int placed = 0;
+            int attempts = 0;
+            while (placed < count && attempts < count * 40)
+            {
+                attempts++;
+                float x = -37.0f + ((float)rng.NextDouble() * 74.0f);
+                float z = -37.0f + ((float)rng.NextDouble() * 30.0f);
+                float footDistance = Mathf.Sqrt((x * x) + ((z - 8f) * (z - 8f)));
+                if (footDistance < 25.0f)
+                {
+                    continue;
+                }
+
+                // Camp dirt rectangle.
+                if (x > -22f && x < 2.0f && z > -31f && z < -16f)
+                {
+                    continue;
+                }
+
+                // Yard, turnaround and the road heading south.
+                if (x > -11.5f && x < 11.0f && z < -22f)
+                {
+                    continue;
+                }
+
+                // Clear corridor for the intro/finale village film camera (north of the hidden film set).
+                if (x > 7f && x < 28f && z > -34f && z < -6f)
+                {
+                    continue;
+                }
+
+                string model = models[rng.Next(models.Length)];
+                float height = heightMin + ((float)rng.NextDouble() * (heightMax - heightMin));
+                float yaw = (float)(rng.NextDouble() * 360.0);
+                PlaceModel(parent, KenneyModelFolder + model + ".fbx", prefix + "_" + placed, new Vector3(x, 0f, z), height, yaw, palette, fallback, true, false);
+                placed++;
+            }
         }
 
         private static void PlaceRingScatter(Transform parent, System.Random rng, string prefix, string[] models, int count, float minRadius, float maxRadius, float heightMin, float heightMax, Dictionary<string, Material> palette, Material fallback)
@@ -387,7 +500,7 @@ namespace GoldTon.Editor
                     continue;
                 }
 
-                if (x > 4.5f && x < 31f && z > -36f && z < -4f)
+                if (x > 7f && x < 28f && z > -34f && z < -6f)
                 {
                     continue;
                 }
@@ -1076,22 +1189,23 @@ namespace GoldTon.Editor
         private static GameObject BuildPickViewModel(Transform pivot, Dictionary<string, Material> m, int layer)
         {
             // Quaternius «Pickaxe Wood» (CC0, poly.pizza): wooden handle + curved double-horn head, original atlas.
-            // Held the Minecraft way (feedback 17.12.2026): the handle butt sits in the bottom-right corner, the shaft
-            // runs up-left and forward, and the head is clearly visible across the middle-right with both horns showing.
+            // Held straight ahead, the Minecraft way (feedback 17.12.2026: «чтобы она смотрела прямо, а не в бок»):
+            // the shaft lies in the camera's forward/up plane (no sideways lean), so the handle comes up from the
+            // bottom-right toward the centre and the head faces the camera squarely with both horns level left/right.
             // The pose is computed in camera space and converted into the shoulder pivot's local space.
             GameObject root = NewModelRoot(pivot, "Pick", Vector3.zero, Vector3.zero);
-            Vector3 shaft = new Vector3(-0.455f, 0.683f, 0.585f).normalized;      // handle axis: butt -> head
-            Vector3 horns = new Vector3(-0.85f, -0.25f, 0.15f);
-            horns = (horns - (Vector3.Dot(horns, shaft) * shaft)).normalized;     // head horns: left-down / right-up
-            Vector3 headNormal = Vector3.Cross(shaft, horns);                     // thickness of the head faces the camera
+            Vector3 shaft = new Vector3(0f, 0.62f, 0.785f).normalized;            // handle axis: butt -> head, straight ahead
+            Vector3 horns = new Vector3(1f, 0f, 0f);                              // horns strictly along the camera's right axis
+            horns = (horns - (Vector3.Dot(horns, shaft) * shaft)).normalized;
+            Vector3 headNormal = Vector3.Cross(shaft, horns);                     // flat of the head faces the camera
             Quaternion cameraRotation = Quaternion.LookRotation(headNormal, shaft);
-            Vector3 buttInCamera = new Vector3(0.60f, -0.55f, 0.42f);
+            Vector3 buttInCamera = new Vector3(0.28f, -0.47f, 0.40f);
             Quaternion pivotRotation = pivot.localRotation;
             Vector3 pivotPosition = pivot.localPosition;
             root.transform.localPosition = Quaternion.Inverse(pivotRotation) * (buttInCamera - pivotPosition);
             root.transform.localRotation = Quaternion.Inverse(pivotRotation) * cameraRotation;
             var palette = new Dictionary<string, Material> { { "Atlas", m["PickaxeWoodMat"] } };
-            InstantiateLocalModel(root.transform, QuaterniusModelFolder + "PickaxeWood.obj", "PickaxeWood_Visual", 0.72f, palette, m["PickaxeWoodMat"], layer);
+            InstantiateLocalModel(root.transform, QuaterniusModelFolder + "PickaxeWood.obj", "PickaxeWood_Visual", 0.66f, palette, m["PickaxeWoodMat"], layer);
             return FinishModel(root, layer);
         }
 

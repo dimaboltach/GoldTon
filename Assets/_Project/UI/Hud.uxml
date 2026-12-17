@@ -84,6 +84,14 @@
         </ui:VisualElement>
     </ui:VisualElement>
 
+    <!-- Live cinematic fly-through overlay: letterbox bars + short captions (no video files) -->
+    <ui:VisualElement name="cinema-overlay" class="cinema-overlay" picking-mode="Ignore">
+        <ui:VisualElement class="film-letterbox film-letterbox--top" picking-mode="Ignore" />
+        <ui:VisualElement class="film-letterbox film-letterbox--bottom" picking-mode="Ignore" />
+        <ui:Label name="cinema-eyebrow" text="" class="film-eyebrow" picking-mode="Ignore" />
+        <ui:Label name="cinema-caption" text="" class="film-text" picking-mode="Ignore" />
+    </ui:VisualElement>
+
     <!-- Full-screen menu overlays: Tab / K / B / Esc / final -->
     <ui:VisualElement name="overlay-root" class="overlay-root" picking-mode="Ignore" />
 </ui:UXML>

@@ -456,7 +456,8 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(village.HasWater, Is.False, "The intro shows the dry village.");
             Assert.That(village.IsGodVisible, Is.False);
             Assert.That(_session.PlayerCamera.enabled, Is.False, "The gameplay camera is off during the film.");
-            Assert.That(LabelTexts(_root.Q("overlay-root")), Does.Contain("Африка. Деревня без воды уже третий сезон."), "One short caption instead of big story cards.");
+            Assert.That(_root.Q<Label>("cinema-caption").text, Is.EqualTo("Африка. Деревня без воды уже третий сезон."), "One short caption in the letterbox bar instead of big story cards.");
+            Assert.That(_root.Q<VisualElement>("cinema-overlay").resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex), "The live film letterbox overlay is visible.");
             Assert.That(_root.Q<Button>(className: "film-skip").text, Is.EqualTo("Пропустить (ESC)"));
             Assert.That(_root.Q<VisualElement>("coach-tip").resolvedStyle.display, Is.EqualTo(DisplayStyle.None), "No coach tip on top of the film.");
 

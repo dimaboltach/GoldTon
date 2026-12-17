@@ -130,6 +130,9 @@ namespace GoldTon.World
 
         // ------------------------------------------------------------------ Cinematic camera
 
+        private const float IntroDurationSeconds = 8.5f;
+        private const float FinaleDurationSeconds = 9.5f;
+
         public void BeginIntroShot(Camera gameplayCamera)
         {
             EnsureWired();
@@ -140,7 +143,7 @@ namespace GoldTon.World
             _waterLevel = 0f;
             ApplyWater();
             ShowGod(false);
-            EnterMode(CinematicMode.Intro, 6.5f);
+            EnterMode(CinematicMode.Intro, IntroDurationSeconds);
         }
 
         public void BeginFinaleShot(Camera gameplayCamera)
@@ -151,17 +154,17 @@ namespace GoldTon.World
             _previewRemaining = 0f;
             ShowGod(true);
             PlayWaterArrival();
-            EnterMode(CinematicMode.Finale, 5.4f);
+            EnterMode(CinematicMode.Finale, FinaleDurationSeconds);
         }
 
-        /// <summary>QA preview: shows the happy finale village from the cinematic camera for a few seconds.</summary>
+        /// <summary>QA preview: shows the finale village fly-through from the cinematic camera for a few seconds.</summary>
         public void PreviewFinaleShot(float seconds, Camera gameplayCamera)
         {
             EnsureWired();
             _gameplayCamera = gameplayCamera;
-            ShowGod(true);
             SetWaterInstant();
-            EnterMode(CinematicMode.Finale, 5.4f);
+            ShowGod(true);
+            EnterMode(CinematicMode.Finale, FinaleDurationSeconds);
             _isPreview = true;
             _previewRemaining = Mathf.Max(0.5f, seconds);
         }
@@ -211,6 +214,18 @@ namespace GoldTon.World
             }
         }
 
+        private static float Smooth01(float u)
+        {
+            u = Mathf.Clamp01(u);
+            return u * u * (3f - 2f * u);
+        }
+
+        /// <summary>
+        /// Multi-shot live camera fly-through (feedback 17.12.2026: no MP4 files — a lightweight in-engine film):
+        /// intro = wide push-in down the path, eye-level dry well with the waiting villagers, close-up of a face;
+        /// finale = wide shot while the well fills, medium shot of the joyful villagers, hero shot with God above roofs.
+        /// Cuts happen at fixed times, each shot has its own smooth dolly move, FOV and framing.
+        /// </summary>
         private void UpdateCinematicCamera()
         {
             if (_cinematicCamera == null || _mode == CinematicMode.None)
@@ -218,36 +233,85 @@ namespace GoldTon.World
                 return;
             }
 
-            float duration = _mode == CinematicMode.Intro ? 6.5f : 5.4f;
-            float t = Mathf.Clamp01(_cineTime / duration);
-            float s = t * t * (3f - 2f * t);
             Vector3 from;
             Vector3 to;
             Vector3 lookFrom;
             Vector3 lookTo;
             float fov;
+            float u;
             if (_mode == CinematicMode.Intro)
             {
-                // Dry, sad village: straight down the entrance path between the two front huts, the dry well in the
-                // middle, sad villagers around it; a slow push-in.
-                from = new Vector3(0.35f, 2.8f, 14.5f);
-                to = new Vector3(0.1f, 2.5f, 12.4f);
-                lookFrom = new Vector3(0f, 1.9f, -0.5f);
-                lookTo = new Vector3(0f, 2.1f, -0.9f);
-                fov = 46f;
+                if (_cineTime < 3.0f)
+                {
+                    // Shot 1: wide establishing shot of the dry village.
+                    u = Smooth01(_cineTime / 3.0f);
+                    from = new Vector3(1.0f, 3.0f, 15.8f);
+                    to = new Vector3(0.4f, 2.7f, 12.4f);
+                    lookFrom = new Vector3(0f, 1.7f, -0.8f);
+                    lookTo = new Vector3(0f, 2.0f, -1.2f);
+                    fov = 44f;
+                }
+                else if (_cineTime < 5.5f)
+                {
+                    // Shot 2: eye-level close shot of the dry well and the waiting villagers.
+                    u = Smooth01((_cineTime - 3.0f) / 2.5f);
+                    from = new Vector3(0.9f, 1.78f, 8.6f);
+                    to = new Vector3(0.5f, 1.70f, 7.0f);
+                    lookFrom = new Vector3(0.35f, 1.50f, 1.4f);
+                    lookTo = new Vector3(0.15f, 1.45f, 0.9f);
+                    fov = 38f;
+                }
+                else
+                {
+                    // Shot 3: close-up of a villager's face (eyes, brows, nose, mouth).
+                    u = Smooth01((_cineTime - 5.5f) / 3.0f);
+                    Vector3 villager = new Vector3(2.5f, 0f, -2.4f);
+                    Vector3 dir = new Vector3(-2.5f, 0f, 2.4f).normalized;
+                    Vector3 side = new Vector3(dir.z, 0f, -dir.x);
+                    Vector3 eye = villager + (dir * 0.24f) + new Vector3(0f, 1.67f, 0f);
+                    from = eye + (dir * 1.28f) + (side * 0.10f);
+                    to = eye + (dir * 1.02f) + (side * 0.05f);
+                    lookFrom = eye + new Vector3(0f, 0.04f, 0f);
+                    lookTo = lookFrom;
+                    fov = 30f;
+                }
             }
             else
             {
-                // Happy finale: water in the well, jumping villagers and God glowing above the roofs.
-                from = new Vector3(0.5f, 4.2f, 17.0f);
-                to = new Vector3(0.3f, 3.8f, 15.0f);
-                lookFrom = new Vector3(0f, 6.0f, -3.8f);
-                lookTo = new Vector3(0f, 6.8f, -3.2f);
-                fov = 66f;
+                if (_cineTime < 3.0f)
+                {
+                    // Shot 1: wide shot of the village while the well fills.
+                    u = Smooth01(_cineTime / 3.0f);
+                    from = new Vector3(0.8f, 4.4f, 18.0f);
+                    to = new Vector3(0.4f, 4.0f, 15.6f);
+                    lookFrom = new Vector3(0f, 5.6f, -3.0f);
+                    lookTo = new Vector3(0f, 5.8f, -3.0f);
+                    fov = 62f;
+                }
+                else if (_cineTime < 6.0f)
+                {
+                    // Shot 2: medium shot of the full well and the joyful, hopping villagers.
+                    u = Smooth01((_cineTime - 3.0f) / 3.0f);
+                    from = new Vector3(0.9f, 2.15f, 9.8f);
+                    to = new Vector3(0.5f, 2.0f, 8.0f);
+                    lookFrom = new Vector3(0.2f, 1.50f, 0.3f);
+                    lookTo = new Vector3(0.1f, 1.45f, 0.1f);
+                    fov = 42f;
+                }
+                else
+                {
+                    // Shot 3: hero shot of the restored village with water and God above the roofs.
+                    u = Smooth01((_cineTime - 6.0f) / 4.0f);
+                    from = new Vector3(0.5f, 4.2f, 17.0f);
+                    to = new Vector3(0.3f, 3.8f, 15.0f);
+                    lookFrom = new Vector3(0f, 6.6f, -3.4f);
+                    lookTo = new Vector3(0f, 6.9f, -3.3f);
+                    fov = 66f;
+                }
             }
 
-            Vector3 worldPosition = transform.TransformPoint(Vector3.Lerp(from, to, s));
-            Vector3 worldLook = transform.TransformPoint(Vector3.Lerp(lookFrom, lookTo, s));
+            Vector3 worldPosition = transform.TransformPoint(Vector3.Lerp(from, to, u));
+            Vector3 worldLook = transform.TransformPoint(Vector3.Lerp(lookFrom, lookTo, u));
             _cinematicCamera.transform.position = worldPosition;
             _cinematicCamera.transform.rotation = Quaternion.LookRotation(worldLook - worldPosition, Vector3.up);
             _cinematicCamera.fieldOfView = fov;
@@ -352,7 +416,7 @@ namespace GoldTon.World
 
             // Villagers: sad slow sway while the well is dry, joyful hopping once the water arrives.
             float time = Time.time;
-            bool happy = _waterTarget > 0.5f;
+            bool happy = _waterTarget > 0.5f && _waterLevel > 0.35f;
             for (int i = 0; i < _villagers.Length; i++)
             {
                 Transform villager = _villagers[i];

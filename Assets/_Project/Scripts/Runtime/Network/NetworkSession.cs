@@ -66,6 +66,7 @@ namespace GoldTon.Network
         private volatile bool _running;
         private int _nextPeerId = 1;
         private int _localPlayerId;
+        private int _clientKnownPlayers = 1;
         private bool _isHost;
         private bool _isClient;
         private bool _joined;
@@ -88,7 +89,7 @@ namespace GoldTon.Network
 
         public int LocalPlayerId => _localPlayerId;
 
-        public int PlayerCount => 1 + _peers.Count;
+        public int PlayerCount => _isHost ? 1 + _peers.Count : (_isClient ? Mathf.Max(1, _clientKnownPlayers) : 1 + _peers.Count);
 
         public int RemoteAvatarCount => _avatars.Count;
 
@@ -246,6 +247,7 @@ namespace GoldTon.Network
             _isClient = false;
             _joined = false;
             _localPlayerId = 0;
+            _clientKnownPlayers = 1;
             _lastStatePayload = string.Empty;
             if (wasActive || _status != "Не подключено")
             {
@@ -387,6 +389,7 @@ namespace GoldTon.Network
                 SendWorldToPeer(sender);
                 SendHostStateToPeer(sender, true);
                 SetStatus($"Хост · игроков: {PlayerCount}");
+                BroadcastFromHost(-1, "PLAYERS|" + PlayerCount.ToString(CultureInfo.InvariantCulture));
                 return;
             }
 
@@ -440,6 +443,7 @@ namespace GoldTon.Network
 
                         if (_session != null && _session.NetApplyWorld(parts[2]))
                         {
+                            _clientKnownPlayers = Mathf.Max(2, _clientKnownPlayers);
                             _joined = true;
                             _tutorialApplied = false;
                             _session.NetFinishClientJoin();
@@ -448,6 +452,17 @@ namespace GoldTon.Network
                         else
                         {
                             SetStatus("Не удалось загрузить мир хоста");
+                        }
+                    }
+
+                    break;
+                case "PLAYERS":
+                    if (_isClient && parts.Length >= 2 && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int total))
+                    {
+                        _clientKnownPlayers = Mathf.Max(2, total);
+                        if (IsConnectedClient)
+                        {
+                            SetStatus($"В игре · игроков: {PlayerCount} · вы №{_localPlayerId + 1}");
                         }
                     }
 
@@ -725,6 +740,7 @@ namespace GoldTon.Network
             if (_isHost)
             {
                 SetStatus($"Хост · игроков: {PlayerCount}");
+                BroadcastFromHost(-1, "PLAYERS|" + PlayerCount.ToString(CultureInfo.InvariantCulture));
             }
         }
 
@@ -933,8 +949,9 @@ namespace GoldTon.Network
             AddPart(r, "StripeLow", PrimitiveType.Cube, new Vector3(0f, 1.07f, 0.105f), new Vector3(0.44f, 0.045f, 0.012f), helmet);
             AddPart(r, "Backpack", PrimitiveType.Cube, new Vector3(0f, 1.12f, -0.235f), new Vector3(0.33f, 0.38f, 0.15f), MakeAvatarMaterial(new Color(0.72f, 0.6f, 0.44f)));
             AddPart(r, "Head", PrimitiveType.Cube, new Vector3(0f, 1.58f, 0.01f), new Vector3(0.235f, 0.25f, 0.235f), skin);
-            AddPart(r, "EyeL", PrimitiveType.Cube, new Vector3(-0.055f, 1.61f, 0.13f), new Vector3(0.05f, 0.035f, 0.02f), MakeAvatarMaterial(Color.white));
-            AddPart(r, "EyeR", PrimitiveType.Cube, new Vector3(0.055f, 1.61f, 0.13f), new Vector3(0.05f, 0.035f, 0.02f), MakeAvatarMaterial(Color.white));
+            Material eyeWhite = MakeAvatarMaterial(new Color(0.78f, 0.76f, 0.7f));
+            AddPart(r, "EyeL", PrimitiveType.Cube, new Vector3(-0.055f, 1.61f, 0.13f), new Vector3(0.045f, 0.032f, 0.02f), eyeWhite);
+            AddPart(r, "EyeR", PrimitiveType.Cube, new Vector3(0.055f, 1.61f, 0.13f), new Vector3(0.045f, 0.032f, 0.02f), eyeWhite);
             AddPart(r, "PupilL", PrimitiveType.Cube, new Vector3(-0.055f, 1.61f, 0.142f), new Vector3(0.025f, 0.03f, 0.012f), boots);
             AddPart(r, "PupilR", PrimitiveType.Cube, new Vector3(0.055f, 1.61f, 0.142f), new Vector3(0.025f, 0.03f, 0.012f), boots);
             AddPart(r, "Helmet", PrimitiveType.Cube, new Vector3(0f, 1.76f, -0.01f), new Vector3(0.3f, 0.1f, 0.28f), helmet);

@@ -435,13 +435,14 @@
     right: 36px;
     top: 50%;
     margin-top: -40px;
-    width: 300px;
+    width: 340px;
     align-items: flex-end;
 }
 
 .toast {
     flex-direction: row;
     align-items: center;
+    max-width: 340px;
     margin-bottom: 9px;
     padding-top: 9px;
     padding-bottom: 9px;
@@ -454,9 +455,11 @@
 }
 
 .toast-text {
+    flex-shrink: 1;
     font-size: 18px;
     -unity-font-style: bold;
     color: #f2e9d4;
+    white-space: normal;
 }
 
 .toast-icon {
@@ -1634,3 +1637,8 @@
 }
 .net-actions { flex-direction: row; align-items: center; margin-top: 4px; }
 .net-btn { flex-grow: 1; flex-basis: 0; margin-right: 10px; height: 46px; font-size: 16px; }
+
+/* v2.9: live cinematic fly-through overlay (letterbox + captions in the black bars) */
+.cinema-overlay { position: absolute; left: 0; top: 0; right: 0; bottom: 0; display: none; }
+.cinema-overlay .film-eyebrow { position: absolute; left: 0; right: 0; top: 17px; -unity-text-align: upper-center; }
+.cinema-overlay .film-text { position: absolute; left: 0; right: 0; bottom: 18px; margin-top: 0; font-size: 27px; -unity-text-align: upper-center; }

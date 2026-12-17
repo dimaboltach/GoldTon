@@ -1841,7 +1841,7 @@ namespace GoldTon.UI
             Button continueButton = MakeButton("Продолжить", "btn-primary btn-lg", CloseScreen);
             continueButton.AddToClassList("menu-continue");
             top.Add(continueButton);
-            top.Add(Lbl("Сердце горы · v2.8", "menu-version"));
+            top.Add(Lbl("Сердце горы · v2.9", "menu-version"));
             window.Add(top);
 
             window.Add(Lbl("ЗВУК", "menu-section-title"));
@@ -2388,8 +2388,8 @@ namespace GoldTon.UI
 
         private VisualElement BuildIntroFilmOverlay()
         {
-            // Minimal film overlay: the cinematic camera shows the dry village; the UI is just a subtitle line and
-            // a small skip button (feedback 16.12.2026: no giant story cards, no voice).
+            // The film itself (live multi-shot camera fly-through) and its letterbox captions are drawn by HudView's
+            // cinema overlay; this layer only provides the small skip button and click-anywhere-to-skip.
             VisualElement layer = El("film-layer");
             layer.RegisterCallback<ClickEvent>(evt =>
             {
@@ -2398,25 +2398,11 @@ namespace GoldTon.UI
                     CloseScreen();
                 }
             });
-            if (_session == null || !_session.IntroVideoActive)
-            {
-                // Live fallback shot (no IntroFilm.mp4 available or batch tests): draw letterbox + caption in UI.
-                // When the rendered film plays, its letterbox and captions are already part of the video.
-                layer.Add(Decor("film-letterbox film-letterbox--top"));
-                layer.Add(Decor("film-letterbox film-letterbox--bottom"));
-                VisualElement caption = Decor("film-caption");
-                caption.Add(Lbl("АФРИКА · ДЕРЕВНЯ У ПОДНОЖИЯ ГОРЫ", "film-eyebrow"));
-                caption.Add(Lbl(IntroCaption1, "film-text"));
-                layer.Add(caption);
-            }
-
             Button skipButton = MakeButton("Пропустить (ESC)", "btn-sm film-skip", CloseScreen);
             skipButton.RegisterCallback<ClickEvent>(evt => evt.StopPropagation());
             layer.Add(skipButton);
             return layer;
         }
-
-        // ------------------------------------------------------------------ N: Co-op over LAN / IP
 
         private static string LocalIPv4()
         {
@@ -2438,7 +2424,7 @@ namespace GoldTon.UI
             return "127.0.0.1";
         }
 
-        private VisualElement BuildNetworkScreen()
+                private VisualElement BuildNetworkScreen()
         {
             NetworkSession net = _session.Network;
             VisualElement layer = El("overlay-layer");
@@ -2502,7 +2488,7 @@ namespace GoldTon.UI
             return layer;
         }
 
-        private VisualElement BuildGodScreen()
+                private VisualElement BuildGodScreen()
         {
             VisualElement layer = Decor("final-layer");
             VisualElement inner = Decor("god-inner");

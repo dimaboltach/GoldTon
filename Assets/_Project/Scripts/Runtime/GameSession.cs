@@ -65,15 +65,13 @@ namespace GoldTon
         private float _qaConvoyCountdown;
         private NetworkSession _network;
         private bool _introFilmActive;
-        private bool _introVideoActive;
-        private bool _finaleVideoActive;
-        private FilmPlayer _filmPlayer;
         private float _introFilmTime;
-        private const float IntroFilmSeconds = 6.5f;
+        private const float IntroFilmSeconds = 8.5f;
         private int _tutorialStep;
         private bool _finaleVillagePhaseStarted;
         private const float FinaleVillageSwitchSeconds = 3.8f;
-        private const float FinaleCutsceneSeconds = 9.0f;
+        private const float FinaleVillageShotSeconds = 9.5f;
+        private const float FinaleCutsceneSeconds = FinaleVillageSwitchSeconds + FinaleVillageShotSeconds;
         private int _backpackCount;
         private long _backpackGoldDg;
         private bool _crushActive;
@@ -186,9 +184,37 @@ namespace GoldTon
         public bool IsCutsceneActive => _finaleCutsceneActive;
         /// <summary>Intro film (dry village with sad villagers) is playing on the cinematic camera.</summary>
         public bool IntroFilmActive => _introFilmActive;
-        public bool IntroVideoActive => _introVideoActive;
         /// <summary>Any film on the cinematic camera is playing (intro film, finale village shot or its QA preview): the HUD hides.</summary>
         public bool IsFilmPlaying => _introFilmActive || (_finaleCutsceneActive && _finaleVillagePhaseStarted) || (_village != null && _village.IsPreviewActive);
+
+        /// <summary>Letterbox captions for the live cinematic fly-through films (no video files are shipped).</summary>
+        public bool IsCinemaOverlayVisible => _introFilmActive || (_finaleCutsceneActive && _finaleVillagePhaseStarted);
+
+        public string CinemaEyebrow => _introFilmActive ? "АФРИКА · ДЕРЕВНЯ У ПОДНОЖИЯ ГОРЫ" : "ФИНАЛ · ТРИ ФУРЫ УШЛИ";
+
+        public string CinemaCaption
+        {
+            get
+            {
+                if (_introFilmActive)
+                {
+                    float t = Mathf.Max(0f, _introFilmTime);
+                    if (t < 3.0f) return "Африка. Деревня без воды уже третий сезон.";
+                    if (t < 5.5f) return "Колодец сухой. А рядом — гора, в которой золото.";
+                    return "Контора «GoldTon» обещает воду. В обмен на золото.";
+                }
+
+                if (_finaleCutsceneActive && _finaleVillagePhaseStarted)
+                {
+                    float t = Mathf.Max(0f, (FinaleCutsceneSeconds - _finaleCutsceneRemaining) - FinaleVillageSwitchSeconds);
+                    if (t < 3.0f) return "Три фуры ушли на север. В деревню пришла вода.";
+                    if (t < 6.0f) return "Вода вернулась в деревню.";
+                    return "«Золото — колонизаторам. Вода — вам. Гора снова моя».";
+                }
+
+                return string.Empty;
+            }
+        }
         public float IntroFilmProgress => _introFilmActive ? Mathf.Clamp01(_introFilmTime / IntroFilmSeconds) : 1f;
         /// <summary>Step of the small coach-mark tip (0 pick controls, 1 backpack, 2 keys, 3 money, 4 all done).</summary>
         public int TutorialStep => _tutorialStep;
@@ -686,8 +712,6 @@ namespace GoldTon
             _godRestored = true;
             _pendingGodRestore = false;
             _yard?.ResetConvoy();
-            _finaleVideoActive = false;
-            _filmPlayer?.Stop();
             _village?.EndCinematic();
             ToastRequested?.Invoke("Бог снова собрал гору — копай дальше", ToastKind.Gold);
             SaveNow(false);
@@ -748,32 +772,9 @@ namespace GoldTon
             CancelModes();
             NotifyMenuOpen(true);
             _walker?.UnlockCursor();
-            // Prefer the rendered film (StreamingAssets/Films/IntroFilm.mp4); otherwise fall back to the live camera shot.
-            bool video = _filmPlayer != null && _filmPlayer.TryPlay("IntroFilm.mp4", _playerCamera);
-            _introVideoActive = video;
-            if (video)
-            {
-                _village.EndCinematic();
-            }
-            else
-            {
-                _village.BeginIntroShot(_playerCamera);
-            }
-
+            // Live multi-shot camera fly-through of the village film set (dry well, waiting villagers, face close-up).
+            _village.BeginIntroShot(_playerCamera);
             IntroFilmStarted?.Invoke();
-        }
-
-        private void OnFilmFinished()
-        {
-            if (_introFilmActive && _introVideoActive)
-            {
-                FinishIntroFilm();
-            }
-            else if (_finaleCutsceneActive && _finaleVideoActive)
-            {
-                _finaleVideoActive = false;
-                CompleteFinaleCutscene();
-            }
         }
 
         /// <summary>Called when the intro film ends or is skipped: returns the camera to the player and shows the first tip.</summary>
@@ -782,12 +783,6 @@ namespace GoldTon
             if (!_introFilmActive && _introSeen)
             {
                 return;
-            }
-
-            if (_introVideoActive)
-            {
-                _introVideoActive = false;
-                _filmPlayer?.Stop();
             }
 
             _introFilmActive = false;
@@ -897,12 +892,6 @@ namespace GoldTon
         {
             if (_finaleCutsceneActive)
             {
-                if (_finaleVideoActive)
-                {
-                    _finaleVideoActive = false;
-                    _filmPlayer?.Stop();
-                }
-
                 if (!_finaleVillagePhaseStarted)
                 {
                     _finaleVillagePhaseStarted = true;
@@ -929,12 +918,6 @@ namespace GoldTon
             }
 
             _finaleSeen = true;
-            if (_finaleVideoActive)
-            {
-                _finaleVideoActive = false;
-                _filmPlayer?.Stop();
-            }
-
             if (_finaleVillagePhaseStarted)
             {
                 _village?.SetWaterInstant();
@@ -1068,7 +1051,16 @@ namespace GoldTon
             int crownIndex = slot == ActiveSkills.SlotSpeed ? 4 : slot == ActiveSkills.SlotSense ? 9 : 14;
             if (!_progression.IsCrownLearned(crownIndex))
             {
-                ToastRequested?.Invoke("Венец ещё не открыт — вложите 5 очков в ветку (K)", ToastKind.Default);
+                // Short, accurate hint that fits the toast panel (feedback 17.12.2026: the old line was cut off and
+                // mentioned 5 points, though a crown needs 4 branch ranks + 1 point).
+                SkillNodeDef crownDef = PlayerProgression.GetSkillDef(crownIndex);
+                int crownNeed = PlayerProgression.CrownRequirementForBranch(_balance);
+                int branchHave = _progression.BranchPoints(crownDef.Branch);
+                string branchName = PlayerProgression.BranchNames[crownDef.Branch];
+                string text = branchHave >= crownNeed
+                    ? $"«{crownDef.Name}» готов: вложите 1 очко в ветку «{branchName}» (K)"
+                    : $"«{crownDef.Name}» не открыт · в ветке «{branchName}» рангов: {Mathf.Min(branchHave, crownNeed)} из {crownNeed} (K)";
+                ToastRequested?.Invoke(text, ToastKind.Default);
                 return false;
             }
 
@@ -1528,11 +1520,18 @@ namespace GoldTon
         /// <summary>Client: after the world snapshot arrived, stop being a single-player host-like session.</summary>
         public void NetFinishClientJoin()
         {
-            if (_introFilmActive)
+            _introFilmActive = false;
+
+            // A joining client spawns next to the host (not inside them): host faces the mountain, clients stand a
+            // little ahead-left / ahead-right so nobody stares into another miner's face on connect.
+            if (_walker != null)
             {
-                _introVideoActive = false;
-                _introFilmActive = false;
-                _filmPlayer?.Stop();
+                int id = _network != null ? Mathf.Max(0, _network.LocalPlayerId) : 0;
+                Vector3 offset = id == 1 ? new Vector3(-1.4f, 0f, 3.2f)
+                    : id == 2 ? new Vector3(1.6f, 0f, 3.4f)
+                    : id == 3 ? new Vector3(0f, 0f, 5.0f)
+                    : Vector3.zero;
+                _walker.RestorePose(_respawnPosition + offset, _respawnYaw, 0f);
             }
 
             _village?.EndCinematic();
@@ -1540,8 +1539,6 @@ namespace GoldTon
             _tutorialStep = 4;
             _pendingGodRestore = false;
             _finaleCutsceneActive = false;
-            _finaleVideoActive = false;
-            _filmPlayer?.Stop();
             TutorialChanged?.Invoke();
             ProgressChanged?.Invoke();
             CoopStateChanged?.Invoke();
@@ -1626,13 +1623,6 @@ namespace GoldTon
             }
 
             _saveStore = new SaveStore();
-            _filmPlayer = GetComponent<FilmPlayer>();
-            if (_filmPlayer == null)
-            {
-                _filmPlayer = gameObject.AddComponent<FilmPlayer>();
-            }
-
-            _filmPlayer.Finished += OnFilmFinished;
             _network = GetComponent<NetworkSession>();
             if (_network == null)
             {
@@ -1640,6 +1630,7 @@ namespace GoldTon
             }
 
             _network.Configure(this);
+            _network.Changed += OnNetworkChanged;
             _progression.Changed += OnProgressionChanged;
             _progression.LevelGained += OnLevelGained;
             _progression.UpgradePurchased += OnUpgradePurchased;
@@ -1672,9 +1663,28 @@ namespace GoldTon
             LoadSavedGame();
         }
 
+        private void OnNetworkChanged()
+        {
+            // Network status changes (connecting / failed / connected / players count) refresh the open co-op window live.
+            CoopStateChanged?.Invoke();
+        }
+
         private void Start()
         {
             TryApplyQaPose();
+
+            // QA / quick co-op launch: -coopHost hosts on the default port, -coopJoin <ip> joins that host.
+            string[] coopArgs = Environment.GetCommandLineArgs();
+            if (Array.IndexOf(coopArgs, "-coopHost") >= 0)
+            {
+                _network?.StartHost(NetworkSession.DefaultPort);
+            }
+
+            int coopJoinIndex = Array.IndexOf(coopArgs, "-coopJoin");
+            if (coopJoinIndex >= 0 && coopJoinIndex + 1 < coopArgs.Length)
+            {
+                _network?.Join(coopArgs[coopJoinIndex + 1], NetworkSession.DefaultPort);
+            }
 
             if (_playerTools != null)
             {
@@ -1700,7 +1710,8 @@ namespace GoldTon
                 // QA: force the intro film even when the save already knows it.
                 BeginIntroFilm();
             }
-            else if (Array.IndexOf(args, "-skipIntro") >= 0 || Array.IndexOf(args, "-finalScreen") >= 0 || Array.IndexOf(args, "-qaGod") >= 0)
+            else if (Array.IndexOf(args, "-skipIntro") >= 0 || Array.IndexOf(args, "-finalScreen") >= 0 || Array.IndexOf(args, "-qaGod") >= 0
+                || Array.IndexOf(args, "-coopHost") >= 0 || Array.IndexOf(args, "-coopJoin") >= 0)
             {
                 _introSeen = true;
                 _tutorialStep = 4;
@@ -1800,8 +1811,7 @@ namespace GoldTon
             if (_introFilmActive)
             {
                 _introFilmTime += Time.unscaledDeltaTime;
-                // A video film ends by its VideoPlayer event; the timeout only rescues a stuck player.
-                if ((!_introVideoActive && _introFilmTime >= IntroFilmSeconds) || (_introVideoActive && _introFilmTime >= 40f))
+                if (_introFilmTime >= IntroFilmSeconds)
                 {
                     FinishIntroFilm();
                 }
@@ -1813,25 +1823,14 @@ namespace GoldTon
                 _playTimeSeconds += dt;
                 if (_finaleCutsceneActive)
                 {
-                    if (!_finaleVideoActive)
-                    {
-                        _finaleCutsceneRemaining -= dt;
-                    }
-
+                    _finaleCutsceneRemaining -= dt;
                     float elapsed = _finaleCutsceneTotal - _finaleCutsceneRemaining;
                     if (!_finaleVillagePhaseStarted && elapsed >= FinaleVillageSwitchSeconds)
                     {
-                        // Phase 2: the film cuts from the leaving convoy to the village. The rendered FinaleFilm.mp4
-                        // plays on the film camera when available (real water, jumping villagers, God); otherwise the
-                        // live cinematic camera shot is used as a fallback.
+                        // Phase 2: live multi-shot fly-through of the village film set — wide shot while the well fills,
+                        // medium shot of the joyful villagers, then the hero shot with God above the roofs.
                         _finaleVillagePhaseStarted = true;
-                        bool video = _filmPlayer != null && _filmPlayer.TryPlay("FinaleFilm.mp4", _playerCamera);
-                        _finaleVideoActive = video;
-                        if (!video)
-                        {
-                            _village?.BeginFinaleShot(_playerCamera);
-                        }
-
+                        _village?.BeginFinaleShot(_playerCamera);
                         EffectsChanged?.Invoke();
                         ToastRequested?.Invoke("Вода вернулась в деревню", ToastKind.Default);
                     }
@@ -1842,7 +1841,7 @@ namespace GoldTon
                         _walker.LookTowards(new Vector3(0.6f, 1.4f, -39f), 70f * dt);
                     }
 
-                    if (_finaleCutsceneRemaining <= 0f && !_finaleVideoActive)
+                    if (_finaleCutsceneRemaining <= 0f)
                     {
                         CompleteFinaleCutscene();
                     }
