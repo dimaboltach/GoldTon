@@ -1841,7 +1841,7 @@ namespace GoldTon.UI
             Button continueButton = MakeButton("Продолжить", "btn-primary btn-lg", CloseScreen);
             continueButton.AddToClassList("menu-continue");
             top.Add(continueButton);
-            top.Add(Lbl("Сердце горы · v2.9", "menu-version"));
+            top.Add(Lbl("Сердце горы · v2.10", "menu-version"));
             window.Add(top);
 
             window.Add(Lbl("ЗВУК", "menu-section-title"));
@@ -2381,7 +2381,7 @@ namespace GoldTon.UI
             content.Add(Lbl("БОГ", "almanac-section"));
             content.Add(Lbl("• Вскроешь Сердце горы — Бог проснётся и один раз восстановит гору целиком: породу, жилы, кристаллы, пещеры, Сердце и самородки. Прогресс, инструменты и деньги остаются.\n• После эпилога нажми «Играть ещё» — Бог восстановит гору ещё раз, и можно копать дальше без целей.", "almanac-p"));
             content.Add(Lbl("УПРАВЛЕНИЕ", "almanac-section"));
-            content.Add(Lbl("WASD — идти · ПРОБЕЛ — прыжок (в воздухе сохраняется инерция) · CTRL / C — присесть\nЛКМ — удар / подобрать · ПКМ — замах кирки (держать до кольца, отпустить — удар)\n1–7 — инструменты · E — дробилка · Q / F / R — венцы · TAB — снаряжение · K — навыки · J — задания · H — справочник · ESC — меню", "almanac-p"));
+            content.Add(Lbl("WASD — идти · ПРОБЕЛ — прыжок (в воздухе сохраняется инерция) · CTRL / C — присесть\nЛКМ — удар / подобрать · ПКМ — замах кирки (держать до кольца, отпустить — удар)\n1–7 или колесо мыши — инструменты · E — дробилка · Q / F / R — венцы · TAB — снаряжение · K — навыки · J — задания · H — справочник · ESC — меню", "almanac-p"));
         }
 
         // ------------------------------------------------------------------ Intro: story cards

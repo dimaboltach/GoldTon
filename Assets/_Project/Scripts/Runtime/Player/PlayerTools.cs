@@ -91,6 +91,9 @@ namespace GoldTon.Player
         private InputAction _fAction;
         private InputAction _rAction;
         private InputAction _interactAction;
+        private InputAction _scrollAction;
+        private float _wheelCooldown;
+        private bool _waitForSecondaryRelease;
         private readonly HudDraft _draft = new HudDraft();
         private float _cycleTimer;
         private float _dynamiteCooldown;
@@ -143,12 +146,14 @@ namespace GoldTon.Player
             _fAction = new InputAction("CrownSense", InputActionType.Button, "<Keyboard>/f");
             _rAction = new InputAction("CrownBreath", InputActionType.Button, "<Keyboard>/r");
             _interactAction = new InputAction("Interact", InputActionType.Button, "<Keyboard>/e");
+            _scrollAction = new InputAction("ScrollTool", InputActionType.Value, "<Mouse>/scroll");
             _primaryAction.Enable();
             _secondaryAction.Enable();
             _qAction.Enable();
             _fAction.Enable();
             _rAction.Enable();
             _interactAction.Enable();
+            _scrollAction.Enable();
         }
 
         private void OnDestroy()
@@ -174,6 +179,8 @@ namespace GoldTon.Player
             _interactAction?.Disable();
             _rAction?.Dispose();
             _interactAction?.Dispose();
+            _scrollAction?.Disable();
+            _scrollAction?.Dispose();
         }
 
         public void Tick(float deltaTime)
@@ -197,7 +204,7 @@ namespace GoldTon.Player
                 return;
             }
 
-            HandleHotkeys();
+            HandleHotkeys(deltaTime);
             TickCrusher();
 
             if (_session.SelectedTool == ToolId.Dynamite)
@@ -283,13 +290,29 @@ namespace GoldTon.Player
             }
         }
 
-        private void HandleHotkeys()
+        private void HandleHotkeys(float deltaTime)
         {
             for (int i = 0; i < _slotActions.Length; i++)
             {
                 if (_slotActions[i].WasPressedThisFrame())
                 {
                     PressSlot((ToolId)i);
+                }
+            }
+
+            if (_wheelCooldown > 0f)
+            {
+                _wheelCooldown = Mathf.Max(0f, _wheelCooldown - deltaTime);
+            }
+
+            // Mouse wheel switches to the next / previous unlocked tool (feedback 17.12.2026: wheel did nothing).
+            if (_scrollAction != null)
+            {
+                float scrollY = _scrollAction.ReadValue<Vector2>().y;
+                if (Mathf.Abs(scrollY) > 0.01f && _wheelCooldown <= 0f)
+                {
+                    CycleTool(scrollY > 0f ? 1 : -1);
+                    _wheelCooldown = 0.09f;
                 }
             }
 
@@ -325,6 +348,24 @@ namespace GoldTon.Player
                 case ToolId.Dynamite: _session.Notify(MessageDynamiteLocked); break;
                 case ToolId.Drill: _session.Notify(MessageDrillLocked); break;
                 case ToolId.Cutter: _session.Notify(MessageCutterLocked); break;
+            }
+        }
+
+        /// <summary>Selects the next (+1) or previous (-1) unlocked tool, wrapping around the 7 slots.</summary>
+        private void CycleTool(int direction)
+        {
+            int count = ToolCatalog.ToolCount;
+            int current = (int)_session.SelectedTool;
+            for (int step = 1; step <= count; step++)
+            {
+                int index = ((current + (direction * step)) % count + count) % count;
+                ToolId tool = (ToolId)index;
+                if (_session.IsToolUnlocked(tool))
+                {
+                    _cycleTimer = 0f;
+                    _session.SelectTool(tool);
+                    return;
+                }
             }
         }
 
@@ -495,49 +536,58 @@ namespace GoldTon.Player
             bool chargingRow = false;
             if (tool == ToolId.Pick)
             {
-                if (_secondaryAction.IsPressed() && _heavyCooldown > 0f)
+                bool secondaryHeld = _secondaryAction.IsPressed();
+                if (_heavyCooldown > 0f)
                 {
-                    // Heavy swing cooldown: the ring refills and the timer shows how long until the next wind-up.
+                    // Heavy swing cooldown (feedback 17.12.2026): RMB is ignored completely during the cooldown —
+                    // no wind-up, no charge ring, no pickaxe lean. A button still held when the cooldown runs out
+                    // must be released and pressed again, so you can never pre-hold RMB through the cooldown.
                     CancelPickCharge();
-                    _cycleTimer = 0f;
-                    _draft.IsRing = true;
-                    _draft.RingProgress = HeavyCooldownProgress;
-                    _draft.SetSimpleRow(new HudHintRow(HudHintSegment.PlainText($"Тяжёлый замах перезаряжается: {Mathf.CeilToInt(_heavyCooldown)} с")));
-                    return;
+                    if (secondaryHeld)
+                    {
+                        _waitForSecondaryRelease = true;
+                    }
                 }
-
-                if (_secondaryAction.IsPressed())
+                else
                 {
-                    _chargingPick = true;
-                    _pickCharge = Mathf.Min(ToolCatalog.PickChargeSeconds, _pickCharge + deltaTime);
-                    _cycleTimer = 0f;
-                    if (_viewTools != null)
+                    if (!secondaryHeld)
                     {
-                        _viewTools.ChargeProgress = PickChargeProgress;
+                        _waitForSecondaryRelease = false;
                     }
 
-                    if (_walker != null)
+                    if (secondaryHeld && !_waitForSecondaryRelease)
                     {
-                        _walker.ActionSpeedMultiplier = ToolCatalog.ChargeWalkMultiplier;
-                    }
+                        _chargingPick = true;
+                        _pickCharge = Mathf.Min(ToolCatalog.PickChargeSeconds, _pickCharge + deltaTime);
+                        _cycleTimer = 0f;
+                        if (_viewTools != null)
+                        {
+                            _viewTools.ChargeProgress = PickChargeProgress;
+                        }
 
-                    _draft.IsRing = true;
-                    _draft.RingProgress = PickChargeProgress;
-                    bool full = _pickCharge >= ToolCatalog.PickChargeSeconds - 0.02f;
-                    _draft.SetSimpleRow(new HudHintRow(HudHintSegment.KeyText("ПКМ", full ? "заряд полон — отпустите: тяжёлый удар" : "замах… держите до полного кольца")));
-                    chargingRow = true;
-                }
-                else if (_chargingPick)
-                {
-                    bool full = _pickCharge >= ToolCatalog.PickChargeSeconds - 0.02f;
-                    CancelPickCharge();
-                    _cycleTimer = 0f;
-                    if (full)
+                        if (_walker != null)
+                        {
+                            _walker.ActionSpeedMultiplier = ToolCatalog.ChargeWalkMultiplier;
+                        }
+
+                        _draft.IsRing = true;
+                        _draft.RingProgress = PickChargeProgress;
+                        bool full = _pickCharge >= ToolCatalog.PickChargeSeconds - 0.02f;
+                        _draft.SetSimpleRow(new HudHintRow(HudHintSegment.KeyText("ПКМ", full ? "заряд полон — отпустите: тяжёлый удар" : "замах… держите до полного кольца")));
+                        chargingRow = true;
+                    }
+                    else if (_chargingPick)
                     {
-                        PerformPickStrike(aim, true);
-                    }
+                        bool full = _pickCharge >= ToolCatalog.PickChargeSeconds - 0.02f;
+                        CancelPickCharge();
+                        _cycleTimer = 0f;
+                        if (full)
+                        {
+                            PerformPickStrike(aim, true);
+                        }
 
-                    return;
+                        return;
+                    }
                 }
             }
 
@@ -546,10 +596,16 @@ namespace GoldTon.Player
                 switch (tool)
                 {
                     case ToolId.Pick:
-                        _draft.SetSimpleRow(new HudHintRow(HudHintSegment.KeyText("ЛКМ", "удар"), HudHintSegment.Separator("·"), HudHintSegment.KeyText("ПКМ", "замах")));
                         if (_heavyCooldown > 0f)
                         {
-                            _draft.Rows.Add(new HudHintRow(HudHintSegment.PlainText($"Тяжёлый замах перезаряжается: {Mathf.CeilToInt(_heavyCooldown)} с")));
+                            // No charge ring during the cooldown: only the timer text, so nothing looks like a wind-up.
+                            _draft.IsRing = false;
+                            _draft.SetSimpleRow(new HudHintRow(HudHintSegment.PlainText($"Тяжёлый замах перезаряжается: {Mathf.CeilToInt(_heavyCooldown)} с")));
+                            _draft.Rows.Add(new HudHintRow(HudHintSegment.KeyText("ЛКМ", "удар")));
+                        }
+                        else
+                        {
+                            _draft.SetSimpleRow(new HudHintRow(HudHintSegment.KeyText("ЛКМ", "удар"), HudHintSegment.Separator("·"), HudHintSegment.KeyText("ПКМ", "замах")));
                         }
 
                         break;
@@ -790,6 +846,7 @@ namespace GoldTon.Player
         private void ResetTransient()
         {
             _cycleTimer = 0f;
+            _waitForSecondaryRelease = false;
             _pickupTarget = null;
             _pickupProgressSeconds = 0f;
             CancelPickCharge();

@@ -89,7 +89,7 @@ namespace GoldTon.Editor
 
             PlayerSettings.productName = "Сердце горы";
             PlayerSettings.companyName = "GoldTon";
-            PlayerSettings.bundleVersion = "2.9.0";
+            PlayerSettings.bundleVersion = "2.10.0";
 
             BalanceConfig balance = EnsureBalanceConfig();
             Dictionary<string, Material> materials = EnsureMaterials();
@@ -216,8 +216,8 @@ namespace GoldTon.Editor
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
             RenderSettings.fogColor = new Color(0.78f, 0.82f, 0.8f);
-            RenderSettings.fogStartDistance = 70f;
-            RenderSettings.fogEndDistance = 280f;
+            RenderSettings.fogStartDistance = 88f;
+            RenderSettings.fogEndDistance = 340f;
             RenderSettings.defaultReflectionMode = DefaultReflectionMode.Skybox;
             RenderSettings.reflectionIntensity = 0.55f;
             return light;
@@ -231,16 +231,13 @@ namespace GoldTon.Editor
             Vector3 dirtCenter = WorldPos(-5.5f, -9.4f);
             CreateBox(parent, "CampDirt", new Vector3(dirtCenter.x, 0.004f, dirtCenter.z), new Vector3(11f * WorldScale, 0.008f, 6.2f * WorldScale), materials["PathDirt"], false);
 
-            // Distant silhouette hills (skyline only, no colliders).
-            (float x, float z, float h, float yaw)[] hills =
-            {
-                (-140f, 152f, 56f, 20f), (132f, 164f, 62f, 140f), (178f, 8f, 48f, 260f), (-174f, 0f, 46f, 80f), (12f, 192f, 70f, 310f)
-            };
-            for (int i = 0; i < hills.Length; i++)
-            {
-                var hill = hills[i];
-                PlaceModel(parent, KenneyModelFolder + "rock_largeA.fbx", "FarHill_" + i, new Vector3(hill.x, 0f, hill.z), hill.h, hill.yaw, palette, materials["FarHill"]);
-            }
+            // Far scenery (feedback 17.12.2026: «вдалеке пусто, как маленький рабочий участок»): instead of a flat
+            // meadow with five isolated rocks, BackdropView procedurally builds low-poly rolling hills covered in
+            // conifer / broadleaf / autumn forest, a ring of snow-capped mountain massifs, a waterfall cliff with a
+            // river and lake, and slowly drifting clouds — all outside the play-area walls, with no colliders.
+            var backdropObject = new GameObject("Backdrop");
+            backdropObject.transform.SetParent(parent, false);
+            backdropObject.AddComponent<BackdropView>().Configure(BackdropMaterials(materials));
 
             // Invisible play-area boundary (x -40..40, z -38..54): a wide meadow around the big mountain.
             CreateInvisibleWall(parent, "Boundary_West", new Vector3(-40f, 5f, 8f), new Vector3(1f, 12f, 94f), Quaternion.identity);
@@ -1189,15 +1186,16 @@ namespace GoldTon.Editor
         private static GameObject BuildPickViewModel(Transform pivot, Dictionary<string, Material> m, int layer)
         {
             // Quaternius «Pickaxe Wood» (CC0, poly.pizza): wooden handle + curved double-horn head, original atlas.
-            // Held straight ahead, the Minecraft way (feedback 17.12.2026: «чтобы она смотрела прямо, а не в бок»):
-            // the shaft lies in the camera's forward/up plane (no sideways lean), so the handle comes up from the
-            // bottom-right toward the centre and the head faces the camera squarely with both horns level left/right.
+            // Held straight ahead with the pick tip pointing forward into the target (feedback 17.12.2026: «кирка
+            // должна смотреть остриём вперёд, на 90 градусов повернуть»): the shaft lies in the camera's forward/up
+            // plane and the head is rolled 90° about it, so the horns lie in that same vertical plane (one horn
+            // toward the player, one forward) and the flat of the head faces sideways like a real over-the-shoulder pick.
             // The pose is computed in camera space and converted into the shoulder pivot's local space.
             GameObject root = NewModelRoot(pivot, "Pick", Vector3.zero, Vector3.zero);
             Vector3 shaft = new Vector3(0f, 0.62f, 0.785f).normalized;            // handle axis: butt -> head, straight ahead
-            Vector3 horns = new Vector3(1f, 0f, 0f);                              // horns strictly along the camera's right axis
+            Vector3 horns = new Vector3(0f, 0.785f, -0.62f);                      // rolled 90°: horns point back/forward, tip forward
             horns = (horns - (Vector3.Dot(horns, shaft) * shaft)).normalized;
-            Vector3 headNormal = Vector3.Cross(shaft, horns);                     // flat of the head faces the camera
+            Vector3 headNormal = Vector3.Cross(shaft, horns);                     // flat of the head faces sideways
             Quaternion cameraRotation = Quaternion.LookRotation(headNormal, shaft);
             Vector3 buttInCamera = new Vector3(0.28f, -0.47f, 0.40f);
             Quaternion pivotRotation = pivot.localRotation;
@@ -1583,6 +1581,22 @@ namespace GoldTon.Editor
             materials["PathDirt"] = CreateLitFlat("PathDirt", "#A38E68", 0f, 0.06f);
             materials["FarHill"] = CreateLitFlat("FarHill", "#7E8E80", 0f, 0.04f);
 
+            // Procedural far-scenery palette (BackdropView): hills, forest, snow-capped mountains, waterfall, lake, clouds.
+            materials["BackdropGrass"] = CreateLitFlat("BackdropGrass", "#7FA35E", 0f, 0.04f);
+            materials["BackdropGrassDark"] = CreateLitFlat("BackdropGrassDark", "#5C8752", 0f, 0.04f);
+            materials["BackdropRock"] = CreateLitFlat("BackdropRock", "#8B949E", 0f, 0.05f);
+            materials["BackdropRockDark"] = CreateLitFlat("BackdropRockDark", "#6D7887", 0f, 0.05f);
+            materials["BackdropSnow"] = CreateLitFlat("BackdropSnow", "#F1F5F8", 0f, 0.1f, 1f, new Color(0.10f, 0.12f, 0.15f));
+            materials["BackdropTrunk"] = CreateLitFlat("BackdropTrunk", "#6E4B36", 0f, 0.04f);
+            materials["BackdropFoliageDark"] = CreateLitFlat("BackdropFoliageDark", "#3F6D4A", 0f, 0.04f);
+            materials["BackdropFoliageLight"] = CreateLitFlat("BackdropFoliageLight", "#5E9150", 0f, 0.04f);
+            materials["BackdropFoliageFall"] = CreateLitFlat("BackdropFoliageFall", "#D29A43", 0f, 0.04f);
+            materials["BackdropWater"] = CreateLitFlat("BackdropWater", "#4FAAD8", 0.15f, 0.85f, 1f, new Color(0.10f, 0.36f, 0.5f));
+            materials["BackdropWaterfall"] = CreateLitFlat("BackdropWaterfall", "#D4EDF7", 0.2f, 0.8f, 1f, new Color(0.24f, 0.44f, 0.54f));
+            materials["BackdropFoam"] = CreateLitFlat("BackdropFoam", "#FFFFFF", 0.1f, 0.5f, 1f, new Color(0.5f, 0.56f, 0.6f));
+            materials["BackdropCloud"] = CreateLitFlat("BackdropCloud", "#F8FAFC", 0.05f, 0.1f, 1f, new Color(0.55f, 0.58f, 0.62f));
+            materials["BackdropShore"] = CreateLitFlat("BackdropShore", "#C9B585", 0f, 0.04f);
+
             // Mountain strata (submesh materials 1..9): flat low-poly colours, ore and the Heart glow softly.
             materials["RockSoil"] = CreateLitFlat("RockSoil", "#70543A", 0f, 0.06f);
             materials["RockSandstone"] = CreateLitFlat("RockSandstone", "#C6A35E", 0f, 0.08f);
@@ -1670,6 +1684,18 @@ namespace GoldTon.Editor
 
             AssetDatabase.SaveAssets();
             return materials;
+        }
+
+        /// <summary>Material order expected by BackdropView (MatGrass .. MatShore).</summary>
+        private static Material[] BackdropMaterials(Dictionary<string, Material> materials)
+        {
+            return new[]
+            {
+                materials["BackdropGrass"], materials["BackdropGrassDark"], materials["BackdropRock"], materials["BackdropRockDark"],
+                materials["BackdropSnow"], materials["BackdropTrunk"], materials["BackdropFoliageDark"], materials["BackdropFoliageLight"],
+                materials["BackdropFoliageFall"], materials["BackdropWater"], materials["BackdropWaterfall"], materials["BackdropFoam"],
+                materials["BackdropCloud"], materials["BackdropShore"]
+            };
         }
 
         private static Dictionary<string, Material> BuildPalette(Dictionary<string, Material> materials)

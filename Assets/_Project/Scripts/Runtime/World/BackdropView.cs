@@ -1,0 +1,1173 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace GoldTon.World
+{
+    /// <summary>
+    /// Far scenery that makes the valley feel alive (feedback 17.12.2026: «вдалеке пусто, как маленький рабочий участок»):
+    /// a procedural low-poly ring of rolling hills covered in detailed conifer / broadleaf / autumn forest, a ring of
+    /// snow-capped mountain massifs on the horizon, a waterfall cliff east of the camp with a river and a lake, and
+    /// slowly drifting clouds. Everything is generated once at startup into a few combined flat-shaded meshes
+    /// (submeshes = materials); it sits outside the invisible play-area walls and has no colliders.
+    /// </summary>
+    public sealed class BackdropView : MonoBehaviour
+    {
+        // Material indices (must match Act01SceneBuilder.BackdropMaterials order).
+        public const int MatGrass = 0;
+        public const int MatGrassDark = 1;
+        public const int MatRock = 2;
+        public const int MatRockDark = 3;
+        public const int MatSnow = 4;
+        public const int MatTrunk = 5;
+        public const int MatFoliageDark = 6;
+        public const int MatFoliageLight = 7;
+        public const int MatFoliageFall = 8;
+        public const int MatWater = 9;
+        public const int MatWaterfall = 10;
+        public const int MatFoam = 11;
+        public const int MatCloud = 12;
+        public const int MatShore = 13;
+        public const int MaterialCount = 14;
+
+        [SerializeField] private Material[] _materials = new Material[MaterialCount];
+
+        // Play area rectangle (the invisible walls); everything outside it is backdrop.
+        private const float PlayMinX = -41f, PlayMaxX = 41f, PlayMinZ = -39f, PlayMaxZ = 55f;
+        private const float WaterLevel = 0.55f;
+        private const float ValleyFloor = -1.9f;
+
+        // Terrain grid extents.
+        private const float TerrainMinX = -330f, TerrainMaxX = 330f, TerrainMinZ = -335f, TerrainMaxZ = 345f;
+        private const int TerrainCellsX = 106;
+        private const int TerrainCellsZ = 108;
+
+        // Waterfall cliff (east of the camp) and the river / lake flowing south from it.
+        private static readonly Vector2 CliffCenter = new Vector2(86f, 8f);
+        private const float CliffRadius = 28f;
+        private const float CliffHeight = 38f;
+        private const float CliffBaseY = -1.5f;
+        private const float PoolRadius = 6.6f;
+        private static readonly Vector2 LakeCenter = new Vector2(42f, -68f);
+        private const float LakeRadiusX = 23f;
+        private const float LakeRadiusZ = 15f;
+
+        private struct Massif
+        {
+            public float X, Z, H, R, Snow;
+            public int Seed;
+        }
+
+        // Background mountain massifs: ring of peaks around the valley (north is tallest, south stays lower for the sun).
+        private static readonly Massif[] Massifs =
+        {
+            new Massif { X = -128f, Z = 168f, H = 78f, R = 96f, Seed = 11, Snow = 0.56f },
+            new Massif { X = -30f, Z = 182f, H = 96f, R = 112f, Seed = 23, Snow = 0.54f },
+            new Massif { X = 76f, Z = 174f, H = 80f, R = 98f, Seed = 37, Snow = 0.57f },
+            new Massif { X = 160f, Z = 132f, H = 66f, R = 88f, Seed = 41, Snow = 0.60f },
+            new Massif { X = 201f, Z = 38f, H = 58f, R = 82f, Seed = 53, Snow = 0.62f },
+            new Massif { X = 172f, Z = -92f, H = 52f, R = 84f, Seed = 67, Snow = 0.64f },
+            new Massif { X = 104f, Z = -168f, H = 60f, R = 90f, Seed = 71, Snow = 0.62f },
+            new Massif { X = 16f, Z = -196f, H = 46f, R = 92f, Seed = 83, Snow = 0.68f },
+            new Massif { X = -74f, Z = -188f, H = 54f, R = 90f, Seed = 97, Snow = 0.65f },
+            new Massif { X = -158f, Z = -122f, H = 58f, R = 86f, Seed = 101, Snow = 0.63f },
+            new Massif { X = -198f, Z = -18f, H = 66f, R = 88f, Seed = 113, Snow = 0.60f },
+            new Massif { X = -166f, Z = 88f, H = 72f, R = 92f, Seed = 127, Snow = 0.58f }
+        };
+
+        private static readonly Vector3[] Octa =
+        {
+            new Vector3(1f, 0f, 0f), new Vector3(-1f, 0f, 0f), new Vector3(0f, 1f, 0f),
+            new Vector3(0f, -1f, 0f), new Vector3(0f, 0f, 1f), new Vector3(0f, 0f, -1f)
+        };
+
+        private static readonly int[] OctaFaces =
+        {
+            0, 2, 4, 4, 2, 1, 1, 2, 5, 5, 2, 0,
+            0, 3, 4, 4, 3, 1, 1, 3, 5, 5, 3, 0
+        };
+
+        private Vector2 _fallDir;
+        private float _fallTheta;
+        private Vector2 _poolCenter;
+        private Vector2[] _riverSamples = new Vector2[0];
+
+        // Waterfall ribbon samples (for the flow animation).
+        private const int FallSamples = 49;
+        private readonly Vector3[] _fallCenters = new Vector3[FallSamples];
+        private readonly Vector3[] _fallOutward = new Vector3[FallSamples];
+        private readonly Vector3[] _fallRights = new Vector3[FallSamples];
+        private readonly float[] _fallHalfWidths = new float[FallSamples];
+
+        private const int FlowBands = 6;
+        private const int FlowSegments = 4;
+        private Vector3[] _flowVerts;
+        private Mesh _flowMesh;
+        private Transform _cloudsRoot;
+        private float _flowTime;
+        private bool _built;
+
+        public void Configure(Material[] materials)
+        {
+            _materials = materials;
+        }
+
+        private void Awake()
+        {
+            EnsureBuilt();
+        }
+
+        private void EnsureBuilt()
+        {
+            if (_built || _materials == null || _materials.Length < MaterialCount || _materials[MatGrass] == null)
+            {
+                return;
+            }
+
+            _built = true;
+            // The direction from the cliff toward the camp: the waterfall face and the pool look at the player.
+            _fallDir = new Vector2(-0.965f, -0.26f).normalized;
+            _fallTheta = Mathf.Atan2(_fallDir.y, _fallDir.x);
+            float footRadius = CliffRadius * (1f + CliffRadiusNoise(_fallTheta));
+            _poolCenter = CliffCenter + (_fallDir * (footRadius + 0.9f));
+            _riverSamples = BuildRiverSamples();
+
+            BuildAll();
+        }
+
+        // ------------------------------------------------------------------ Noise helpers
+
+        private static float Hash(int x, int y)
+        {
+            unchecked
+            {
+                uint h = ((uint)x * 374761393u) + ((uint)y * 668265263u) + 0x9E3779B9u;
+                h = (h ^ (h >> 13)) * 1274126177u;
+                h ^= h >> 16;
+                return (h & 0xFFFFFFu) / 16777215f;
+            }
+        }
+
+        private static float ValueNoise(float x, float y)
+        {
+            int xi = Mathf.FloorToInt(x);
+            int yi = Mathf.FloorToInt(y);
+            float xf = x - xi;
+            float yf = y - yi;
+            float u = xf * xf * (3f - 2f * xf);
+            float v = yf * yf * (3f - 2f * yf);
+            float a = Hash(xi, yi);
+            float b = Hash(xi + 1, yi);
+            float c = Hash(xi, yi + 1);
+            float d = Hash(xi + 1, yi + 1);
+            return Mathf.Lerp(Mathf.Lerp(a, b, u), Mathf.Lerp(c, d, u), v);
+        }
+
+        private static float Smooth01(float u)
+        {
+            u = Mathf.Clamp01(u);
+            return u * u * (3f - 2f * u);
+        }
+
+        // ------------------------------------------------------------------ Terrain height model
+
+        private static float DistanceToSegment(Vector2 p, Vector2 a, Vector2 b)
+        {
+            Vector2 ab = b - a;
+            float len2 = ab.sqrMagnitude;
+            float t = len2 > 1e-6f ? Mathf.Clamp01(Vector2.Dot(p - a, ab) / len2) : 0f;
+            return Vector2.Distance(p, a + (ab * t));
+        }
+
+        private static float DistanceToPolyline(Vector2[] pts, Vector2 p)
+        {
+            float best = float.MaxValue;
+            for (int i = 0; i < pts.Length - 1; i++)
+            {
+                float d = DistanceToSegment(p, pts[i], pts[i + 1]);
+                if (d < best) best = d;
+            }
+
+            return best;
+        }
+
+        private float ValleyFactor(float x, float z)
+        {
+            var p = new Vector2(x, z);
+            float lake = Mathf.Sqrt(
+                ((x - LakeCenter.x) / LakeRadiusX) * ((x - LakeCenter.x) / LakeRadiusX)
+                + ((z - LakeCenter.y) / LakeRadiusZ) * ((z - LakeCenter.y) / LakeRadiusZ));
+            float lakeF = 0f;
+            if (lake < 1f) lakeF = 1f;
+            else if (lake < 1.34f) lakeF = 1f - Smooth01((lake - 1f) / 0.34f);
+
+            float riverF = 0f;
+            if (_riverSamples.Length > 1)
+            {
+                float rd = DistanceToPolyline(_riverSamples, p);
+                const float riverHalf = 4.8f;
+                if (rd < riverHalf) riverF = 1f;
+                else if (rd < riverHalf + 7f) riverF = 1f - Smooth01((rd - riverHalf) / 7f);
+            }
+
+            float pd = Vector2.Distance(p, _poolCenter);
+            float poolF = 0f;
+            if (pd < PoolRadius) poolF = 1f;
+            else if (pd < PoolRadius + 6f) poolF = 1f - Smooth01((pd - PoolRadius) / 6f);
+
+            return Mathf.Max(lakeF, Mathf.Max(riverF, poolF));
+        }
+
+        private static float LandHeight(float x, float z)
+        {
+            float n1 = ValueNoise((x * 0.016f) + 13.7f, (z * 0.016f) + 4.2f);
+            float n2 = ValueNoise((x * 0.045f) + 31.1f, (z * 0.045f) + 9.3f);
+            float n3 = ValueNoise((x * 0.11f) + 5.5f, (z * 0.11f) + 17.7f);
+            float rolling = (n1 * 0.62f) + (n2 * 0.28f) + (n3 * 0.10f);
+            float h = 1.3f + (rolling * 9.6f);
+
+            // Rising rim: the horizon is never a flat line. South stays lower so the sun and the lake valley read well.
+            float dx = Mathf.Max(0f, Mathf.Abs(x) - 46f);
+            float dz = Mathf.Max(0f, z < -46f ? -46f - z : (z > 62f ? z - 62f : 0f));
+            float rim = Mathf.Sqrt((dx * dx) + (dz * dz * 0.72f));
+            float southFactor = z < -44f ? 0.42f : 1f;
+            h += Mathf.Clamp01((rim - 52f) / 120f) * 13f * (0.55f + (0.45f * n1)) * southFactor;
+            return h;
+        }
+
+        private float TerrainHeight(float x, float z)
+        {
+            float bx = Mathf.Max(0f, Mathf.Max(PlayMinX - x, x - PlayMaxX));
+            float bz = Mathf.Max(0f, Mathf.Max(PlayMinZ - z, z - PlayMaxZ));
+            float d = Mathf.Sqrt((bx * bx) + (bz * bz));
+            if (d <= 0f)
+            {
+                return -4f;
+            }
+
+            float h = Mathf.Lerp(-4f, LandHeight(x, z), Smooth01(d / 26f));
+            float v = ValleyFactor(x, z);
+            if (v > 6.7e-7f)
+            {
+                h = Mathf.Lerp(h, ValleyFloor, v);
+            }
+
+            return h;
+        }
+
+        private static float CliffRadiusNoise(float theta)
+        {
+            return (0.11f * Mathf.Sin((3f * theta) + 0.7f)) + (0.06f * Mathf.Sin((5f * theta) + 2.1f)) + (0.035f * Mathf.Sin((8f * theta) + 4.0f));
+        }
+
+        /// <summary>Radial profile of the waterfall cliff: flat grassy top, sheer rock wall, talus apron down to the pool.</summary>
+        private static float CliffProfile(float t)
+        {
+            if (t <= 0.30f)
+            {
+                float u = t / 0.30f;
+                return 1f - (0.05f * u * u);
+            }
+
+            if (t <= 0.52f)
+            {
+                float u = (t - 0.30f) / 0.22f;
+                return Mathf.Lerp(0.95f, 0.35f, Smooth01(u));
+            }
+
+            float v = Mathf.Clamp01((t - 0.52f) / 0.48f);
+            return 0.35f * (1f - v);
+        }
+
+        private Vector2[] BuildRiverSamples()
+        {
+            var control = new[]
+            {
+                new Vector2(53.2f, -1.6f), new Vector2(52.2f, -13f), new Vector2(55.2f, -27f),
+                new Vector2(53.2f, -40f), new Vector2(46.6f, -54f), LakeCenter
+            };
+            const int perSegment = 10;
+            var result = new List<Vector2>();
+            for (int i = 0; i < control.Length - 1; i++)
+            {
+                Vector2 p0 = control[Mathf.Max(0, i - 1)];
+                Vector2 p1 = control[i];
+                Vector2 p2 = control[i + 1];
+                Vector2 p3 = control[Mathf.Min(control.Length - 1, i + 2)];
+                for (int k = 0; k < perSegment; k++)
+                {
+                    float t = k / (float)perSegment;
+                    result.Add(CatmullRom(p0, p1, p2, p3, t));
+                }
+            }
+
+            result.Add(control[control.Length - 1]);
+            return result.ToArray();
+        }
+
+        private static Vector2 CatmullRom(Vector2 p0, Vector2 p1, Vector2 p2, Vector2 p3, float t)
+        {
+            float t2 = t * t;
+            float t3 = t2 * t;
+            return 0.5f * ((2f * p1) + ((-p0 + p2) * t) + ((2f * p0 - 5f * p1 + 4f * p2 - p3) * t2) + ((-p0 + 3f * p1 - 3f * p2 + p3) * t3));
+        }
+
+        // ------------------------------------------------------------------ Mesh builder (flat-shaded, per-material submeshes)
+
+        private sealed class MeshBuilder
+        {
+            private readonly List<Vector3>[] _verts = new List<Vector3>[MaterialCount];
+            private readonly List<int>[] _tris = new List<int>[MaterialCount];
+
+            public MeshBuilder()
+            {
+                for (int i = 0; i < MaterialCount; i++)
+                {
+                    _verts[i] = new List<Vector3>();
+                    _tris[i] = new List<int>();
+                }
+            }
+
+            /// <summary>Adds a triangle, flipping the winding when needed so its front face points along <paramref name="normalHint"/>.</summary>
+            public void Tri(int sub, Vector3 a, Vector3 b, Vector3 c, Vector3 normalHint)
+            {
+                Vector3 n = Vector3.Cross(b - a, c - a);
+                if (Vector3.Dot(n, normalHint) < 0f)
+                {
+                    Vector3 tmp = b;
+                    b = c;
+                    c = tmp;
+                }
+
+                List<Vector3> v = _verts[sub];
+                int start = v.Count;
+                v.Add(a);
+                v.Add(b);
+                v.Add(c);
+                List<int> t = _tris[sub];
+                t.Add(start);
+                t.Add(start + 1);
+                t.Add(start + 2);
+            }
+
+            public void Quad(int sub, Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 normalHint)
+            {
+                Tri(sub, a, b, c, normalHint);
+                Tri(sub, a, c, d, normalHint);
+            }
+
+            public GameObject Build(string name, Transform parent, Material[] mats, out Mesh mesh, bool castShadows = false)
+            {
+                var used = new List<int>();
+                for (int m = 0; m < MaterialCount; m++)
+                {
+                    if (_verts[m].Count > 0) used.Add(m);
+                }
+
+                var vertices = new List<Vector3>();
+                var indices = new List<int[]>();
+                var usedMats = new Material[used.Count];
+                for (int k = 0; k < used.Count; k++)
+                {
+                    int m = used[k];
+                    int offset = vertices.Count;
+                    vertices.AddRange(_verts[m]);
+                    List<int> local = _tris[m];
+                    int[] arr = new int[local.Count];
+                    for (int i = 0; i < local.Count; i++) arr[i] = local[i] + offset;
+                    indices.Add(arr);
+                    usedMats[k] = mats[m];
+                }
+
+                mesh = new Mesh { name = name };
+                if (vertices.Count > 65000) mesh.indexFormat = IndexFormat.UInt32;
+                mesh.SetVertices(vertices);
+                mesh.subMeshCount = indices.Count;
+                for (int k = 0; k < indices.Count; k++) mesh.SetTriangles(indices[k], k);
+                mesh.RecalculateNormals();
+                mesh.RecalculateBounds();
+
+                var go = new GameObject(name);
+                go.transform.SetParent(parent, false);
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                MeshRenderer renderer = go.AddComponent<MeshRenderer>();
+                renderer.sharedMaterials = usedMats;
+                renderer.shadowCastingMode = castShadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
+                renderer.receiveShadows = false;
+                return go;
+            }
+        }
+
+        // ------------------------------------------------------------------ Build
+
+        private void BuildAll()
+        {
+            Transform root = transform;
+
+            BuildTerrainMesh(root);
+
+            var massifs = new MeshBuilder();
+            for (int i = 0; i < Massifs.Length; i++) AddMassif(massifs, Massifs[i]);
+            AddWaterfallCliff(massifs);
+            massifs.Build("BackdropMountains", root, _materials, out _);
+
+            BuildWater(root);
+            BuildTrees(root);
+            BuildClouds(root);
+        }
+
+        private void BuildTerrainMesh(Transform parent)
+        {
+            var mb = new MeshBuilder();
+            int nx = TerrainCellsX;
+            int nz = TerrainCellsZ;
+            float stepX = (TerrainMaxX - TerrainMinX) / nx;
+            float stepZ = (TerrainMaxZ - TerrainMinZ) / nz;
+            var heights = new float[nx + 1, nz + 1];
+            for (int i = 0; i <= nx; i++)
+            {
+                float x = TerrainMinX + (i * stepX);
+                for (int j = 0; j <= nz; j++)
+                {
+                    float z = TerrainMinZ + (j * stepZ);
+                    heights[i, j] = TerrainHeight(x, z);
+                }
+            }
+
+            for (int i = 0; i < nx; i++)
+            {
+                float x0 = TerrainMinX + (i * stepX);
+                float x1 = x0 + stepX;
+                for (int j = 0; j < nz; j++)
+                {
+                    float z0 = TerrainMinZ + (j * stepZ);
+                    float z1 = z0 + stepZ;
+                    Vector3 p00 = new Vector3(x0, heights[i, j], z0);
+                    Vector3 p10 = new Vector3(x1, heights[i + 1, j], z0);
+                    Vector3 p01 = new Vector3(x0, heights[i, j + 1], z1);
+                    Vector3 p11 = new Vector3(x1, heights[i + 1, j + 1], z1);
+                    // Skip cells completely hidden under the flat play ground.
+                    if (heights[i, j] <= -3.9f && heights[i + 1, j] <= -3.9f && heights[i, j + 1] <= -3.9f && heights[i + 1, j + 1] <= -3.9f)
+                    {
+                        continue;
+                    }
+
+                    AddTerrainTri(mb, p00, p01, p11);
+                    AddTerrainTri(mb, p00, p11, p10);
+                }
+            }
+
+            mb.Build("BackdropTerrain", parent, _materials, out _);
+        }
+
+        private void AddTerrainTri(MeshBuilder mb, Vector3 a, Vector3 b, Vector3 c)
+        {
+            Vector3 centroid = (a + b + c) / 3f;
+            Vector3 n = Vector3.Cross(b - a, c - a);
+            if (n.y < 0f) n = -n;
+            n.Normalize();
+
+            float noise = ValueNoise((centroid.x * 0.07f) + 3.1f, (centroid.z * 0.07f) + 9.4f);
+            float v = ValleyFactor(centroid.x, centroid.z);
+            int sub;
+            if (v > 0.04f && centroid.y < WaterLevel + 0.45f)
+            {
+                sub = n.y > 0.62f ? MatShore : MatRockDark;
+            }
+            else if (centroid.y > 22f + (noise * 5f) && n.y > 0.45f)
+            {
+                sub = MatSnow;
+            }
+            else if (centroid.y > 14f + (noise * 4f))
+            {
+                sub = MatRock;
+            }
+            else if (n.y < 0.80f || centroid.y > 6.6f + (noise * 2.4f))
+            {
+                sub = MatGrassDark;
+            }
+            else
+            {
+                sub = MatGrass;
+            }
+
+            mb.Tri(sub, a, b, c, Vector3.up);
+        }
+
+        // ------------------------------------------------------------------ Mountains
+
+        private void AddMassif(MeshBuilder mb, Massif m)
+        {
+            const int seg = 28;
+            float[] ringT = { 0.11f, 0.23f, 0.36f, 0.50f, 0.64f, 0.77f, 0.89f, 1.0f };
+            const float baseY = -3f;
+            float peakY = m.H + baseY;
+            float p1 = Hash(m.Seed, 3) * 6.283f;
+            float p2 = Hash(m.Seed, 7) * 6.283f;
+            float p3 = Hash(m.Seed, 11) * 6.283f;
+            float axisX = m.X;
+            float axisZ = m.Z;
+
+            var pts = new Vector3[ringT.Length, seg];
+            for (int r = 0; r < ringT.Length; r++)
+            {
+                float t = ringT[r];
+                float hFactor = Mathf.Pow(1f - t, 1.34f);
+                for (int j = 0; j < seg; j++)
+                {
+                    float th = j * Mathf.PI * 2f / seg;
+                    float shape = 1f + (0.17f * Mathf.Sin((3f * th) + p1)) + (0.10f * Mathf.Sin((5f * th) + p2)) + (0.055f * Mathf.Sin((8f * th) + p3 + (t * 1.6f)));
+                    float rad = t * m.R * shape;
+                    float ridge = 0.90f + (0.10f * Mathf.Cos((2f * th) + p2 + (t * 2.2f))) + (0.05f * Mathf.Sin((5f * th) + (t * 3f) + p1));
+                    float yNorm = Mathf.Clamp01(hFactor * ridge);
+                    float y = baseY + ((peakY - baseY) * yNorm);
+                    pts[r, j] = new Vector3(axisX + (Mathf.Cos(th) * rad), y, axisZ + (Mathf.Sin(th) * rad));
+                }
+            }
+
+            var peak = new Vector3(axisX + (Mathf.Cos(p1) * 0.04f * m.R), peakY, axisZ + (Mathf.Sin(p2) * 0.04f * m.R));
+            for (int j = 0; j < seg; j++)
+            {
+                AddMassifTri(mb, m, peak, pts[0, j], pts[0, (j + 1) % seg], axisX, axisZ, baseY, peakY);
+            }
+
+            for (int r = 0; r < ringT.Length - 1; r++)
+            {
+                for (int j = 0; j < seg; j++)
+                {
+                    int jn = (j + 1) % seg;
+                    Vector3 a = pts[r, j];
+                    Vector3 b = pts[r, jn];
+                    Vector3 c = pts[r + 1, jn];
+                    Vector3 d = pts[r + 1, j];
+                    AddMassifTri(mb, m, a, b, c, axisX, axisZ, baseY, peakY);
+                    AddMassifTri(mb, m, a, c, d, axisX, axisZ, baseY, peakY);
+                }
+            }
+        }
+
+        private static void AddMassifTri(MeshBuilder mb, Massif m, Vector3 a, Vector3 b, Vector3 c, float axisX, float axisZ, float baseY, float peakY)
+        {
+            Vector3 centroid = (a + b + c) / 3f;
+            Vector3 toward = new Vector3(centroid.x - axisX + 0.001f, 0f, centroid.z - axisZ);
+            Vector3 n = Vector3.Cross(b - a, c - a);
+            if (Vector3.Dot(n, toward) < 0f) n = -n;
+            n.Normalize();
+
+            float ratio = Mathf.InverseLerp(baseY, peakY, centroid.y);
+            float noise = ValueNoise((centroid.x * 0.09f) + m.Seed, (centroid.z * 0.09f) + 2.3f);
+            float steep = 1f - Mathf.Clamp01(n.y);
+            int sub;
+            if (ratio > m.Snow + (steep * 0.20f) + ((noise - 0.5f) * 0.08f))
+            {
+                sub = MatSnow;
+            }
+            else if (ratio < 0.36f + ((noise - 0.5f) * 0.10f) && n.y > 0.42f)
+            {
+                sub = MatGrassDark;
+            }
+            else if (n.y < 0.52f || ratio > 0.52f + (noise * 0.08f))
+            {
+                sub = MatRockDark;
+            }
+            else
+            {
+                sub = MatRock;
+            }
+
+            mb.Tri(sub, a, b, c, toward);
+        }
+
+        private void AddWaterfallCliff(MeshBuilder mb)
+        {
+            const int seg = 30;
+            float[] ringT = { 0.12f, 0.27f, 0.30f, 0.34f, 0.38f, 0.42f, 0.46f, 0.50f, 0.54f, 0.62f, 0.73f, 0.86f, 1.0f };
+            float peakY = CliffBaseY + CliffHeight;
+            var pts = new Vector3[ringT.Length, seg];
+            for (int r = 0; r < ringT.Length; r++)
+            {
+                float t = ringT[r];
+                for (int j = 0; j < seg; j++)
+                {
+                    float th = j * Mathf.PI * 2f / seg;
+                    float rad = t * CliffRadius * (1f + CliffRadiusNoise(th));
+                    float y = CliffBaseY + ((CliffHeight) * CliffProfile(t));
+                    pts[r, j] = new Vector3(CliffCenter.x + (Mathf.Cos(th) * rad), y, CliffCenter.y + (Mathf.Sin(th) * rad));
+                }
+            }
+
+            var peak = new Vector3(CliffCenter.x, peakY, CliffCenter.y);
+            for (int j = 0; j < seg; j++)
+            {
+                AddCliffTri(mb, peak, pts[0, j], pts[0, (j + 1) % seg], peakY);
+            }
+
+            for (int r = 0; r < ringT.Length - 1; r++)
+            {
+                for (int j = 0; j < seg; j++)
+                {
+                    int jn = (j + 1) % seg;
+                    Vector3 a = pts[r, j];
+                    Vector3 b = pts[r, jn];
+                    Vector3 c = pts[r + 1, jn];
+                    Vector3 d = pts[r + 1, j];
+                    AddCliffTri(mb, a, b, c, peakY);
+                    AddCliffTri(mb, a, c, d, peakY);
+                }
+            }
+        }
+
+        private static void AddCliffTri(MeshBuilder mb, Vector3 a, Vector3 b, Vector3 c, float peakY)
+        {
+            Vector3 centroid = (a + b + c) / 3f;
+            Vector3 toward = new Vector3(centroid.x - CliffCenter.x + 0.001f, 0f, centroid.z - CliffCenter.y);
+            Vector3 n = Vector3.Cross(b - a, c - a);
+            if (Vector3.Dot(n, toward) < 0f) n = -n;
+            n.Normalize();
+
+            float ratio = Mathf.InverseLerp(CliffBaseY, peakY, centroid.y);
+            float noise = ValueNoise((centroid.x * 0.12f) + 5.3f, (centroid.z * 0.12f) + 1.1f);
+            int sub;
+            if (ratio > 0.88f + ((noise - 0.5f) * 0.06f) && n.y > 0.35f)
+            {
+                sub = MatSnow;
+            }
+            else if (ratio > 0.72f)
+            {
+                sub = n.y > 0.62f ? MatGrassDark : MatRock;
+            }
+            else if (ratio < 0.20f && n.y > 0.48f)
+            {
+                sub = MatGrassDark;
+            }
+            else if (n.y < 0.36f || ratio > 0.55f)
+            {
+                sub = MatRockDark;
+            }
+            else
+            {
+                sub = MatRock;
+            }
+
+            mb.Tri(sub, a, b, c, toward);
+        }
+
+        // ------------------------------------------------------------------ Waterfall, river, lake
+
+        private Vector3 CliffSurface(float t, Vector3 outward, out float width)
+        {
+            float n = CliffRadiusNoise(_fallTheta);
+            float r = t * CliffRadius * (1f + n);
+            float y = CliffBaseY + (CliffHeight * CliffProfile(t));
+            width = Mathf.Lerp(2.5f, 4.1f, t) + (0.28f * Mathf.Sin((t * 9.5f) + 0.6f));
+            return new Vector3(CliffCenter.x + (outward.x * r), y, CliffCenter.y + (outward.z * r));
+        }
+
+        private void BuildWater(Transform parent)
+        {
+            var mb = new MeshBuilder();
+            Vector3 outward = new Vector3(_fallDir.x, 0f, _fallDir.y).normalized;
+            Vector3 right = new Vector3(-outward.z, 0f, outward.x);
+
+            // Precompute ribbon samples: from just below the plateau rim, across the cliff wall, down the talus to the pool.
+            for (int i = 0; i < FallSamples; i++)
+            {
+                float s = i / (float)(FallSamples - 1);
+                float t = Mathf.Lerp(0.315f, 1.0f, s);
+                Vector3 c = CliffSurface(t, outward, out float width);
+                _fallCenters[i] = c + (outward * 0.34f);
+                _fallOutward[i] = outward;
+                _fallRights[i] = right;
+                _fallHalfWidths[i] = width;
+            }
+
+            // Waterfall sheet: quads between consecutive samples, facing the play area.
+            for (int i = 0; i < FallSamples - 1; i++)
+            {
+                Vector3 a = _fallCenters[i];
+                Vector3 b = _fallCenters[i + 1];
+                float wa = (i == 0) ? 0.8f : _fallHalfWidths[i];
+                float wb = (i + 1 == FallSamples - 1) ? _fallHalfWidths[i + 1] * 0.9f : _fallHalfWidths[i + 1];
+                Vector3 al = a - (right * wa);
+                Vector3 ar = a + (right * wa);
+                Vector3 bl = b - (right * wb);
+                Vector3 br = b + (right * wb);
+                mb.Quad(MatWaterfall, al, ar, br, bl, outward + Vector3.up * 0.15f);
+            }
+
+            // Two thinner bright streaks beside the main sheet.
+            for (int streak = 0; streak < 2; streak++)
+            {
+                float sideSign = streak == 0 ? -1f : 1f;
+                for (int i = 4; i < FallSamples - 10; i += 2)
+                {
+                    Vector3 a = _fallCenters[i] + (right * (sideSign * _fallHalfWidths[i] * 0.62f)) + (outward * 0.06f);
+                    Vector3 b = _fallCenters[i + 2] + (right * (sideSign * _fallHalfWidths[i + 2] * 0.62f)) + (outward * 0.06f);
+                    Vector3 off = right * (0.45f + (0.15f * streak));
+                    mb.Quad(MatFoam, a - off, a + off, b + off, b - off, outward + Vector3.up * 0.15f);
+                }
+            }
+
+            // Pool at the cliff foot with a white foam centre and mist puffs.
+            AddDisc(mb, MatWater, _poolCenter, PoolRadius + 0.7f, PoolRadius + 0.5f, WaterLevel, 20, 0.09f, 3);
+            AddDisc(mb, MatFoam, _poolCenter + (_fallDir * 0.6f), 2.5f, 2.2f, WaterLevel + 0.06f, 12, 0.2f, 7);
+            var mistRng = new System.Random(4242);
+            for (int i = 0; i < 5; i++)
+            {
+                float a = (float)mistRng.NextDouble() * Mathf.PI * 2f;
+                float r = 1.6f + ((float)mistRng.NextDouble() * 2.2f);
+                Vector3 p = new Vector3(_poolCenter.x + (Mathf.Cos(a) * r), WaterLevel + 0.8f + ((float)mistRng.NextDouble() * 1.6f), _poolCenter.y + (Mathf.Sin(a) * r));
+                float rr = 1.0f + ((float)mistRng.NextDouble() * 0.9f);
+                AddBlob(mb, MatFoam, p, new Vector3(rr, rr * 0.62f, rr), 10f + i);
+            }
+
+            // Top lip: a small pond on the plateau feeding the waterfall.
+            Vector3 lip = CliffSurface(0.285f, outward, out _) + (outward * 1.2f) + (Vector3.up * 0.22f);
+            AddDisc(mb, MatWater, new Vector2(lip.x, lip.z), 3.2f, 2.6f, lip.y, 12, 0.12f, 9);
+
+            // River ribbon from the pool to the lake (slightly wider than the carved channel so the banks hide its edges).
+            BuildRiverStrip(mb, _riverSamples, 9.6f, WaterLevel);
+
+            // Lake: big gently irregular ellipse extending past the valley floor so the shore cuts it naturally.
+            AddDisc(mb, MatWater, LakeCenter, LakeRadiusX * 1.26f, LakeRadiusZ * 1.26f, WaterLevel, 40, 0.05f, 13);
+
+            mb.Build("BackdropWater", parent, _materials, out _);
+            SetupFlow(parent);
+        }
+
+        private void BuildRiverStrip(MeshBuilder mb, Vector2[] pts, float halfWidth, float y)
+        {
+            Vector3 prevL = Vector3.zero;
+            Vector3 prevR = Vector3.zero;
+            for (int i = 0; i < pts.Length; i++)
+            {
+                Vector2 tan;
+                if (i == 0) tan = (pts[1] - pts[0]).normalized;
+                else if (i == pts.Length - 1) tan = (pts[i] - pts[i - 1]).normalized;
+                else tan = (pts[i + 1] - pts[i - 1]).normalized;
+                Vector2 side = new Vector2(-tan.y, tan.x);
+                Vector2 c = pts[i];
+                Vector3 l = new Vector3(c.x - (side.x * halfWidth), y, c.y - (side.y * halfWidth));
+                Vector3 r = new Vector3(c.x + (side.x * halfWidth), y, c.y + (side.y * halfWidth));
+                if (i > 0)
+                {
+                    mb.Quad(MatWater, prevL, prevR, r, l, Vector3.up);
+                }
+
+                prevL = l;
+                prevR = r;
+            }
+        }
+
+        private static void AddDisc(MeshBuilder mb, int sub, Vector2 center, float rx, float rz, float y, int sides, float irregular, int seed)
+        {
+            Vector3 c = new Vector3(center.x, y, center.y);
+            for (int i = 0; i < sides; i++)
+            {
+                float a0 = i * Mathf.PI * 2f / sides;
+                float a1 = (i + 1) * Mathf.PI * 2f / sides;
+                float k0 = 1f + (irregular * Mathf.Sin((a0 * 3f) + seed));
+                float k1 = 1f + (irregular * Mathf.Sin((a1 * 3f) + seed));
+                Vector3 p0 = new Vector3(center.x + (Mathf.Cos(a0) * rx * k0), y, center.y + (Mathf.Sin(a0) * rz * k0));
+                Vector3 p1 = new Vector3(center.x + (Mathf.Cos(a1) * rx * k1), y, center.y + (Mathf.Sin(a1) * rz * k1));
+                mb.Tri(sub, c, p0, p1, Vector3.up);
+            }
+        }
+
+        private void SetupFlow(Transform parent)
+        {
+            int vertsPerBand = (FlowSegments + 1) * 2;
+            _flowVerts = new Vector3[FlowBands * vertsPerBand];
+            var tris = new int[FlowBands * FlowSegments * 12];
+            int ti = 0;
+            for (int b = 0; b < FlowBands; b++)
+            {
+                int bbase = b * vertsPerBand;
+                for (int k = 0; k < FlowSegments; k++)
+                {
+                    int a = bbase + (k * 2);
+                    int c = a + 2;
+                    // Double-sided quads so the flowing water is visible from any angle.
+                    tris[ti++] = a; tris[ti++] = a + 1; tris[ti++] = c + 1;
+                    tris[ti++] = a; tris[ti++] = c + 1; tris[ti++] = c;
+                    tris[ti++] = a; tris[ti++] = c + 1; tris[ti++] = a + 1;
+                    tris[ti++] = a; tris[ti++] = c; tris[ti++] = c + 1;
+                }
+            }
+
+            _flowMesh = new Mesh { name = "WaterfallFlow" };
+            _flowMesh.MarkDynamic();
+            _flowMesh.vertices = _flowVerts;
+            _flowMesh.triangles = tris;
+            var go = new GameObject("WaterfallFlow");
+            go.transform.SetParent(parent, false);
+            go.AddComponent<MeshFilter>().sharedMesh = _flowMesh;
+            MeshRenderer renderer = go.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = _materials[MatFoam];
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+            UpdateFlow(0f);
+        }
+
+        private void UpdateFlow(float dt)
+        {
+            if (_flowMesh == null || _flowVerts == null)
+            {
+                return;
+            }
+
+            _flowTime += dt;
+            float speed = 0.135f;
+            int vertsPerBand = (FlowSegments + 1) * 2;
+            for (int b = 0; b < FlowBands; b++)
+            {
+                float center = Mathf.Repeat((_flowTime * speed) + (b / (float)FlowBands), 1f);
+                float half = 0.095f;
+                for (int k = 0; k <= FlowSegments; k++)
+                {
+                    float f = k / (float)FlowSegments;
+                    float s = Mathf.Clamp01(center - half + (2f * half * f));
+                    float lens = Mathf.Sin(Mathf.PI * f);
+                    lens = Mathf.Pow(Mathf.Clamp01(lens), 0.55f);
+                    SampleFall(s, out Vector3 c, out Vector3 outward, out Vector3 right, out float hw);
+                    float w = hw * 0.44f * lens;
+                    Vector3 p = c + (outward * 0.42f);
+                    int idx = (b * vertsPerBand) + (k * 2);
+                    _flowVerts[idx] = p - (right * w);
+                    _flowVerts[idx + 1] = p + (right * w);
+                }
+            }
+
+            _flowMesh.vertices = _flowVerts;
+            _flowMesh.RecalculateBounds();
+        }
+
+        private void SampleFall(float s, out Vector3 center, out Vector3 outward, out Vector3 right, out float halfWidth)
+        {
+            float f = Mathf.Clamp01(s) * (FallSamples - 1);
+            int i0 = Mathf.Min(FallSamples - 2, Mathf.FloorToInt(f));
+            float t = f - i0;
+            center = Vector3.Lerp(_fallCenters[i0], _fallCenters[i0 + 1], t);
+            outward = _fallOutward[i0];
+            right = _fallRights[i0];
+            halfWidth = Mathf.Lerp(_fallHalfWidths[i0], _fallHalfWidths[i0 + 1], t);
+            if (halfWidth < 0.9f) halfWidth = 0.9f;
+        }
+
+        // ------------------------------------------------------------------ Trees
+
+        private void BuildTrees(Transform parent)
+        {
+            var mb = new MeshBuilder();
+            var rng = new System.Random(90210);
+
+            // 1) Near forest belt just outside the play walls (gives the meadow a real edge instead of a bare plateau).
+            int placed = 0;
+            placed += ScatterTrees(mb, rng, placed, 300, 6.5f, 46f, 0.52f);
+            // 2) Rolling hills, forested slopes and mountain feet across the valley.
+            placed += ScatterTrees(mb, rng, placed, 640, 46f, 300f, 0.42f);
+            // 3) Dense conifer skirts around each massif base.
+            placed += ScatterAroundMassifs(mb, rng, placed, 16);
+
+            mb.Build("BackdropTrees", parent, _materials, out _);
+        }
+
+        private int ScatterTrees(MeshBuilder mb, System.Random rng, int startIndex, int count, float minOutside, float maxOutside, float spacingChance)
+        {
+            int placed = 0;
+            int attempts = 0;
+            int maxAttempts = count * 24;
+            while (placed < count && attempts < maxAttempts)
+            {
+                attempts++;
+                float x = -260f + ((float)rng.NextDouble() * 520f);
+                float z = -250f + ((float)rng.NextDouble() * 560f);
+                float bx = Mathf.Max(0f, Mathf.Max(PlayMinX - x, x - PlayMaxX));
+                float bz = Mathf.Max(0f, Mathf.Max(PlayMinZ - z, z - PlayMaxZ));
+                float d = Mathf.Sqrt((bx * bx) + (bz * bz));
+                if (d < minOutside || d >= maxOutside)
+                {
+                    continue;
+                }
+
+                if (!IsTreeSpot(x, z, out float y, out bool insideValley, out bool inFootprint))
+                {
+                    continue;
+                }
+
+                // Clustered groves with open clearings: noise drives acceptance probability.
+                float grove = ValueNoise((x * 0.032f) + 7.1f, (z * 0.032f) + 3.7f);
+                if (rng.NextDouble() > spacingChance + (0.62f * grove))
+                {
+                    continue;
+                }
+
+                AddTree(mb, rng, x, y, z, d < 60f, grove);
+                placed++;
+            }
+
+            return placed;
+        }
+
+        private int ScatterAroundMassifs(MeshBuilder mb, System.Random rng, int startIndex, int perMassif)
+        {
+            int placed = 0;
+            for (int mi = 0; mi < Massifs.Length; mi++)
+            {
+                Massif m = Massifs[mi];
+                for (int n = 0; n < perMassif; n++)
+                {
+                    float th = (float)rng.NextDouble() * Mathf.PI * 2f;
+                    float t = 1.015f + ((float)rng.NextDouble() * 0.17f);
+                    float rad = t * m.R * (1f + (0.17f * Mathf.Sin((3f * th) + (m.Seed * 0.37f))) + (0.10f * Mathf.Sin((5f * th) + (m.Seed * 0.61f))));
+                    float x = m.X + (Mathf.Cos(th) * rad);
+                    float z = m.Z + (Mathf.Sin(th) * rad);
+                    if (x < TerrainMinX + 8f || x > TerrainMaxX - 8f || z < TerrainMinZ + 8f || z > TerrainMaxZ - 8f)
+                    {
+                        continue;
+                    }
+
+                    if (!IsTreeSpot(x, z, out float y, out _, out bool inFootprint) || inFootprint)
+                    {
+                        continue;
+                    }
+
+                    AddTree(mb, rng, x, y, z, false, 0.5f);
+                    placed++;
+                }
+            }
+
+            return placed;
+        }
+
+        private bool IsTreeSpot(float x, float z, out float y, out bool insideValley, out bool inFootprint)
+        {
+            y = TerrainHeight(x, z);
+            insideValley = ValleyFactor(x, z) > 0.015f;
+            inFootprint = false;
+            if (y < 1.0f || insideValley)
+            {
+                return false;
+            }
+
+            // Skip steep banks / cliff faces (compare heights a couple of metres away).
+            float sx = Mathf.Abs(TerrainHeight(x + 2.2f, z) - y) + Mathf.Abs(TerrainHeight(x, z + 2.2f) - y);
+            if (sx > 2.6f)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < Massifs.Length; i++)
+            {
+                Massif m = Massifs[i];
+                float dx = x - m.X;
+                float dz = z - m.Z;
+                if ((dx * dx) + (dz * dz) < (m.R * 0.95f) * (m.R * 0.95f))
+                {
+                    inFootprint = true;
+                    return false;
+                }
+            }
+
+            float cdx = x - CliffCenter.x;
+            float cdz = z - CliffCenter.y;
+            if ((cdx * cdx) + (cdz * cdz) < (CliffRadius * 1.08f) * (CliffRadius * 1.08f))
+            {
+                inFootprint = true;
+                return false;
+            }
+
+            return true;
+        }
+
+        private void AddTree(MeshBuilder mb, System.Random rng, float x, float terrainY, float z, bool near, float grove)
+        {
+            float height = near ? Mathf.Lerp(6.8f, 14.5f, (float)rng.NextDouble()) : Mathf.Lerp(6.0f, 15.0f, (float)rng.NextDouble());
+            float yaw = (float)rng.NextDouble() * Mathf.PI * 2f;
+            float roll = (float)rng.NextDouble();
+            double kindRoll = rng.NextDouble();
+            bool conifer = kindRoll < (0.36f + (0.30f * Mathf.Clamp01((terrainY - 3f) / 10f))) || grove > 0.62f;
+            var basePos = new Vector3(x, terrainY - 0.35f, z);
+
+            if (conifer)
+            {
+                AddConifer(mb, basePos, height, yaw, rng);
+            }
+            else if (roll < 0.20)
+            {
+                AddAutumnTree(mb, basePos, height, yaw, rng);
+            }
+            else
+            {
+                AddBroadleaf(mb, basePos, height, yaw, rng);
+            }
+        }
+
+        private static void AddTrunk(MeshBuilder mb, Vector3 baseCenter, float height, float radius, float yaw)
+        {
+            const int sides = 5;
+            float topRadius = radius * 0.62f;
+            Vector3 top = baseCenter + (Vector3.up * height);
+            Vector3 axis = baseCenter + (Vector3.up * (height * 0.5f));
+            for (int i = 0; i < sides; i++)
+            {
+                float a0 = yaw + (i * Mathf.PI * 2f / sides);
+                float a1 = yaw + ((i + 1) * Mathf.PI * 2f / sides);
+                Vector3 b0 = baseCenter + new Vector3(Mathf.Cos(a0) * radius, 0f, Mathf.Sin(a0) * radius);
+                Vector3 b1 = baseCenter + new Vector3(Mathf.Cos(a1) * radius, 0f, Mathf.Sin(a1) * radius);
+                Vector3 t0 = top + new Vector3(Mathf.Cos(a0) * topRadius, 0f, Mathf.Sin(a0) * topRadius);
+                Vector3 t1 = top + new Vector3(Mathf.Cos(a1) * topRadius, 0f, Mathf.Sin(a1) * topRadius);
+                Vector3 mid = (b0 + b1 + t0 + t1) * 0.25f;
+                mb.Quad(MatTrunk, b0, b1, t1, t0, mid - axis);
+            }
+        }
+
+        private static void AddCone(MeshBuilder mb, int sub, Vector3 baseCenter, float radius, float height, int sides, float angleOffset)
+        {
+            Vector3 apex = baseCenter + (Vector3.up * height);
+            Vector3 axis = baseCenter + (Vector3.up * (height * 0.35f));
+            Vector3 prev = Vector3.zero;
+            for (int i = 0; i <= sides; i++)
+            {
+                float a = angleOffset + ((i % sides) * Mathf.PI * 2f / sides);
+                Vector3 p = baseCenter + new Vector3(Mathf.Cos(a) * radius, 0f, Mathf.Sin(a) * radius);
+                if (i > 0)
+                {
+                    Vector3 c = (prev + p + apex) / 3f;
+                    mb.Tri(sub, prev, p, apex, c - axis);
+                    Vector3 cb = (prev + p + baseCenter) / 3f;
+                    mb.Tri(sub, prev, p, baseCenter, cb - (baseCenter + (Vector3.up * 0.6f)));
+                }
+
+                prev = p;
+            }
+        }
+
+        private static void AddConifer(MeshBuilder mb, Vector3 basePos, float height, float yaw, System.Random rng)
+        {
+            float r0 = (0.022f * height) + 0.16f;
+            AddTrunk(mb, basePos, height * 0.45f, r0, yaw);
+            float start = 0.20f + ((float)rng.NextDouble() * 0.05f);
+            float[] tiers = { 0f, 0.26f, 0.50f };
+            for (int i = 0; i < tiers.Length; i++)
+            {
+                float y = basePos.y + (height * (start + (tiers[i] * 0.62f)));
+                float rad = height * (0.30f - (i * 0.075f)) * (0.92f + ((float)rng.NextDouble() * 0.16f));
+                float h = height * (0.44f - (i * 0.045f));
+                AddCone(mb, MatFoliageDark, new Vector3(basePos.x, y, basePos.z), rad, h, 7, yaw + (i * 0.9f));
+            }
+        }
+
+        private static void AddBroadleaf(MeshBuilder mb, Vector3 basePos, float height, float yaw, System.Random rng)
+        {
+            float r0 = (0.028f * height) + 0.16f;
+            float trunkH = height * 0.52f;
+            AddTrunk(mb, basePos, trunkH, r0, yaw);
+            Vector3 crown = basePos + (Vector3.up * (height * 0.70f));
+            float leaf = height * 0.27f;
+            float seed = (float)rng.NextDouble() * 40f;
+            // Main crown + two offset side puffs for a fuller, more detailed silhouette than a single ball.
+            AddBlob(mb, MatFoliageLight, crown, new Vector3(leaf * 1.06f, leaf * 0.90f, leaf * 1.0f), seed);
+            float ang = yaw;
+            AddBlob(mb, MatFoliageLight, crown + new Vector3(Mathf.Cos(ang) * leaf * 0.62f, height * 0.08f, Mathf.Sin(ang) * leaf * 0.62f), new Vector3(leaf * 0.70f, leaf * 0.62f, leaf * 0.68f), seed + 3.1f);
+            AddBlob(mb, MatFoliageDark, crown + new Vector3(Mathf.Cos(ang + 2.4f) * leaf * 0.58f, height * 0.04f, Mathf.Sin(ang + 2.4f) * leaf * 0.58f), new Vector3(leaf * 0.66f, leaf * 0.60f, leaf * 0.70f), seed + 6.3f);
+        }
+
+        private static void AddAutumnTree(MeshBuilder mb, Vector3 basePos, float height, float yaw, System.Random rng)
+        {
+            float trunkH = height * 0.54f;
+            AddTrunk(mb, basePos, trunkH, (0.03f * height) + 0.13f, yaw);
+            Vector3 crown = basePos + (Vector3.up * (height * 0.72f));
+            float leaf = height * 0.245f;
+            float seed = (float)rng.NextDouble() * 40f;
+            AddBlob(mb, MatFoliageFall, crown, new Vector3(leaf * 1.0f, leaf * 0.88f, leaf * 1.0f), seed);
+            float ang = yaw + 1.2f;
+            AddBlob(mb, MatFoliageFall, crown + new Vector3(Mathf.Cos(ang) * leaf * 0.6f, height * 0.07f, Mathf.Sin(ang) * leaf * 0.6f), new Vector3(leaf * 0.68f, leaf * 0.6f, leaf * 0.68f), seed + 2.7f);
+            AddBlob(mb, MatFoliageLight, crown + new Vector3(Mathf.Cos(ang + 2.5f) * leaf * 0.5f, -height * 0.03f, Mathf.Sin(ang + 2.5f) * leaf * 0.5f), new Vector3(leaf * 0.58f, leaf * 0.52f, leaf * 0.6f), seed + 5.9f);
+        }
+
+        // ------------------------------------------------------------------ Blob helper (jittered low-poly sphere)
+
+        private static void AddBlob(MeshBuilder mb, int sub, Vector3 center, Vector3 radii, float seed)
+        {
+            for (int f = 0; f < OctaFaces.Length; f += 3)
+            {
+                Vector3 a = Octa[OctaFaces[f]];
+                Vector3 b = Octa[OctaFaces[f + 1]];
+                Vector3 c = Octa[OctaFaces[f + 2]];
+                Vector3 ab = ((a + b) * 0.5f).normalized;
+                Vector3 bc = ((b + c) * 0.5f).normalized;
+                Vector3 ca = ((c + a) * 0.5f).normalized;
+                AddBlobTri(mb, sub, center, radii, seed, a, ab, ca);
+                AddBlobTri(mb, sub, center, radii, seed, ab, b, bc);
+                AddBlobTri(mb, sub, center, radii, seed, ca, bc, c);
+                AddBlobTri(mb, sub, center, radii, seed, ab, bc, ca);
+            }
+        }
+
+        private static void AddBlobTri(MeshBuilder mb, int sub, Vector3 center, Vector3 radii, float seed, Vector3 da, Vector3 db, Vector3 dc)
+        {
+            Vector3 a = BlobPoint(center, radii, seed, da);
+            Vector3 b = BlobPoint(center, radii, seed, db);
+            Vector3 c = BlobPoint(center, radii, seed, dc);
+            Vector3 toward = ((a + b + c) / 3f) - center;
+            mb.Tri(sub, a, b, c, toward);
+        }
+
+        private static Vector3 BlobPoint(Vector3 center, Vector3 radii, float seed, Vector3 d)
+        {
+            d.Normalize();
+            float k = 1f + (0.17f * Mathf.Sin((d.x * 3.3f) + seed)) + (0.14f * Mathf.Sin((d.y * 4.1f) + (seed * 1.7f))) + (0.12f * Mathf.Sin((d.z * 3.7f) + (seed * 2.3f)));
+            return center + new Vector3(d.x * radii.x * k, d.y * radii.y * k, d.z * radii.z * k);
+        }
+
+        // ------------------------------------------------------------------ Clouds
+
+        private void BuildClouds(Transform parent)
+        {
+            var mb = new MeshBuilder();
+            var rng = new System.Random(5150);
+            for (int c = 0; c < 16; c++)
+            {
+                float ang = ((float)c / 16f) * Mathf.PI * 2f + ((float)rng.NextDouble() * 0.3f);
+                float radius = 85f + ((float)rng.NextDouble() * 160f);
+                float cx = Mathf.Cos(ang) * radius;
+                float cz = 8f + (Mathf.Sin(ang) * radius);
+                float cy = 66f + ((float)rng.NextDouble() * 34f);
+                int puffs = 4 + rng.Next(3);
+                for (int p = 0; p < puffs; p++)
+                {
+                    float ox = ((float)rng.NextDouble() - 0.5f) * 22f;
+                    float oz = ((float)rng.NextDouble() - 0.5f) * 11f;
+                    float oy = ((float)rng.NextDouble() - 0.5f) * 3f;
+                    float rx = 7f + ((float)rng.NextDouble() * 8f);
+                    float ry = 3.2f + ((float)rng.NextDouble() * 2.2f);
+                    float rz = 5.5f + ((float)rng.NextDouble() * 5f);
+                    AddBlob(mb, MatCloud, new Vector3(cx + ox, cy + oy, cz + oz), new Vector3(rx, ry, rz), (c * 3.7f) + p);
+                }
+            }
+
+            mb.Build("Clouds", parent, _materials, out _, false);
+            _cloudsRoot = parent.Find("Clouds");
+        }
+
+        // ------------------------------------------------------------------ Runtime animation
+
+        private void Update()
+        {
+            float dt = Time.deltaTime;
+            if (dt <= 0f)
+            {
+                return;
+            }
+
+            if (_cloudsRoot != null)
+            {
+                // Very slow drift: the sky is alive without being distracting.
+                _cloudsRoot.Rotate(0f, 0.55f * dt, 0f, Space.World);
+            }
+
+            UpdateFlow(dt);
+        }
+    }
+}
