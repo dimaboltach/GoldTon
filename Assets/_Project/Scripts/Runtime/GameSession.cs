@@ -310,11 +310,12 @@ namespace GoldTon
             string phrase = MerchantPhrases[_merchantTalkIndex % MerchantPhrases.Length];
             _merchantTalkIndex++;
             // The phrase appears in a speech bubble above the merchant's head (HudView projects his world position
-            // onto the screen), not in the side toast column.
+            // onto the screen); it stays there for a while, so it is visible again as soon as the shop closes.
             _merchantPhraseText = phrase;
-            _merchantPhraseTimer = 4.6f;
-            // Let the player see the merchant wave and read the phrase for a moment before the shop window opens.
-            _shopOpenDelay = 2.0f;
+            _merchantPhraseTimer = 6.0f;
+            // Feedback 18.12.2026: the shop opens IMMEDIATELY on E — no waiting delay.
+            _shopOpenDelay = 0f;
+            ShopRequested?.Invoke();
         }
 
         public void ConfigureStory(VillageView village)

@@ -89,7 +89,7 @@ namespace GoldTon.Editor
 
             PlayerSettings.productName = "Сердце горы";
             PlayerSettings.companyName = "GoldTon";
-            PlayerSettings.bundleVersion = "2.13.1";
+            PlayerSettings.bundleVersion = "2.13.2";
 
             BalanceConfig balance = EnsureBalanceConfig();
             Dictionary<string, Material> materials = EnsureMaterials();
@@ -1920,7 +1920,8 @@ namespace GoldTon.Editor
                 materials["BackdropGrass"], materials["BackdropGrassDark"], materials["BackdropRock"], materials["BackdropRockDark"],
                 materials["BackdropSnow"], materials["BackdropTrunk"], materials["BackdropFoliageDark"], materials["BackdropFoliageLight"],
                 materials["BackdropFoliageFall"], materials["BackdropWater"], materials["BackdropWaterfall"], materials["BackdropFoam"],
-                materials["BackdropCloud"], materials["BackdropShore"], materials["Asphalt"], materials["RoadPaint"]
+                materials["BackdropCloud"], materials["BackdropShore"], materials["Asphalt"], materials["RoadPaint"],
+                materials["ColorYellow"], materials["EyeWhite"], materials["ColorPurple"], materials["ColorRed"]
             };
         }
 

@@ -263,6 +263,11 @@ project-specific instruction wins; call out the override when it matters.
   16 мс, `RuntimePanelUtils.CameraTransformWorldToPanel`, translate −50%/−100%) показывает «E — открыть магазин» при
   подходе (<9,5 м) и фразу торговца (`GameSession.MerchantPhraseText`, 4,6 с) вместо тоста; `PlayerTools.ApplyMerchantHint`
   удалён; `_shopOpenDelay = 2,0 с`. EditMode 25/25, PlayMode 21/21; Release/Pilot v2.13.1; скриншоты `v13-1-*.png`.
+- **«Сердце горы» v2.13.2 (18.12.2026):** `TalkToMerchant` открывает магазин сразу (`ShopRequested?.Invoke()`,
+  `_shopOpenDelay = 0`, фраза в пузыре 6 с); `BackdropView.BuildBackdropGrass` добавляет дикие цветы (17 % на пучок,
+  материалы `MatFlowerYellow/White/Purple/Red`, `MaterialCount = 20`, `BackdropMaterials` + ColorYellow/EyeWhite/
+  ColorPurple/ColorRed) и 420 кустов (`MatFoliageDark/Light/Fall`, 2–3 икосаэдровых клубка). EditMode 25/25,
+  PlayMode 21/21; Release/Pilot v2.13.2; скриншоты `v13-2-*.png`.
 - **Открытые вопросы к человеку:** принять пивот и допущения (размеры горы и
   баланс ≈160 кг, 10 целей, 11 карточек, формулировки «Фонарь»/«Крепкая
   обувь», езда по пещерам, звуки прежние); что дальше — визуальный/звуковой

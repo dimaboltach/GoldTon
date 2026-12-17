@@ -30,7 +30,11 @@ namespace GoldTon.World
         public const int MatShore = 13;
         public const int MatAsphalt = 14;
         public const int MatRoadPaint = 15;
-        public const int MaterialCount = 16;
+        public const int MatFlowerYellow = 16;
+        public const int MatFlowerWhite = 17;
+        public const int MatFlowerPurple = 18;
+        public const int MatFlowerRed = 19;
+        public const int MaterialCount = 20;
 
         private const int MistPuffs = 10;
         private const int MistTrisPerPuff = 32;
@@ -1737,12 +1741,141 @@ namespace GoldTon.World
                     AddGrassBlade(mb, mat, new Vector3(x + ox, y - 0.10f, z + oz), yaw, w, h, lean);
                 }
 
+                // Wildflowers everywhere outside the walls too (feedback 18.12.2026: flowers and vegetation vanished
+                // beyond the reachable area). Colour clusters follow low-frequency noise, like the playable meadow's.
+                if (rng.NextDouble() < 0.17)
+                {
+                    float cluster = ValueNoise((x * 0.07f) + 61.2f, (z * 0.07f) + 13.7f);
+                    if (cluster > 0.46f)
+                    {
+                        float kindNoise = ValueNoise((x * 0.045f) + 5.3f, (z * 0.045f) + 44.2f);
+                        int petalMat = kindNoise < 0.40f ? MatFlowerYellow : (kindNoise < 0.68f ? MatFlowerWhite : (kindNoise < 0.87f ? MatFlowerPurple : MatFlowerRed));
+                        float stemH = 0.26f + ((float)rng.NextDouble() * 0.24f) + (d > 60f ? 0.10f : 0f);
+                        float petalLen = 0.11f + ((float)rng.NextDouble() * 0.07f) + (d > 60f ? 0.045f : 0f);
+                        float fyaw = (float)rng.NextDouble() * Mathf.PI * 2f;
+                        float fox = ((float)rng.NextDouble() - 0.5f) * 0.6f;
+                        float foz = ((float)rng.NextDouble() - 0.5f) * 0.6f;
+                        AddBackdropFlower(mb, new Vector3(x + fox, y - 0.04f, z + foz), fyaw, stemH, petalMat, petalLen);
+                    }
+                }
+
                 placed++;
+            }
+
+            // Low bushes / shrubs scattered over the backdrop meadows and hills (more lush vegetation everywhere).
+            int bushes = 0;
+            int bushAttempts = 0;
+            const int targetBushes = 420;
+            while (bushes < targetBushes && bushAttempts < 18000)
+            {
+                bushAttempts++;
+                float x = -140f + ((float)rng.NextDouble() * 280f);
+                float z = -150f + ((float)rng.NextDouble() * 290f);
+                float bx = Mathf.Max(0f, Mathf.Max(PlayMinX - x, x - PlayMaxX));
+                float bz = Mathf.Max(0f, Mathf.Max(PlayMinZ - z, z - PlayMaxZ));
+                float d = Mathf.Sqrt((bx * bx) + (bz * bz));
+                if (d < 2.0f)
+                {
+                    continue;
+                }
+
+                if (x > -16f && x < 16f && z > -65f && z < -23.5f)
+                {
+                    continue;
+                }
+
+                if (RoadMap.Distance(x, z) < 7.0f)
+                {
+                    continue;
+                }
+
+                float density = d < 55f ? 0.9f : (d < 100f ? 0.55f : 0.32f);
+                if (rng.NextDouble() > density)
+                {
+                    continue;
+                }
+
+                float y = TerrainHeight(x, z);
+                if (y < WaterLevel + 0.35f || ValleyFactor(x, z) > 0.002f)
+                {
+                    continue;
+                }
+
+                bool blocked = false;
+                for (int i = 0; i < Massifs.Length; i++)
+                {
+                    Massif m = Massifs[i];
+                    float dx = x - m.X;
+                    float dz = z - m.Z;
+                    if ((dx * dx) + (dz * dz) < (m.R * 0.93f) * (m.R * 0.93f))
+                    {
+                        blocked = true;
+                        break;
+                    }
+                }
+
+                if (blocked)
+                {
+                    continue;
+                }
+
+                float cdx = x - CliffCenter.x;
+                float cdz = z - CliffCenter.y;
+                if ((cdx * cdx) + (cdz * cdz) < (CliffRadius * 1.0f) * (CliffRadius * 1.0f))
+                {
+                    continue;
+                }
+
+                float sx = Mathf.Abs(TerrainHeight(x + 2f, z) - y) + Mathf.Abs(TerrainHeight(x, z + 2f) - y);
+                if (sx > 2.2f)
+                {
+                    continue;
+                }
+
+                int kind = rng.Next(100);
+                int mainMat = kind < 40 ? MatFoliageDark : (kind < 86 ? MatFoliageLight : MatFoliageFall);
+                int accentMat = kind < 70 ? MatFoliageLight : MatFoliageDark;
+                float r = 0.48f + ((float)rng.NextDouble() * 0.62f) + (d > 70f ? 0.18f : 0f);
+                int puffs = 2 + rng.Next(2);
+                for (int p = 0; p < puffs; p++)
+                {
+                    float ang = (p * 2.1f) + ((float)rng.NextDouble() * 1.5f);
+                    float off = p == 0 ? 0f : r * 0.52f;
+                    var c = new Vector3(x + (Mathf.Cos(ang) * off), y + (r * 0.52f) + (p * 0.12f), z + (Mathf.Sin(ang) * off));
+                    float rr = r * (p == 0 ? 0.95f : 0.68f);
+                    AddBlob(mb, p == 0 ? mainMat : accentMat, c, new Vector3(rr, rr * 0.74f, rr), 31f + (bushes * 1.7f) + p);
+                }
+
+                bushes++;
             }
 
             if (mb.HasGeometry)
             {
                 mb.Build("BackdropGrass", parent, _materials, out _);
+            }
+        }
+
+        private static void AddBackdropFlower(MeshBuilder mb, Vector3 basePos, float yaw, float stemHeight, int petalMat, float petalLen)
+        {
+            Vector3 side = new Vector3(Mathf.Cos(yaw), 0f, Mathf.Sin(yaw));
+            Vector3 facing = new Vector3(-side.z, 0f, side.x);
+            Vector3 b0 = basePos - (side * 0.022f);
+            Vector3 b1 = basePos + (side * 0.022f);
+            Vector3 top = basePos + (Vector3.up * stemHeight);
+            mb.Tri(MatGrassDark, b0, b1, top, facing);
+            mb.Tri(MatGrassDark, b0, top, b1, -facing);
+
+            Vector3 center = top + (Vector3.up * 0.014f);
+            for (int p = 0; p < 4; p++)
+            {
+                float ang = yaw + (p * Mathf.PI * 0.5f);
+                Vector3 dir = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
+                Vector3 perp = new Vector3(-dir.z, 0f, dir.x);
+                Vector3 tip = center + (dir * petalLen) + (Vector3.up * 0.014f);
+                Vector3 left = center + (dir * petalLen * 0.5f) + (perp * petalLen * 0.38f);
+                Vector3 right = center + (dir * petalLen * 0.5f) - (perp * petalLen * 0.38f);
+                mb.Tri(petalMat, center, left, tip, Vector3.up);
+                mb.Tri(petalMat, center, tip, right, Vector3.up);
             }
         }
 

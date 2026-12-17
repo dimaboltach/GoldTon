@@ -166,6 +166,7 @@
 - **v2.12.3:** `YardView.EnsureRoadPaths/ApplyArrivalTint/UpdateTruck` (полный маршрут фуры до горизонта и обратно, тайминги 15,5/2,4/16,5 с, `_pendingDispatch`), `GameSession` — `-qaTruck`.
 - **v2.13:** `BackdropView.BuildBackdropGrass` (меш `BackdropGrass`), `WaterLevel = 0,18`, `Ground`/`PlayGround` в `Act01SceneBuilder.BuildTerrain`, `BackdropView.IsTreeSpot` (долина/вода), spacing-списки в `BackdropView` и `AddDetailedTree`; икосаэдровые клубки в `ForestView`/`BackdropView`; `PlayerTools.TickDigging` → `FirstPersonViewTools.ChargeProgress` для ЛКМ; `MerchantNpcView`, `BuildMerchant/BuildMerchantBody`, `GameSession.ConfigureMerchant/TalkToMerchant/ShopRequested/MerchantPosition`, `PlayerTools.TickMerchant/ApplyMerchantHint`, `MenuView.OnShopRequested`; плавный переход `SurfaceNetsMesher.FaceMaterial`; тише дождь в `StageAudio`.
 - **v2.13.1:** `Neck` в `BuildMerchantBody`/`BuildVillager`; `merchant-bubble` в `Hud.uxml`/`Hud.uss`, `HudView.RefreshMerchantBubble`, `GameSession.MerchantPhraseText` (фраза в пузыре вместо тоста), `TalkToMerchant` без `ToastRequested`, `_shopOpenDelay = 2,0`.
+- **v2.13.2:** `GameSession.TalkToMerchant` — мгновенный `ShopRequested`; `BackdropView` — материалы цветов 16–19 (`MaterialCount = 20`), `AddBackdropFlower`, кусты в `BuildBackdropGrass`.
 - **Что хранится:** экономика (`totalGoldDg`, `coins`), прогрессия (`xp`,
   `level`, `earnedPoints`, `spentPoints`, `goldXpApplied`, 11 уровней
   апгрейдов, 15 рангов навыков), цели (индекс, 10 флагов, счётчики), гора
