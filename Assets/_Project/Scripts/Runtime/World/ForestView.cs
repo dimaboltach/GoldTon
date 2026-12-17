@@ -58,6 +58,23 @@ namespace GoldTon.World
             0, 3, 4, 4, 3, 1, 1, 3, 5, 5, 3, 0
         };
 
+        // Icosahedron leaf puffs (12 corners, 20 faces): rounder, softer crowns than diamond-like octahedra
+        // (feedback 18.12.2026: «деревья какие-то треугольные получаются»).
+        private static readonly Vector3[] Ico =
+        {
+            new Vector3(-1f, 1.618f, 0f), new Vector3(1f, 1.618f, 0f), new Vector3(-1f, -1.618f, 0f), new Vector3(1f, -1.618f, 0f),
+            new Vector3(0f, -1f, 1.618f), new Vector3(0f, 1f, 1.618f), new Vector3(0f, -1f, -1.618f), new Vector3(0f, 1f, -1.618f),
+            new Vector3(1.618f, 0f, -1f), new Vector3(1.618f, 0f, 1f), new Vector3(-1.618f, 0f, -1f), new Vector3(-1.618f, 0f, 1f)
+        };
+
+        private static readonly int[] IcoFaces =
+        {
+            0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11,
+            1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8,
+            3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9,
+            4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1
+        };
+
         private bool _built;
 
         public int TreeCount => _specs != null ? _specs.Length : 0;
@@ -304,7 +321,7 @@ namespace GoldTon.World
             int leafShade = MatLeafDark;
             // Main crown puff + a ring of puffs around it.
             AddBlob(mb, leafMain, crown + (Vector3.up * (height * 0.05f)), new Vector3(crownR * 0.98f, crownR * 0.80f, crownR * 0.98f), seed);
-            int ring = big ? 7 : 6;
+            int ring = big ? 8 : 7;
             for (int i = 0; i < ring; i++)
             {
                 float ang = yaw + (i * Mathf.PI * 2f / ring) + 0.4f;
@@ -360,9 +377,9 @@ namespace GoldTon.World
             float crownR = height * 0.31f;
             Vector3 crown = top + (Vector3.up * (height * 0.17f));
             AddBlob(mb, MatLeafFall, crown + (Vector3.up * (height * 0.05f)), new Vector3(crownR * 0.98f, crownR * 0.80f, crownR * 0.98f), seed);
-            for (int i = 0; i < 6; i++)
+            for (int i = 0; i < 7; i++)
             {
-                float ang = yaw + (i * Mathf.PI * 2f / 6f) + 0.4f;
+                float ang = yaw + (i * Mathf.PI * 2f / 7f) + 0.4f;
                 Vector3 c = crown + (Radial(ang) * crownR * 0.60f) + (Vector3.up * (height * ((i % 2 == 0) ? 0.075f : -0.045f)));
                 float rr = crownR * 0.66f;
                 AddBlob(mb, (i % 3 == 0) ? MatLeafGold : MatLeafFall, c, new Vector3(rr, rr * 0.84f, rr), seed + (i * 1.37f));
@@ -400,9 +417,9 @@ namespace GoldTon.World
             float crownR = height * 0.24f;
             Vector3 crown = top + (Vector3.up * (height * 0.13f));
             AddBlob(mb, MatLeafLight, crown, new Vector3(crownR, crownR * 1.12f, crownR), seed);
-            for (int i = 0; i < 5; i++)
+            for (int i = 0; i < 6; i++)
             {
-                float ang = yaw + (i * Mathf.PI * 2f / 5f) + 0.5f;
+                float ang = yaw + (i * Mathf.PI * 2f / 6f) + 0.5f;
                 float yy = height * (((i % 2) == 0) ? 0.075f : -0.055f);
                 Vector3 c = crown + (Radial(ang) * crownR * 0.62f) + (Vector3.up * yy);
                 float rr = crownR * 0.66f;
@@ -421,20 +438,23 @@ namespace GoldTon.World
             AddTaperedPrism(mb, MatTrunk, basePos, top, r0, r0 * 0.6f, 7, yaw);
             AddRootFlares(mb, basePos, r0, yaw, 4);
 
-            // Columnar crown: stacked puffs forming a tall narrow ellipsoid (poplar / cypress silhouette).
-            float maxR = (height * 0.115f) + 0.18f;
+            // Oval crown: seven overlapping round puffs forming a tall egg shape (poplar / cypress) with a soft
+            // rounded top instead of a sharp pointed column.
+            float maxR = (height * 0.135f) + 0.22f;
             bool golden = Mathf.Sin(seed * 3.1f) > -0.2f;
             int main = golden ? MatLeafGold : MatLeafGreen;
             int accent = MatLeafLight;
             int shade = golden ? MatLeafFall : MatLeafDark;
-            for (int i = 0; i < 6; i++)
+            for (int i = 0; i < 7; i++)
             {
-                float f = i / 5f;
-                float y = Mathf.Lerp(height * 0.29f, height * 0.93f, f);
-                float rr = maxR * Mathf.Sin(Mathf.Lerp(0.42f, 2.75f, f)) + 0.12f;
-                Vector3 off = Radial(yaw + (i * 1.9f)) * (rr * 0.22f);
-                int mat = i == 5 ? accent : ((i % 2 == 0) ? main : shade);
-                if (i == 2 || i == 4) mat = accent;
+                float f = i / 6f;
+                float y = Mathf.Lerp(height * 0.27f, height * 0.90f, f);
+                // Ellipse profile: narrow bottom, widest in the middle, small rounded cap on top.
+                float profile = Mathf.Sin(Mathf.Lerp(0.30f, Mathf.PI - 0.28f, f));
+                float rr = (maxR * profile) + 0.10f;
+                Vector3 off = Radial(yaw + (i * 1.9f)) * (rr * 0.16f);
+                int mat = (i % 2 == 0) ? main : shade;
+                if (i == 2 || i == 4 || i == 6) mat = accent;
                 AddBlob(mb, mat, basePos + (Vector3.up * y) + off + lean, new Vector3(rr, height * 0.115f, rr), seed + (i * 2.3f));
             }
         }
@@ -487,28 +507,19 @@ namespace GoldTon.World
                 }
             }
 
-            // Tip spike above the last tier.
-            Vector3 tipBase = basePos + (Vector3.up * (height * 0.86f)) + lean;
-            mb.Tri(MatLeafLight, tipBase + (Radial(yaw) * 0.14f), tipBase - (Radial(yaw) * 0.14f), tipBase + (Vector3.up * (height * 0.15f)), Vector3.right);
-            mb.Tri(MatLeafLight, tipBase + (Radial(yaw + 1.57f) * 0.14f), tipBase - (Radial(yaw + 1.57f) * 0.14f), tipBase + (Vector3.up * (height * 0.15f)), Vector3.forward);
+            // Rounded crown cap instead of a spiky triangular tip.
+            Vector3 tipCenter = basePos + (Vector3.up * (height * 0.955f)) + lean;
+            float tipR = Mathf.Max(0.24f, height * 0.075f);
+            AddBlob(mb, MatLeafLight, tipCenter, new Vector3(tipR, tipR * 1.15f, tipR), seed + 4.7f);
         }
 
-        // ------------------------------------------------------------------ Leaf puffs (jittered 32-face low-poly spheres)
+        // ------------------------------------------------------------------ Leaf puffs (gently jittered icosahedra: round low-poly puffs)
 
         private static void AddBlob(MeshBuilder mb, int mat, Vector3 center, Vector3 radii, float seed)
         {
-            for (int f = 0; f < OctaFaces.Length; f += 3)
+            for (int f = 0; f < IcoFaces.Length; f += 3)
             {
-                Vector3 a = Octa[OctaFaces[f]];
-                Vector3 b = Octa[OctaFaces[f + 1]];
-                Vector3 c = Octa[OctaFaces[f + 2]];
-                Vector3 ab = ((a + b) * 0.5f).normalized;
-                Vector3 bc = ((b + c) * 0.5f).normalized;
-                Vector3 ca = ((c + a) * 0.5f).normalized;
-                AddBlobTri(mb, mat, center, radii, seed, a, ab, ca);
-                AddBlobTri(mb, mat, center, radii, seed, ab, b, bc);
-                AddBlobTri(mb, mat, center, radii, seed, ca, bc, c);
-                AddBlobTri(mb, mat, center, radii, seed, ab, bc, ca);
+                AddBlobTri(mb, mat, center, radii, seed, Ico[IcoFaces[f]], Ico[IcoFaces[f + 1]], Ico[IcoFaces[f + 2]]);
             }
         }
 
@@ -524,7 +535,7 @@ namespace GoldTon.World
         private static Vector3 BlobPoint(Vector3 center, Vector3 radii, float seed, Vector3 d)
         {
             d.Normalize();
-            float k = 1f + (0.18f * Mathf.Sin((d.x * 3.3f) + seed)) + (0.15f * Mathf.Sin((d.y * 4.1f) + (seed * 1.7f))) + (0.13f * Mathf.Sin((d.z * 3.7f) + (seed * 2.3f)));
+            float k = 1f + (0.09f * Mathf.Sin((d.x * 3.3f) + seed)) + (0.08f * Mathf.Sin((d.y * 4.1f) + (seed * 1.7f))) + (0.07f * Mathf.Sin((d.z * 3.7f) + (seed * 2.3f)));
             return center + new Vector3(d.x * radii.x * k, d.y * radii.y * k, d.z * radii.z * k);
         }
     }

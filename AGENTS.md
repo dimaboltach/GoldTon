@@ -247,6 +247,17 @@ project-specific instruction wins; call out the override when it matters.
   серпантин + `ReturnPath`), тайминги 15,5 / 2,4 / 16,5 с; приезжает «другая» фура с холодным оттенком
   (`ApplyArrivalTint`), `_pendingDispatch` при занятой фуре; QA-флаг `-qaTruck`. EditMode 25/25, PlayMode 21/21;
   Release/Pilot v2.12.3; скриншоты `v12-3-*.png`.
+- **«Сердце горы» v2.13 (18.12.2026):** `BackdropView.BuildBackdropGrass` (~10500 пучков до 160 м, меш
+  `BackdropGrass`); `Ground` опущен до верха −0,8 + `PlayGround` (верх 0) внутри стен; `WaterLevel = 0,18`; деревья
+  не ставятся при `ValleyFactor > 0,002` / ниже `WaterLevel + 0,9`; чаша двора −0,06, юбка кольца 0,18. Деревья:
+  spacing в `Act01SceneBuilder.AddDetailedTree` (только внутри стен, `max(3,2; 0,34·(h1+h2))`) и в `BackdropView`
+  (`spots`, `max(3,6; 0,30·(h1+h2))`); листовые клубки — икосаэдры (20 граней) в `ForestView`/`BackdropView`, овальные
+  тополя, округлые верхушки елей, холм-остров — 3 дерева без наложений. ЛКМ-замах: `PlayerTools.TickDigging` →
+  `viewTools.ChargeProgress = cycleProgress*0,92`. Торговец: `BuildMerchant/BuildMerchantBody` (киоск у костра
+  (-9,6;0;−19,4)), `MerchantNpcView`, `GameSession.ConfigureMerchant/TalkToMerchant/ShopRequested` (фразы + задержка
+  1,7 с), `PlayerTools.TickMerchant` (E, радиус 5,2 м), `MenuView.OnShopRequested` → экран `Inventory`. Гора:
+  плавный переход в `SurfaceNetsMesher.FaceMaterial` (широкая смешанная полоса). Дождь: громкость 0,24, мягче синтез.
+  **Проверка:** EditMode 25/25, PlayMode 21/21; Release/Pilot v2.13.0; скриншоты `v13-*.png`.
 - **Открытые вопросы к человеку:** принять пивот и допущения (размеры горы и
   баланс ≈160 кг, 10 целей, 11 карточек, формулировки «Фонарь»/«Крепкая
   обувь», езда по пещерам, звуки прежние); что дальше — визуальный/звуковой

@@ -39,7 +39,9 @@ namespace GoldTon.World
 
         // Play area rectangle (the invisible walls); everything outside it is backdrop.
         private const float PlayMinX = -41f, PlayMaxX = 41f, PlayMinZ = -39f, PlayMaxZ = 55f;
-        private const float WaterLevel = 0.55f;
+        // Water sits just above the flat meadow level (0) instead of towering 0.55 m above it (feedback 18.12.2026:
+        // «вода выше, чем деревья»): the lake/river basin is carved below and the lowered world floor hides under it.
+        private const float WaterLevel = 0.18f;
         private const float ValleyFloor = -1.9f;
 
         // Terrain grid extents.
@@ -100,6 +102,22 @@ namespace GoldTon.World
         {
             0, 2, 4, 4, 2, 1, 1, 2, 5, 5, 2, 0,
             0, 3, 4, 4, 3, 1, 1, 3, 5, 5, 3, 0
+        };
+
+        // Icosahedron leaf/cloud puffs: rounder low-poly blobs instead of diamond-like octahedra.
+        private static readonly Vector3[] Ico =
+        {
+            new Vector3(-1f, 1.618f, 0f), new Vector3(1f, 1.618f, 0f), new Vector3(-1f, -1.618f, 0f), new Vector3(1f, -1.618f, 0f),
+            new Vector3(0f, -1f, 1.618f), new Vector3(0f, 1f, 1.618f), new Vector3(0f, -1f, -1.618f), new Vector3(0f, 1f, -1.618f),
+            new Vector3(1.618f, 0f, -1f), new Vector3(1.618f, 0f, 1f), new Vector3(-1.618f, 0f, -1f), new Vector3(-1.618f, 0f, 1f)
+        };
+
+        private static readonly int[] IcoFaces =
+        {
+            0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11,
+            1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8,
+            3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9,
+            4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1
         };
 
         private Vector2 _fallDir;
@@ -287,7 +305,7 @@ namespace GoldTon.World
             {
                 float ax = 1f - Smooth01((Mathf.Abs(x) - 16f) / 12f);
                 float az = 1f - Smooth01(((-37f - z) - 24f) / 12f);
-                h = Mathf.Lerp(h, -0.25f, ax * az);
+                h = Mathf.Lerp(h, -0.06f, ax * az);
             }
 
             return h;
@@ -455,6 +473,22 @@ namespace GoldTon.World
                 Tri(sub, a, c, d, normalHint);
             }
 
+            public bool HasGeometry
+            {
+                get
+                {
+                    for (int i = 0; i < MaterialCount; i++)
+                    {
+                        if (_verts[i].Count > 0)
+                        {
+                            return true;
+                        }
+                    }
+
+                    return false;
+                }
+            }
+
             public GameObject Build(string name, Transform parent, Material[] mats, out Mesh mesh, bool castShadows = false)
             {
                 var used = new List<int>();
@@ -513,6 +547,7 @@ namespace GoldTon.World
             BuildWater(root);
             BuildRoad(root);
             BuildTrees(root);
+            BuildBackdropGrass(root);
             BuildClouds(root);
         }
 
@@ -985,7 +1020,7 @@ namespace GoldTon.World
             const float half = 3.05f;
             const float y = 0.018f;
             const float paintY = y + 0.007f;
-            const float skirt = 0.10f;
+            const float skirt = 0.18f;
             Vector3 prevL = Vector3.zero, prevR = Vector3.zero, prevSL = Vector3.zero, prevSR = Vector3.zero;
             Vector3 prevEL0 = Vector3.zero, prevEL1 = Vector3.zero, prevER0 = Vector3.zero, prevER1 = Vector3.zero;
             Vector3 prevDL = Vector3.zero, prevDR = Vector3.zero;
@@ -1269,25 +1304,28 @@ namespace GoldTon.World
         {
             var mb = new MeshBuilder();
             var rng = new System.Random(90210);
+            // Every accepted tree records its footprint here, so no two trees ever grow into each other
+            // (feedback 18.12.2026: «есть деревья, которые входят друг в друга — это месиво»).
+            var spots = new List<Vector3>();
 
             // 1) Near forest belt just outside the play walls (gives the meadow a real edge instead of a bare plateau).
             int placed = 0;
-            placed += ScatterTrees(mb, rng, placed, 300, 6.5f, 46f, 0.52f);
+            placed += ScatterTrees(mb, rng, placed, 300, 5.5f, 46f, 0.52f, spots);
             // 2) Rolling hills, forested slopes and mountain feet across the valley.
-            placed += ScatterTrees(mb, rng, placed, 640, 46f, 300f, 0.42f);
+            placed += ScatterTrees(mb, rng, placed, 640, 46f, 300f, 0.42f, spots);
             // 3) Dense conifer skirts around each massif base.
-            placed += ScatterAroundMassifs(mb, rng, placed, 16);
+            placed += ScatterAroundMassifs(mb, rng, placed, 16, spots);
             // 4) A tree alley along the continuation road (keeps the road readable and leads the eye into the distance).
-            placed += AddRoadsideTrees(mb, rng, placed);
+            placed += AddRoadsideTrees(mb, rng, placed, spots);
 
             mb.Build("BackdropTrees", parent, _materials, out _);
         }
 
-        private int ScatterTrees(MeshBuilder mb, System.Random rng, int startIndex, int count, float minOutside, float maxOutside, float spacingChance)
+        private int ScatterTrees(MeshBuilder mb, System.Random rng, int startIndex, int count, float minOutside, float maxOutside, float spacingChance, List<Vector3> spots)
         {
             int placed = 0;
             int attempts = 0;
-            int maxAttempts = count * 24;
+            int maxAttempts = count * 40;
             while (placed < count && attempts < maxAttempts)
             {
                 attempts++;
@@ -1313,14 +1351,16 @@ namespace GoldTon.World
                     continue;
                 }
 
-                AddTree(mb, rng, x, y, z, d < 60f, grove);
-                placed++;
+                if (AddTree(mb, rng, x, y, z, d < 60f, grove, spots))
+                {
+                    placed++;
+                }
             }
 
             return placed;
         }
 
-        private int ScatterAroundMassifs(MeshBuilder mb, System.Random rng, int startIndex, int perMassif)
+        private int ScatterAroundMassifs(MeshBuilder mb, System.Random rng, int startIndex, int perMassif, List<Vector3> spots)
         {
             int placed = 0;
             for (int mi = 0; mi < Massifs.Length; mi++)
@@ -1343,15 +1383,17 @@ namespace GoldTon.World
                         continue;
                     }
 
-                    AddTree(mb, rng, x, y, z, false, 0.5f);
-                    placed++;
+                    if (AddTree(mb, rng, x, y, z, false, 0.5f, spots))
+                    {
+                        placed++;
+                    }
                 }
             }
 
             return placed;
         }
 
-        private int AddRoadsideTrees(MeshBuilder mb, System.Random rng, int startIndex)
+        private int AddRoadsideTrees(MeshBuilder mb, System.Random rng, int startIndex, List<Vector3> spots)
         {
             Vector2[] road = RoadMap.Samples;
             int placed = 0;
@@ -1375,8 +1417,10 @@ namespace GoldTon.World
                         continue;
                     }
 
-                    AddTree(mb, rng, x, y, z, false, 0.45f);
-                    placed++;
+                    if (AddTree(mb, rng, x, y, z, false, 0.45f, spots))
+                    {
+                        placed++;
+                    }
                 }
             }
 
@@ -1386,7 +1430,10 @@ namespace GoldTon.World
         private bool IsTreeSpot(float x, float z, out float y, out bool insideValley, out bool inFootprint)
         {
             y = TerrainHeight(x, z);
-            insideValley = ValleyFactor(x, z) > 0.015f;
+            // No tree may stand in or right at the water (feedback 18.12.2026: «вода выше деревьев, деревья в воде»):
+            // the whole carved river/lake/pool valley plus a bank margin is off-limits, and the bank must rise at
+            // least 0.9 m above the water surface.
+            insideValley = ValleyFactor(x, z) > 0.002f;
             inFootprint = false;
 
             // Background forest stays completely clear of the yard loop road, the hillock island inside it and the
@@ -1397,7 +1444,7 @@ namespace GoldTon.World
                 return false;
             }
 
-            if (y < 1.0f || insideValley)
+            if (y < WaterLevel + 0.9f || insideValley)
             {
                 return false;
             }
@@ -1437,9 +1484,22 @@ namespace GoldTon.World
             return true;
         }
 
-        private void AddTree(MeshBuilder mb, System.Random rng, float x, float terrainY, float z, bool near, float grove)
+        private bool AddTree(MeshBuilder mb, System.Random rng, float x, float terrainY, float z, bool near, float grove, List<Vector3> spots)
         {
             float height = near ? Mathf.Lerp(6.8f, 14.5f, (float)rng.NextDouble()) : Mathf.Lerp(6.0f, 15.0f, (float)rng.NextDouble());
+            // Reject a candidate that would grow into an already placed tree (crowns must not merge into a mess).
+            for (int i = 0; i < spots.Count; i++)
+            {
+                Vector3 other = spots[i];
+                float dx = other.x - x;
+                float dz = other.y - z;
+                float minDist = Mathf.Max(3.6f, (height + other.z) * 0.30f);
+                if ((dx * dx) + (dz * dz) < minDist * minDist)
+                {
+                    return false;
+                }
+            }
+
             float yaw = (float)rng.NextDouble() * Mathf.PI * 2f;
             float roll = (float)rng.NextDouble();
             double kindRoll = rng.NextDouble();
@@ -1458,6 +1518,9 @@ namespace GoldTon.World
             {
                 AddBroadleaf(mb, basePos, height, yaw, rng);
             }
+
+            spots.Add(new Vector3(x, z, height));
+            return true;
         }
 
         private static void AddTrunk(MeshBuilder mb, Vector3 baseCenter, float height, float radius, float yaw)
@@ -1547,18 +1610,9 @@ namespace GoldTon.World
 
         private static void AddBlob(MeshBuilder mb, int sub, Vector3 center, Vector3 radii, float seed)
         {
-            for (int f = 0; f < OctaFaces.Length; f += 3)
+            for (int f = 0; f < IcoFaces.Length; f += 3)
             {
-                Vector3 a = Octa[OctaFaces[f]];
-                Vector3 b = Octa[OctaFaces[f + 1]];
-                Vector3 c = Octa[OctaFaces[f + 2]];
-                Vector3 ab = ((a + b) * 0.5f).normalized;
-                Vector3 bc = ((b + c) * 0.5f).normalized;
-                Vector3 ca = ((c + a) * 0.5f).normalized;
-                AddBlobTri(mb, sub, center, radii, seed, a, ab, ca);
-                AddBlobTri(mb, sub, center, radii, seed, ab, b, bc);
-                AddBlobTri(mb, sub, center, radii, seed, ca, bc, c);
-                AddBlobTri(mb, sub, center, radii, seed, ab, bc, ca);
+                AddBlobTri(mb, sub, center, radii, seed, Ico[IcoFaces[f]], Ico[IcoFaces[f + 1]], Ico[IcoFaces[f + 2]]);
             }
         }
 
@@ -1574,8 +1628,133 @@ namespace GoldTon.World
         private static Vector3 BlobPoint(Vector3 center, Vector3 radii, float seed, Vector3 d)
         {
             d.Normalize();
-            float k = 1f + (0.17f * Mathf.Sin((d.x * 3.3f) + seed)) + (0.14f * Mathf.Sin((d.y * 4.1f) + (seed * 1.7f))) + (0.12f * Mathf.Sin((d.z * 3.7f) + (seed * 2.3f)));
+            float k = 1f + (0.09f * Mathf.Sin((d.x * 3.3f) + seed)) + (0.08f * Mathf.Sin((d.y * 4.1f) + (seed * 1.7f))) + (0.07f * Mathf.Sin((d.z * 3.7f) + (seed * 2.3f)));
             return center + new Vector3(d.x * radii.x * k, d.y * radii.y * k, d.z * radii.z * k);
+        }
+
+        // ------------------------------------------------------------------ Backdrop grass (everywhere outside the walls)
+
+        /// <summary>
+        /// Grass tufts cover the whole valley floor, hills and road verges outside the playable walls as well
+        /// (feedback 18.12.2026: «траву хочу, чтобы везде была, а не только в той местности, где я могу уходить»).
+        /// ~7200 low-poly tufts (3-4 double-sided blades each) up to ~105 m around the camp, at their true terrain
+        /// height, never on roads, water, beaches, steep cliffs or inside hills/massifs.
+        /// </summary>
+        private void BuildBackdropGrass(Transform parent)
+        {
+            var mb = new MeshBuilder();
+            var rng = new System.Random(7717);
+            int placed = 0;
+            int attempts = 0;
+            const int target = 10500;
+            int maxAttempts = 64000;
+            while (placed < target && attempts < maxAttempts)
+            {
+                attempts++;
+                float x = -160f + ((float)rng.NextDouble() * 320f);
+                float z = -170f + ((float)rng.NextDouble() * 335f);
+                float bx = Mathf.Max(0f, Mathf.Max(PlayMinX - x, x - PlayMaxX));
+                float bz = Mathf.Max(0f, Mathf.Max(PlayMinZ - z, z - PlayMaxZ));
+                float d = Mathf.Sqrt((bx * bx) + (bz * bz));
+                if (d < 1.8f)
+                {
+                    continue;
+                }
+
+                // Yard bowl / loop road / country road stay clean asphalt and lawn without tufts on the tarmac.
+                if (x > -16f && x < 16f && z > -65f && z < -23.5f)
+                {
+                    continue;
+                }
+
+                if (RoadMap.Distance(x, z) < 6.6f)
+                {
+                    continue;
+                }
+
+                float density = d < 38f ? 0.98f : (d < 85f ? 0.64f : (d < 130f ? 0.36f : 0.24f));
+                if (rng.NextDouble() > density)
+                {
+                    continue;
+                }
+
+                float y = TerrainHeight(x, z);
+                if (y < WaterLevel + 0.28f)
+                {
+                    continue;
+                }
+
+                if (ValleyFactor(x, z) > 0.002f)
+                {
+                    continue;
+                }
+
+                bool blocked = false;
+                for (int i = 0; i < Massifs.Length; i++)
+                {
+                    Massif m = Massifs[i];
+                    float dx = x - m.X;
+                    float dz = z - m.Z;
+                    if ((dx * dx) + (dz * dz) < (m.R * 0.93f) * (m.R * 0.93f))
+                    {
+                        blocked = true;
+                        break;
+                    }
+                }
+
+                if (blocked)
+                {
+                    continue;
+                }
+
+                float cdx = x - CliffCenter.x;
+                float cdz = z - CliffCenter.y;
+                if ((cdx * cdx) + (cdz * cdz) < (CliffRadius * 1.0f) * (CliffRadius * 1.0f))
+                {
+                    continue;
+                }
+
+                // Skip steep banks/cliffs (blades would float over the coarse terrain facets).
+                float sx = Mathf.Abs(TerrainHeight(x + 2f, z) - y) + Mathf.Abs(TerrainHeight(x, z + 2f) - y);
+                if (sx > 1.9f)
+                {
+                    continue;
+                }
+
+                float tuftH = 0.30f + ((float)rng.NextDouble() * 0.34f) + (d > 55f ? 0.12f : 0f) + (d > 120f ? 0.10f : 0f);
+                int blades = 3 + rng.Next(2);
+                bool light = ValueNoise((x * 0.05f) + 13.1f, (z * 0.05f) + 7.7f) > 0.42f;
+                for (int b = 0; b < blades; b++)
+                {
+                    bool useLight = (b == 0) ? light : (rng.NextDouble() < 0.62 ? light : !light);
+                    int mat = useLight ? MatGrass : MatGrassDark;
+                    float yaw = (float)rng.NextDouble() * Mathf.PI * 2f;
+                    float h = tuftH * (0.65f + ((float)rng.NextDouble() * 0.55f));
+                    float w = 0.095f + ((float)rng.NextDouble() * 0.07f);
+                    float lean = 0.03f + ((float)rng.NextDouble() * 0.15f);
+                    float ox = ((float)rng.NextDouble() - 0.5f) * 0.26f;
+                    float oz = ((float)rng.NextDouble() - 0.5f) * 0.26f;
+                    AddGrassBlade(mb, mat, new Vector3(x + ox, y - 0.10f, z + oz), yaw, w, h, lean);
+                }
+
+                placed++;
+            }
+
+            if (mb.HasGeometry)
+            {
+                mb.Build("BackdropGrass", parent, _materials, out _);
+            }
+        }
+
+        private static void AddGrassBlade(MeshBuilder mb, int mat, Vector3 basePos, float yaw, float width, float height, float lean)
+        {
+            Vector3 side = new Vector3(Mathf.Cos(yaw), 0f, Mathf.Sin(yaw));
+            Vector3 facing = new Vector3(-side.z, 0f, side.x);
+            Vector3 b0 = basePos - (side * (width * 0.5f));
+            Vector3 b1 = basePos + (side * (width * 0.5f));
+            Vector3 tip = basePos + (Vector3.up * height) + (facing * lean);
+            mb.Tri(mat, b0, b1, tip, facing);
+            mb.Tri(mat, b0, tip, b1, -facing);
         }
 
         // ------------------------------------------------------------------ Clouds

@@ -302,6 +302,7 @@ namespace GoldTon.UI
             _session.IntroFilmStarted += OnIntroFilmStarted;
             _session.IntroFilmFinished += OnIntroFilmFinished;
             _session.CoopStateChanged += OnCoopStateChanged;
+            _session.ShopRequested += OnShopRequested;
             _endSubscribed = true;
         }
 
@@ -318,6 +319,7 @@ namespace GoldTon.UI
             _session.IntroFilmStarted -= OnIntroFilmStarted;
             _session.IntroFilmFinished -= OnIntroFilmFinished;
             _session.CoopStateChanged -= OnCoopStateChanged;
+            _session.ShopRequested -= OnShopRequested;
             _endSubscribed = false;
         }
 
@@ -342,6 +344,29 @@ namespace GoldTon.UI
             if (CurrentScreen == MenuScreen.Intro)
             {
                 CloseScreen();
+            }
+        }
+
+        /// <summary>The player talked to the camp merchant: open the shop (upgrades) screen.</summary>
+        private void OnShopRequested()
+        {
+            if (_session == null)
+            {
+                return;
+            }
+
+            if (CurrentScreen == MenuScreen.Pause)
+            {
+                CloseScreen();
+            }
+
+            if (CurrentScreen == MenuScreen.None)
+            {
+                OpenScreen(MenuScreen.Inventory);
+            }
+            else if (CurrentScreen == MenuScreen.Inventory)
+            {
+                Rebuild();
             }
         }
 
@@ -1841,7 +1866,7 @@ namespace GoldTon.UI
             Button continueButton = MakeButton("Продолжить", "btn-primary btn-lg", CloseScreen);
             continueButton.AddToClassList("menu-continue");
             top.Add(continueButton);
-            top.Add(Lbl("Сердце горы · v2.12.3", "menu-version"));
+            top.Add(Lbl("Сердце горы · v2.13", "menu-version"));
             window.Add(top);
 
             window.Add(Lbl("ЗВУК", "menu-section-title"));

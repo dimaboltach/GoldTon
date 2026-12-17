@@ -217,14 +217,35 @@ namespace GoldTon.World
             // bare grey craggy rock (granite / shale patches and strata bands) — no per-voxel confetti. Steep step
             // faces in the green belt show plain dark soil under the turf, rock cliffs above show grey strata.
             Vector3 center = MountainGrid.VoxelCenter(vx, vy, vz);
-            float broad = MountainGrid.SurfaceNoise((center.x * 0.045f) + 4.3f, (center.z * 0.045f) + 1.7f, MountainGrid.DefaultSeed + 77);
-            float fine = MountainGrid.SurfaceNoise((center.x * 0.13f) + 9.1f, (center.z * 0.13f) + 6.2f, MountainGrid.DefaultSeed + 79);
-            float grassLine = 14.0f + ((broad - 0.5f) * 5.5f) + ((fine - 0.5f) * 1.8f);
-            bool grassy = center.y < grassLine;
+            // Gradual alpine transition (feedback 18.12.2026): no hard «green stops, rock begins» line. Very large
+            // zones move the tree/turf line up and down by ~±8 m (in some places rock starts after a few metres, in
+            // others turf climbs 18-20 m); a wide mixed belt between them is resolved by medium/fine patch noise, so
+            // rocky outcrops appear inside the green slope and grassy islands survive high on the rock.
+            float broad = MountainGrid.SurfaceNoise((center.x * 0.032f) + 4.3f, (center.z * 0.032f) + 1.7f, MountainGrid.DefaultSeed + 77);
+            float mid = MountainGrid.SurfaceNoise((center.x * 0.085f) + 11.1f, (center.z * 0.085f) + 5.3f, MountainGrid.DefaultSeed + 78);
+            float fine = MountainGrid.SurfaceNoise((center.x * 0.16f) + 9.1f, (center.z * 0.16f) + 6.2f, MountainGrid.DefaultSeed + 79);
+            float grassLine = 12.5f + ((broad - 0.5f) * 13.0f) + ((mid - 0.5f) * 5.0f);
+            float zone = center.y - grassLine;
+            bool grassy;
+            if (zone < -4.5f)
+            {
+                grassy = true;
+            }
+            else if (zone > 6.0f)
+            {
+                grassy = false;
+            }
+            else
+            {
+                float blend = Mathf.InverseLerp(-4.5f, 6.0f, zone);
+                float patch = (mid * 0.55f) + (fine * 0.45f);
+                float rockChance = (blend * 0.9f) + ((patch - 0.5f) * 1.15f) + (desiredNormal.y >= 0.5f ? -0.10f : 0.10f);
+                grassy = rockChance < 0.5f;
+            }
+
             if (grassy)
             {
-                // The whole lower belt is covered in turf (top ledges and step risers alike): the flat-shaded facets
-                // read as a clean lush green mountain slope instead of zebra stripes of brown soil and green tops.
+                // Turf covers both ledges and step risers: flat-shaded facets read as a lush green slope.
                 return RockCatalog.Count; // turf skin submesh
             }
 

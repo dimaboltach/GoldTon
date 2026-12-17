@@ -89,7 +89,7 @@ namespace GoldTon.Editor
 
             PlayerSettings.productName = "Сердце горы";
             PlayerSettings.companyName = "GoldTon";
-            PlayerSettings.bundleVersion = "2.12.3";
+            PlayerSettings.bundleVersion = "2.13.0";
 
             BalanceConfig balance = EnsureBalanceConfig();
             Dictionary<string, Material> materials = EnsureMaterials();
@@ -156,6 +156,7 @@ namespace GoldTon.Editor
             session.ConfigureDynamite(dynamiteTemplate, dynamicRoot);
             session.ConfigureYard(yard, CrusherPosition);
             session.ConfigureStory(village);
+            BuildMerchant(environment, materials, session);
             sessionObject.AddComponent<PilotPerfProbe>();
             viewTools.Configure(session, pickPivot, toolModels);
 
@@ -227,8 +228,12 @@ namespace GoldTon.Editor
 
         private static BackdropView BuildTerrain(Transform parent, Dictionary<string, Material> materials, Dictionary<string, Material> palette)
         {
-            // Flat meadow with collider top at y = 0 (the world is 380 m wide).
-            CreateBox(parent, "Ground", new Vector3(0f, -0.5f, 8f), new Vector3(380f, 1f, 380f), materials["GroundGrass"], true);
+            // World floor box is lowered so its top sits at y = -0.8, BELOW the backdrop lake/river water (0.55) and
+            // under the carved valleys: it never shows as a flat green plane under the water or makes the water look
+            // raised above the ground (feedback 18.12.2026: «вода выше, чем деревья, деревья в воде»). The playable
+            // meadow gets its own flat pad at y = 0 inside the invisible boundary.
+            CreateBox(parent, "Ground", new Vector3(0f, -1.3f, 8f), new Vector3(380f, 1f, 380f), materials["GroundGrass"], true);
+            CreateBox(parent, "PlayGround", new Vector3(0f, -0.5f, 8f), new Vector3(82.4f, 1f, 95f), materials["GroundGrass"], true);
             // Trampled dirt patch around the camp and the first steps to the mountain.
             Vector3 dirtCenter = WorldPos(-5.5f, -9.4f);
             CreateBox(parent, "CampDirt", new Vector3(dirtCenter.x, 0.004f, dirtCenter.z), new Vector3(11f * WorldScale, 0.008f, 6.2f * WorldScale), materials["PathDirt"], false);
@@ -489,6 +494,27 @@ namespace GoldTon.Editor
                 return;
             }
 
+            // Near trees live only inside the playable meadow; everything beyond the walls is filled by the
+            // BackdropView forest (so the two sets never grow into each other at the boundary).
+            if (position.x < -39.2f || position.x > 39.2f || position.z < -37.2f || position.z > 53.2f)
+            {
+                return;
+            }
+
+            // No two trunks/crowns may merge into one mess (feedback 18.12.2026: «есть деревья, которые входят друг
+            // в друга»). Keep a minimum gap proportional to both crown sizes.
+            for (int i = 0; i < specs.Count; i++)
+            {
+                TreeSpec other = specs[i];
+                float dx = other.Position.x - position.x;
+                float dz = other.Position.z - position.z;
+                float minDist = Mathf.Max(3.2f, (height + other.Height) * 0.34f);
+                if ((dx * dx) + (dz * dz) < minDist * minDist)
+                {
+                    return;
+                }
+            }
+
             specs.Add(new TreeSpec
             {
                 Position = position,
@@ -623,11 +649,12 @@ namespace GoldTon.Editor
             // Grassy hillock island inside the loop (smaller, so there is a clear grass gap to the asphalt edges).
             CreatePrimitive(yard, "HillockA", PrimitiveType.Sphere, new Vector3(0f, -0.35f, -47.3f), new Vector3(6.6f, 6.4f, 6.2f), Quaternion.identity, materials["GroundGrass"], false);
             CreatePrimitive(yard, "HillockB", PrimitiveType.Sphere, new Vector3(1.7f, -0.4f, -48.0f), new Vector3(3.8f, 3.6f, 3.8f), Quaternion.identity, materials["LeafGreen"], false);
+            // Three small trees on the island, spaced so their crowns do not merge into each other.
             var hillTrees = new List<TreeSpec>
             {
-                new TreeSpec { Position = new Vector3(0.2f, 2.35f, -47.3f), Height = 4.4f, YawDeg = 40f, Species = (int)TreeSpecies.OakGreen },
-                new TreeSpec { Position = new Vector3(-1.7f, 1.9f, -46.9f), Height = 4.8f, YawDeg = 150f, Species = (int)TreeSpecies.Spruce },
-                new TreeSpec { Position = new Vector3(1.9f, 0.95f, -48.0f), Height = 4.0f, YawDeg = 260f, Species = (int)TreeSpecies.OakAutumn }
+                new TreeSpec { Position = new Vector3(0.0f, 2.35f, -47.6f), Height = 3.4f, YawDeg = 40f, Species = (int)TreeSpecies.OakGreen },
+                new TreeSpec { Position = new Vector3(-2.0f, 1.65f, -46.8f), Height = 3.2f, YawDeg = 150f, Species = (int)TreeSpecies.Spruce },
+                new TreeSpec { Position = new Vector3(1.9f, 1.8f, -47.4f), Height = 3.0f, YawDeg = 260f, Species = (int)TreeSpecies.OakAutumn }
             };
             var hillForest = new GameObject("HillockTrees");
             hillForest.transform.SetParent(yard, false);
@@ -926,6 +953,93 @@ namespace GoldTon.Editor
             VillageView view = village.gameObject.AddComponent<VillageView>();
             view.Configure(stage, water.transform, god, villagers, cinematic);
             return view;
+        }
+
+        private static readonly Vector3 MerchantPosition = new Vector3(-9.6f, 0f, -19.4f);
+
+        /// <summary>
+        /// Trade stall in the camp (feedback 18.12.2026: «я не вижу магазин, где я могу покупать вещи»): a small
+        /// striped-awning kiosk with a counter, crates, a golden-coin sign and a low-poly merchant (same figure style
+        /// as the villagers) who turns to the player, waves and opens the shop / upgrades screen on E with a phrase.
+        /// </summary>
+        private static void BuildMerchant(Transform parent, Dictionary<string, Material> materials, GameSession session)
+        {
+            var root = new GameObject("Merchant").transform;
+            root.SetParent(parent, false);
+            root.position = MerchantPosition;
+            Vector3 toSpawn = SpawnPosition - MerchantPosition;
+            toSpawn.y = 0f;
+            float yaw = Mathf.Atan2(toSpawn.x, toSpawn.z) * Mathf.Rad2Deg;
+            root.rotation = Quaternion.Euler(0f, yaw, 0f);
+
+            Material wood = materials["WoodDark"];
+            Material woodLight = materials["Wood"];
+            Material tent = materials["TentGreen"];
+            Material tentLight = materials["TentLight"];
+
+            // Counter with a real collider, trim and a top board.
+            CreateBox(root, "Counter", new Vector3(0f, 0.48f, 0.72f), new Vector3(2.3f, 0.96f, 0.55f), wood, true);
+            CreateBox(root, "CounterTop", new Vector3(0f, 0.99f, 0.72f), new Vector3(2.5f, 0.09f, 0.68f), woodLight, false);
+            CreateBox(root, "CounterTrim", new Vector3(0f, 0.22f, 1.0f), new Vector3(2.3f, 0.16f, 0.03f), materials["ColorYellow"], false);
+            // Crates and a clay pot beside the counter.
+            CreateBox(root, "CrateA", new Vector3(-1.55f, 0.28f, 0.4f), new Vector3(0.55f, 0.56f, 0.55f), woodLight, false);
+            CreateBox(root, "CrateB", new Vector3(-1.55f, 0.78f, 0.4f), new Vector3(0.42f, 0.42f, 0.42f), wood, false);
+            CreatePrimitive(root, "PotA", PrimitiveType.Cylinder, new Vector3(1.55f, 0.26f, 0.5f), new Vector3(0.5f, 0.28f, 0.5f), Quaternion.identity, materials["RockClay"], false);
+            // Posts and a striped cloth awning.
+            CreateBox(root, "PostL", new Vector3(-1.15f, 1.45f, 0.92f), new Vector3(0.12f, 2.9f, 0.12f), wood, false);
+            CreateBox(root, "PostR", new Vector3(1.15f, 1.45f, 0.92f), new Vector3(0.12f, 2.9f, 0.12f), wood, false);
+            CreateBox(root, "AwningA", new Vector3(0f, 3.0f, 0.2f), new Vector3(2.95f, 0.08f, 1.95f), tent, false, Quaternion.Euler(-8f, 0f, 0f));
+            CreateBox(root, "AwningB", new Vector3(0f, 2.92f, 0.72f), new Vector3(2.95f, 0.07f, 0.44f), tentLight, false, Quaternion.Euler(-8f, 0f, 0f));
+            // Hanging sign with a golden coin emblem.
+            CreateBox(root, "Sign", new Vector3(0f, 2.44f, 0.98f), new Vector3(1.55f, 0.44f, 0.07f), woodLight, false);
+            CreatePrimitive(root, "Coin", PrimitiveType.Cylinder, new Vector3(0f, 2.44f, 1.03f), new Vector3(0.34f, 0.035f, 0.34f), Quaternion.Euler(90f, 0f, 0f), materials["Gold"], false);
+
+            // The merchant figure (dark skin, green tunic, yellow sash and head wrap, tan apron) with arm pivots.
+            var npc = new GameObject("MerchantNpc");
+            npc.transform.SetParent(root, false);
+            npc.transform.localPosition = new Vector3(0f, 0f, 0.12f);
+            Transform armR = BuildMerchantBody(npc.transform, materials);
+            MerchantNpcView view = npc.AddComponent<MerchantNpcView>();
+            view.Configure(session, armR);
+            session.ConfigureMerchant(view, MerchantPosition);
+        }
+
+        private static Transform BuildMerchantBody(Transform root, Dictionary<string, Material> m)
+        {
+            Material skin = m["SkinDark"];
+            CreateBox(root, "LegL", new Vector3(-0.11f, 0.42f, 0f), new Vector3(0.15f, 0.84f, 0.17f), m["Trousers"], false);
+            CreateBox(root, "LegR", new Vector3(0.11f, 0.42f, 0f), new Vector3(0.15f, 0.84f, 0.17f), m["Trousers"], false);
+            CreateBox(root, "FootL", new Vector3(-0.11f, 0.05f, 0.05f), new Vector3(0.17f, 0.1f, 0.27f), m["Boots"], false);
+            CreateBox(root, "FootR", new Vector3(0.11f, 0.05f, 0.05f), new Vector3(0.17f, 0.1f, 0.27f), m["Boots"], false);
+            CreateBox(root, "Tunic", new Vector3(0f, 1.08f, 0f), new Vector3(0.5f, 0.62f, 0.3f), m["TentGreen"], false);
+            CreateBox(root, "Sash", new Vector3(0f, 1.33f, 0.01f), new Vector3(0.52f, 0.1f, 0.32f), m["ColorYellow"], false);
+            CreateBox(root, "Apron", new Vector3(0f, 0.97f, 0.166f), new Vector3(0.36f, 0.6f, 0.03f), m["ColorTan"], false);
+            CreateBox(root, "Necklace", new Vector3(0f, 1.4f, 0.155f), new Vector3(0.3f, 0.05f, 0.04f), m["Highlight"], false);
+
+            Transform armL = NewPivot(root, "ArmLPivot", new Vector3(-0.32f, 1.34f, 0f));
+            CreateBox(armL, "ArmL", new Vector3(0f, -0.22f, 0f), new Vector3(0.13f, 0.46f, 0.15f), skin, false, Quaternion.Euler(0f, 0f, -7f));
+            CreateBox(armL, "HandL", new Vector3(-0.035f, -0.49f, 0.02f), new Vector3(0.11f, 0.12f, 0.13f), skin, false);
+            Transform armR = NewPivot(root, "ArmRPivot", new Vector3(0.32f, 1.34f, 0f));
+            CreateBox(armR, "ArmR", new Vector3(0f, -0.22f, 0f), new Vector3(0.13f, 0.46f, 0.15f), skin, false, Quaternion.Euler(0f, 0f, 7f));
+            CreateBox(armR, "HandR", new Vector3(0.035f, -0.49f, 0.02f), new Vector3(0.11f, 0.12f, 0.13f), skin, false);
+
+            CreateBox(root, "Head", new Vector3(0f, 1.66f, 0f), new Vector3(0.36f, 0.38f, 0.34f), skin, false);
+            CreateBox(root, "EarL", new Vector3(-0.195f, 1.66f, 0f), new Vector3(0.05f, 0.11f, 0.08f), skin, false);
+            CreateBox(root, "EarR", new Vector3(0.195f, 1.66f, 0f), new Vector3(0.05f, 0.11f, 0.08f), skin, false);
+            CreateBox(root, "Hair", new Vector3(0f, 1.855f, -0.01f), new Vector3(0.38f, 0.1f, 0.36f), m["BarePole"], false);
+            CreateBox(root, "EyeWhiteL", new Vector3(-0.085f, 1.69f, 0.172f), new Vector3(0.094f, 0.07f, 0.02f), m["EyeWhite"], false);
+            CreateBox(root, "EyeWhiteR", new Vector3(0.085f, 1.69f, 0.172f), new Vector3(0.094f, 0.07f, 0.02f), m["EyeWhite"], false);
+            CreateBox(root, "PupilL", new Vector3(-0.08f, 1.69f, 0.184f), new Vector3(0.046f, 0.06f, 0.015f), m["Boots"], false);
+            CreateBox(root, "PupilR", new Vector3(0.08f, 1.69f, 0.184f), new Vector3(0.046f, 0.06f, 0.015f), m["Boots"], false);
+            CreateBox(root, "BrowL", new Vector3(-0.085f, 1.75f, 0.172f), new Vector3(0.1f, 0.028f, 0.02f), m["Boots"], false, Quaternion.Euler(0f, 0f, 6f));
+            CreateBox(root, "BrowR", new Vector3(0.085f, 1.75f, 0.172f), new Vector3(0.1f, 0.028f, 0.02f), m["Boots"], false, Quaternion.Euler(0f, 0f, -6f));
+            CreateBox(root, "Nose", new Vector3(0f, 1.635f, 0.185f), new Vector3(0.07f, 0.09f, 0.06f), skin, false);
+            CreateBox(root, "Mouth", new Vector3(0f, 1.545f, 0.172f), new Vector3(0.16f, 0.045f, 0.02f), m["ColorRedDark"], false);
+            // Bright merchant head wrap.
+            CreateBox(root, "HeadWrap", new Vector3(0f, 1.9f, 0f), new Vector3(0.4f, 0.11f, 0.4f), m["ColorYellow"], false);
+            CreateBox(root, "HeadWrapBand", new Vector3(0f, 1.86f, 0.01f), new Vector3(0.41f, 0.045f, 0.41f), m["AccentRed"], false);
+            CreateBox(root, "HeadWrapKnot", new Vector3(0.2f, 1.88f, -0.08f), new Vector3(0.1f, 0.14f, 0.1f), m["ColorYellow"], false, Quaternion.Euler(0f, 0f, -20f));
+            return armR;
         }
 
         private static void BuildHut(Transform parent, string name, Vector3 localPosition, float yaw, float scale, Material wall, Material thatch, Material thatchDark, Material dark, Dictionary<string, Material> m)

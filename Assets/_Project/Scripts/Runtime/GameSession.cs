@@ -66,6 +66,19 @@ namespace GoldTon
         private float _qaTruckCountdown;
         private NetworkSession _network;
         private WeatherView _weather;
+        [SerializeField] private MerchantNpcView _merchant;
+        [SerializeField] private Vector3 _merchantPosition;
+        private int _merchantTalkIndex;
+        private float _shopOpenDelay;
+        private static readonly string[] MerchantPhrases =
+        {
+            "Привет-привет! Снова за покупками и улучшениями?",
+            "Кирка, лопата, отбойник — всё есть. Выбирай, что по карману!",
+            "Золото — на дробилку, монеты — мне. Так и живём!",
+            "Поглубже копать — покрепче порода. Улучшай инструмент!",
+            "Загляни в «Навыки» (K): венцы Q, F и R — сила шахтёра.",
+            "Заходи ещё, старатель! Лавка всегда открыта."
+        };
         private bool _introFilmActive;
         private float _introFilmTime;
         private const float IntroFilmSeconds = 8.5f;
@@ -134,6 +147,9 @@ namespace GoldTon
         /// <summary>Raised on a co-op client when the host's shared state is applied (used to refresh open menus).</summary>
         public event Action CoopStateChanged;
 
+        /// <summary>Raised when the player talks to the camp merchant: MenuView opens the shop / upgrades screen.</summary>
+        public event Action ShopRequested;
+
         public BalanceConfig Balance => _balance;
         public PlayerProgression Progression => _progression;
         public GoalSystem Goals => _goals;
@@ -151,6 +167,10 @@ namespace GoldTon
         public NetworkSession Network => _network;
 
         public WeatherView Weather => _weather;
+
+        public bool HasMerchant => _merchant != null;
+
+        public Vector3 MerchantPosition => _merchantPosition;
         public bool IsNetworkHost => _network != null && _network.IsHost;
         public bool IsNetworkClient => _network != null && _network.IsConnectedClient;
         public PlayerTools PlayerTools => _playerTools;
@@ -262,6 +282,31 @@ namespace GoldTon
         {
             _yard = yard;
             _crusherPosition = crusherPosition;
+        }
+
+        public void ConfigureMerchant(MerchantNpcView merchant, Vector3 position)
+        {
+            _merchant = merchant;
+            _merchantPosition = position;
+        }
+
+        /// <summary>
+        /// Player pressed E at the merchant: he waves, says the next shop phrase (toast) and the shop / upgrades screen
+        /// is requested (feedback 18.12.2026: a living shop-keeper instead of only the Tab menu).
+        /// </summary>
+        public void TalkToMerchant()
+        {
+            if (_merchant == null)
+            {
+                return;
+            }
+
+            _merchant.Wave();
+            string phrase = MerchantPhrases[_merchantTalkIndex % MerchantPhrases.Length];
+            _merchantTalkIndex++;
+            ToastRequested?.Invoke(phrase, ToastKind.Default);
+            // Let the player see the merchant wave and read the phrase for a moment before the shop window opens.
+            _shopOpenDelay = 1.7f;
         }
 
         public void ConfigureStory(VillageView village)
@@ -1824,6 +1869,16 @@ namespace GoldTon
                     _godRestored = true;
                     _shippedGoldDg = GoalSystem.FinaleGoldDg;
                     StartFinaleCutscene();
+                }
+            }
+
+            if (_shopOpenDelay > 0f && Time.unscaledDeltaTime > 0f)
+            {
+                _shopOpenDelay -= Time.unscaledDeltaTime;
+                if (_shopOpenDelay <= 0f)
+                {
+                    _shopOpenDelay = 0f;
+                    ShopRequested?.Invoke();
                 }
             }
 

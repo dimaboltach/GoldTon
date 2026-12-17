@@ -262,9 +262,10 @@ namespace GoldTon.Audio
             float pitch = 1f;
             if (weather != null)
             {
-                target = (weather.RainIntensity * 0.62f) + (weather.StormIntensity * 0.10f) + (weather.HailIntensity * 0.36f) + (weather.SnowIntensity * 0.10f);
+                // Soft background bed: loud hiss hurt the ears (feedback 18.12.2026: «ай, ушам больно»).
+                target = (weather.RainIntensity * 0.24f) + (weather.StormIntensity * 0.05f) + (weather.HailIntensity * 0.15f) + (weather.SnowIntensity * 0.045f);
                 target *= Mathf.Clamp01(Mathf.Max(_ambienceScale, _sfxScale * 0.8f));
-                pitch = 1f + (weather.HailIntensity * 0.26f) - (weather.SnowIntensity * 0.10f);
+                pitch = 1f + (weather.HailIntensity * 0.18f) - (weather.SnowIntensity * 0.08f);
             }
 
             _rainVolume = Mathf.MoveTowards(_rainVolume, target, Mathf.Max(0.0001f, dt) * 0.85f);
@@ -320,12 +321,12 @@ namespace GoldTon.Audio
             for (int i = 0; i < raw.Length; i++)
             {
                 float white = ((float)rng.NextDouble() * 2f) - 1f;
-                low += 0.22f * (white - low);
-                low2 += 0.010f * (white - low2);
-                mid += 0.45f * ((white - low) - mid);
+                low += 0.11f * (white - low);
+                low2 += 0.006f * (white - low2);
+                mid += 0.28f * ((white - low) - mid);
                 float hiss = white - low;
                 float t = i / (float)sampleRate;
-                float gust = 0.80f + (0.14f * Mathf.Sin(t * 2.1f)) + (0.06f * Mathf.Sin((t * 5.7f) + 1.3f));
+                float gust = 0.84f + (0.11f * Mathf.Sin(t * 2.1f)) + (0.05f * Mathf.Sin((t * 5.7f) + 1.3f));
                 // Sparse heavier drops on top of the steady bed.
                 float drop = 0f;
                 if (rng.NextDouble() < 0.0009)
@@ -333,8 +334,9 @@ namespace GoldTon.Audio
                     drop = (((float)rng.NextDouble() * 0.6f) + 0.4f) * (rng.NextDouble() < 0.5 ? 1f : -1f);
                 }
 
-                float value = ((hiss * 0.42f) + (mid * 0.34f) + (low * 0.18f) + (low2 * 1.2f) + drop * 0.25f) * gust * 0.62f;
-                raw[i] = Mathf.Clamp(value, -0.95f, 0.95f);
+                // Rolled-off (dark) rain bed: mostly soft low/mid noise, only a little high hiss.
+                float value = ((hiss * 0.12f) + (mid * 0.42f) + (low * 0.40f) + (low2 * 1.25f) + drop * 0.10f) * gust * 0.55f;
+                raw[i] = Mathf.Clamp(value, -0.8f, 0.8f);
             }
 
             // Crossfade the tail into the head so the loop point is inaudible.

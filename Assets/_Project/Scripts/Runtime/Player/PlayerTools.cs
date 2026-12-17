@@ -106,6 +106,7 @@ namespace GoldTon.Player
         private float _pickupProgressSeconds;
         private bool _isInitialized;
         private bool _nearCrusher;
+        private bool _nearMerchant;
         private bool _chargingPick;
         private float _pickCharge;
         private float _heavyCooldown;
@@ -211,12 +212,14 @@ namespace GoldTon.Player
 
             HandleHotkeys(deltaTime);
             TickCrusher();
+            TickMerchant();
 
             if (_session.SelectedTool == ToolId.Dynamite)
             {
                 AimInfo dynamiteAim = ResolveAim();
                 TickDynamite(dynamiteAim, deltaTime);
                 ApplyCrusherHint();
+                ApplyMerchantHint();
                 Report();
                 return;
             }
@@ -245,7 +248,38 @@ namespace GoldTon.Player
             }
 
             ApplyCrusherHint();
+            ApplyMerchantHint();
             Report();
+        }
+
+        private void TickMerchant()
+        {
+            _nearMerchant = false;
+            if (_session == null || _walker == null || !_session.HasMerchant)
+            {
+                return;
+            }
+
+            Vector3 to = _session.MerchantPosition - _walker.transform.position;
+            to.y = 0f;
+            if (to.magnitude > 5.2f)
+            {
+                return;
+            }
+
+            _nearMerchant = true;
+            if (_interactAction != null && _interactAction.WasPressedThisFrame() && !_nearCrusher)
+            {
+                _session.TalkToMerchant();
+            }
+        }
+
+        private void ApplyMerchantHint()
+        {
+            if (_nearMerchant && !_nearCrusher && _session != null && _session.HasMerchant)
+            {
+                _draft.Rows.Add(new HudHintRow(HudHintSegment.KeyText("E", "торговец: лавка и улучшения")));
+            }
         }
 
         private void TickCrusher()
@@ -677,18 +711,36 @@ namespace GoldTon.Player
             {
                 _cycleTimer = 0f;
                 _draft.IsRing = false;
+                if (_viewTools != null)
+                {
+                    _viewTools.ChargeProgress = 0f;
+                }
+
                 return;
             }
 
             float cycle = _session.GetToolCycleSeconds(tool);
             if (cycle <= 0f)
             {
+                if (_viewTools != null)
+                {
+                    _viewTools.ChargeProgress = 0f;
+                }
+
                 return;
             }
 
             _cycleTimer += deltaTime;
+            float cycleProgress = Mathf.Clamp01(_cycleTimer / cycle);
+            // Feedback 18.12.2026: holding LMB must wind the tool up too (the same lean-back pose as the RMB charge),
+            // then the swing lands when the ring is full.
+            if (_viewTools != null)
+            {
+                _viewTools.ChargeProgress = cycleProgress * 0.92f;
+            }
+
             _draft.IsRing = true;
-            _draft.RingProgress = Mathf.Clamp01(_cycleTimer / cycle);
+            _draft.RingProgress = cycleProgress;
             if (_cycleTimer < cycle)
             {
                 return;
