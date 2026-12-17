@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace GoldTon.World
@@ -51,6 +52,19 @@ namespace GoldTon.World
         private float _convoyTimer;
         private Vector3[] _convoyPath;
         private Collider[] _truckColliders = new Collider[0];
+
+        // Feedback 17.12.2026: the truck must not vanish right behind the hillock — it drives on around the loop and
+        // away down the country road to the far horizon, then ANOTHER truck (cooler tint) comes in from the horizon
+        // along the same road, rounds the loop and parks at the yard.
+        private const float LeaveHorizonSeconds = 15.5f;
+        private const float ReturnHorizonSeconds = 16.5f;
+        private const float AwayBetweenSeconds = 2.4f;
+        private Vector3[] _leaveRoadPath;
+        private Vector3[] _returnRoadPath;
+        private bool _roadPathsBuilt;
+        private bool _pendingDispatch;
+        private Renderer[] _truckRenderers;
+        private MaterialPropertyBlock _truckMpb;
 
         // Forward-only loop route (feedback 16.12.2026: the truck used to reverse into the yard and vanished on a
         // tiny road; now it leaves forward behind the hillock and comes back forward around the east turnaround lane).
@@ -128,6 +142,9 @@ namespace GoldTon.World
 
         private void Awake()
         {
+            _truckTravelSeconds = LeaveHorizonSeconds;
+            _truckReturnSeconds = ReturnHorizonSeconds;
+            _truckAwaySeconds = AwayBetweenSeconds;
             if (_crusherHead != null)
             {
                 _headBasePosition = _crusherHead.localPosition;
@@ -162,6 +179,75 @@ namespace GoldTon.World
             }
 
             SetProgressVisible(false);
+            EnsureRoadPaths();
+            EnsureTruckRenderers();
+        }
+
+        /// <summary>Builds the full departure / arrival routes once: yard loop + the country road up to its far end.</summary>
+        private void EnsureRoadPaths()
+        {
+            if (_roadPathsBuilt)
+            {
+                return;
+            }
+
+            _roadPathsBuilt = true;
+            _leaveRoadPath = RoadMap.BuildConvoyPath(LeavePath, -1);
+
+            Vector2[] samples = RoadMap.Samples;
+            const int firstRoadSample = 4;
+            var ret = new List<Vector3>((samples.Length - firstRoadSample) + ReturnPath.Length);
+            for (int i = samples.Length - 1; i >= firstRoadSample; i--)
+            {
+                Vector2 p = samples[i];
+                ret.Add(new Vector3(p.x, RoadMap.HeightAt(i) + 0.03f, p.y));
+            }
+
+            ret.AddRange(ReturnPath);
+            _returnRoadPath = ret.ToArray();
+        }
+
+        private void EnsureTruckRenderers()
+        {
+            if (_truckRenderers != null)
+            {
+                return;
+            }
+
+            _truckRenderers = _truck != null ? _truck.GetComponentsInChildren<Renderer>(true) : new Renderer[0];
+            _truckMpb = new MaterialPropertyBlock();
+        }
+
+        /// <summary>Tints the truck while it is the «other truck» arriving from the horizon, and restores the original
+        /// colours once it parks at the yard.</summary>
+        private void ApplyArrivalTint(bool on)
+        {
+            if (_truck == null)
+            {
+                return;
+            }
+
+            EnsureTruckRenderers();
+            Color tint = new Color(0.76f, 0.88f, 0.96f, 1f);
+            for (int i = 0; i < _truckRenderers.Length; i++)
+            {
+                Renderer r = _truckRenderers[i];
+                if (r == null)
+                {
+                    continue;
+                }
+
+                if (on)
+                {
+                    _truckMpb.SetColor("_BaseColor", tint);
+                    _truckMpb.SetColor("_Color", tint);
+                    r.SetPropertyBlock(_truckMpb);
+                }
+                else
+                {
+                    r.SetPropertyBlock(null);
+                }
+            }
         }
 
         /// <summary>Starts the crushing animation for the given duration; the crusher shakes, its drum spins and dust flies.</summary>
@@ -183,7 +269,9 @@ namespace GoldTon.World
             }
         }
 
-        /// <summary>Sends the single truck away with a full load of gold and brings it back empty.</summary>
+        /// <summary>Sends the single truck away with a full load of gold: it drives around the loop, on down the country
+        /// road to the far horizon, disappears there, and after a short pause another truck arrives from the horizon
+        /// empty along the same road and parks at the yard.</summary>
         public void DispatchTruck(float loadFraction = 1f)
         {
             if (_convoyActive)
@@ -191,7 +279,26 @@ namespace GoldTon.World
                 return;
             }
 
+            EnsureRoadPaths();
             SetCargoVisible(_cargo, _cargoBaseScale, loadFraction);
+            if (_truckState != TruckState.Parked)
+            {
+                // A truck is still driving away or coming back: remember the load and send the yard truck out as soon
+                // as the arriving one has parked (no teleporting a visible truck off the road).
+                _pendingDispatch = true;
+                return;
+            }
+
+            _pendingDispatch = false;
+            ApplyArrivalTint(false);
+            if (_truck != null)
+            {
+                _truck.gameObject.SetActive(true);
+                Vector3[] path = _leaveRoadPath != null ? _leaveRoadPath : LeavePath;
+                _truck.position = CatmullRom(path, 0f);
+                _truck.rotation = PathRotation(path, 0f);
+            }
+
             _truckState = TruckState.Leaving;
             _truckTimer = 0f;
             SetTruckColliders(true);
@@ -206,6 +313,8 @@ namespace GoldTon.World
             _convoyActive = true;
             _convoyTimer = 0f;
             _truckState = TruckState.Parked;
+            _pendingDispatch = false;
+            ApplyArrivalTint(false);
             // Finale convoy path (feedback 17.12.2026): instead of vanishing right behind the hillock, the three trucks
             // drive out of the yard onto the continuation country road and wind away down it into the distance.
             _convoyPath = RoadMap.BuildConvoyPath(LeavePath, -1);
@@ -241,6 +350,8 @@ namespace GoldTon.World
         {
             _convoyActive = false;
             _convoyTimer = 0f;
+            _pendingDispatch = false;
+            ApplyArrivalTint(false);
             _truckState = TruckState.Parked;
             if (_truck != null)
             {
@@ -503,11 +614,12 @@ namespace GoldTon.World
                 case TruckState.Leaving:
                     _truckTimer += dt;
                     float leaveT = Mathf.Clamp01(_truckTimer / Mathf.Max(0.2f, _truckTravelSeconds));
-                    _truck.position = CatmullRom(LeavePath, leaveT);
-                    _truck.rotation = PathRotation(LeavePath, leaveT);
+                    Vector3[] leavePath = _leaveRoadPath != null ? _leaveRoadPath : LeavePath;
+                    _truck.position = CatmullRom(leavePath, leaveT);
+                    _truck.rotation = PathRotation(leavePath, leaveT);
                     if (leaveT >= 1f)
                     {
-                        // Hidden behind the hillock.
+                        // Reached the far end of the country road on the horizon: gone.
                         _truckState = TruckState.Away;
                         _truckTimer = 0f;
                         SetCargoVisible(_cargo, _cargoBaseScale, 0f);
@@ -520,11 +632,14 @@ namespace GoldTon.World
                     _truckTimer += dt;
                     if (_truckTimer >= _truckAwaySeconds)
                     {
+                        // Another truck appears at the far end of the road and starts driving in from the horizon.
                         _truckState = TruckState.Arriving;
                         _truckTimer = 0f;
                         _truck.gameObject.SetActive(true);
-                        _truck.position = CatmullRom(ReturnPath, 0f);
-                        _truck.rotation = PathRotation(ReturnPath, 0f);
+                        ApplyArrivalTint(true);
+                        Vector3[] arrivePath = _returnRoadPath != null ? _returnRoadPath : ReturnPath;
+                        _truck.position = CatmullRom(arrivePath, 0f);
+                        _truck.rotation = PathRotation(arrivePath, 0f);
                         SetTruckColliders(true);
                     }
 
@@ -532,14 +647,21 @@ namespace GoldTon.World
                 case TruckState.Arriving:
                     _truckTimer += dt;
                     float arriveT = Mathf.Clamp01(_truckTimer / Mathf.Max(0.2f, _truckReturnSeconds));
-                    _truck.position = CatmullRom(ReturnPath, arriveT);
-                    _truck.rotation = PathRotation(ReturnPath, arriveT);
+                    Vector3[] returnPath = _returnRoadPath != null ? _returnRoadPath : ReturnPath;
+                    _truck.position = CatmullRom(returnPath, arriveT);
+                    _truck.rotation = PathRotation(returnPath, arriveT);
                     if (arriveT >= 1f)
                     {
-                        // Comes back forward around the turnaround lane and parks facing south again (ready to leave).
+                        // The arriving truck pulls into the yard and parks facing south again (ready to leave).
                         _truck.position = _truckParkedPosition;
                         _truck.rotation = Quaternion.Euler(0f, _truckYaw, 0f);
+                        ApplyArrivalTint(false);
                         _truckState = TruckState.Parked;
+                        if (_pendingDispatch)
+                        {
+                            _pendingDispatch = false;
+                            DispatchTruck(1f);
+                        }
                     }
 
                     break;

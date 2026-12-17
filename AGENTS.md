@@ -242,6 +242,11 @@ project-specific instruction wins; call out the override when it matters.
   apron фона до −0,25 м (|x| ≤ 15, z −37…−54), `MeadowView` исключает x ±12,8 / z ≤ −24,15, scatter — x ±13,5.
   **Проверка:** EditMode 25/25, PlayMode 21/21; Release/Pilot v2.12.1; скриншоты `v12-loop-road-*.png`.
 - **«Сердце горы» v2.12.2 (17.12.2026):** с асфальта кольца/серпантина убраны деревья: `Act01SceneBuilder.IsOnOrNearRoadNetwork` (x ±16, z −65…−23.5 или `RoadMap.Distance < 8.5`) фильтрует `AddDetailedTree` (старые `RoadTree_*`/роща за холмом росли на южной дуге кольца); `BackdropView.IsTreeSpot` исключает тот же прямоугольник, `AddRoadsideTrees` с 16-го сэмпла; «чаша двора» в `TerrainHeightBase` расширена до |x| ≤ 16 / z −37…−61 (плавно к −73), −0,25 м. Тесты EditMode 25/25, PlayMode 21/21; Release/Pilot v2.12.2; скриншоты `v12-2-*.png`.
+- **«Сердце горы» v2.12.3 (17.12.2026):** одиночная фура уезжает по кольцу на серпантин до дальнего конца
+  (`YardView.EnsureRoadPaths`: `_leaveRoadPath = RoadMap.BuildConvoyPath(LeavePath)`, `_returnRoadPath` = обратный
+  серпантин + `ReturnPath`), тайминги 15,5 / 2,4 / 16,5 с; приезжает «другая» фура с холодным оттенком
+  (`ApplyArrivalTint`), `_pendingDispatch` при занятой фуре; QA-флаг `-qaTruck`. EditMode 25/25, PlayMode 21/21;
+  Release/Pilot v2.12.3; скриншоты `v12-3-*.png`.
 - **Открытые вопросы к человеку:** принять пивот и допущения (размеры горы и
   баланс ≈160 кг, 10 целей, 11 карточек, формулировки «Фонарь»/«Крепкая
   обувь», езда по пещерам, звуки прежние); что дальше — визуальный/звуковой

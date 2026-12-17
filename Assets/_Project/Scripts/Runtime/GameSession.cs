@@ -63,6 +63,7 @@ namespace GoldTon
         private bool _qaAllTools;
         private bool _qaApplied;
         private float _qaConvoyCountdown;
+        private float _qaTruckCountdown;
         private NetworkSession _network;
         private WeatherView _weather;
         private bool _introFilmActive;
@@ -1702,6 +1703,11 @@ namespace GoldTon
                 // QA: preview the finale cutscene after a short delay (gives screenshot tooling time to focus the window).
                 _qaConvoyCountdown = 5f;
             }
+            else if (Array.IndexOf(args, "-qaTruck") >= 0)
+            {
+                // QA: send the solo delivery truck off down the country road after a short delay.
+                _qaTruckCountdown = 2.5f;
+            }
             else if (qaVillageFilm)
             {
                 _introSeen = true;
@@ -1796,6 +1802,15 @@ namespace GoldTon
             if (_ledger == null)
             {
                 return;
+            }
+
+            if (_qaTruckCountdown > 0f && Time.unscaledDeltaTime > 0f)
+            {
+                _qaTruckCountdown -= Time.unscaledDeltaTime;
+                if (_qaTruckCountdown <= 0f)
+                {
+                    _yard?.DispatchTruck(1f);
+                }
             }
 
             if (_qaConvoyCountdown > 0f && Time.unscaledDeltaTime > 0f)
