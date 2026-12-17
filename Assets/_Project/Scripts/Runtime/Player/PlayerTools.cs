@@ -219,7 +219,6 @@ namespace GoldTon.Player
                 AimInfo dynamiteAim = ResolveAim();
                 TickDynamite(dynamiteAim, deltaTime);
                 ApplyCrusherHint();
-                ApplyMerchantHint();
                 Report();
                 return;
             }
@@ -248,7 +247,6 @@ namespace GoldTon.Player
             }
 
             ApplyCrusherHint();
-            ApplyMerchantHint();
             Report();
         }
 
@@ -271,14 +269,6 @@ namespace GoldTon.Player
             if (_interactAction != null && _interactAction.WasPressedThisFrame() && !_nearCrusher)
             {
                 _session.TalkToMerchant();
-            }
-        }
-
-        private void ApplyMerchantHint()
-        {
-            if (_nearMerchant && !_nearCrusher && _session != null && _session.HasMerchant)
-            {
-                _draft.Rows.Add(new HudHintRow(HudHintSegment.KeyText("E", "торговец: лавка и улучшения")));
             }
         }
 

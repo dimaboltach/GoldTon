@@ -1676,3 +1676,64 @@
 .sky-chip.is-night .sky-time {
     color: #a9c1f0;
 }
+
+/* ------------------------------ Merchant speech bubble (world-anchored above his head) ------------------------------ */
+
+.merchant-bubble {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 264px;
+    padding-left: 14px;
+    padding-right: 14px;
+    padding-top: 11px;
+    padding-bottom: 10px;
+    flex-direction: column;
+    align-items: center;
+    background-color: rgba(18, 22, 17, 0.93);
+    border-width: 1px;
+    border-color: rgba(233, 193, 108, 0.55);
+    border-radius: 14px;
+    display: none;
+}
+
+.merchant-bubble-text {
+    font-size: 15px;
+    -unity-font-style: bold;
+    color: #f2e9d4;
+    white-space: normal;
+    -unity-text-align: middle-center;
+    display: none;
+}
+
+.merchant-bubble-prompt {
+    font-size: 13.5px;
+    -unity-font-style: bold;
+    color: #f3d48c;
+    white-space: nowrap;
+    -unity-text-align: middle-center;
+}
+
+.merchant-bubble.has-phrase .merchant-bubble-text {
+    display: flex;
+}
+
+.merchant-bubble.has-phrase .merchant-bubble-prompt {
+    margin-top: 6px;
+    font-size: 12px;
+    color: rgba(243, 212, 140, 0.82);
+}
+
+.merchant-bubble-tail {
+    position: absolute;
+    left: 50%;
+    bottom: -7px;
+    width: 12px;
+    height: 12px;
+    margin-left: -6px;
+    background-color: rgba(18, 22, 17, 0.93);
+    border-left-width: 1px;
+    border-bottom-width: 1px;
+    border-color: rgba(233, 193, 108, 0.55);
+    rotate: 135deg;
+}

@@ -15,6 +15,13 @@
             <ui:Label name="sky-weather" text="Ясно" class="sky-weather" picking-mode="Ignore" />
         </ui:VisualElement>
 
+        <!-- Speech bubble above the camp merchant: prompt on approach + what he says -->
+        <ui:VisualElement name="merchant-bubble" class="merchant-bubble" picking-mode="Ignore">
+            <ui:Label name="merchant-bubble-text" text="" class="merchant-bubble-text" picking-mode="Ignore" />
+            <ui:Label name="merchant-bubble-prompt" text="E — открыть магазин" class="merchant-bubble-prompt" picking-mode="Ignore" />
+            <ui:VisualElement class="merchant-bubble-tail" picking-mode="Ignore" />
+        </ui:VisualElement>
+
         <!-- Top-center: total gold -->
         <ui:VisualElement name="total-block" class="total-block" picking-mode="Ignore">
             <ui:Label name="total-eyebrow" text="ДОБЫТО" class="total-eyebrow" picking-mode="Ignore" />

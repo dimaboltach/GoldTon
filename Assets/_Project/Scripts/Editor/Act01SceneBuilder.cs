@@ -89,7 +89,7 @@ namespace GoldTon.Editor
 
             PlayerSettings.productName = "Сердце горы";
             PlayerSettings.companyName = "GoldTon";
-            PlayerSettings.bundleVersion = "2.13.0";
+            PlayerSettings.bundleVersion = "2.13.1";
 
             BalanceConfig balance = EnsureBalanceConfig();
             Dictionary<string, Material> materials = EnsureMaterials();
@@ -1015,6 +1015,8 @@ namespace GoldTon.Editor
             CreateBox(root, "Sash", new Vector3(0f, 1.33f, 0.01f), new Vector3(0.52f, 0.1f, 0.32f), m["ColorYellow"], false);
             CreateBox(root, "Apron", new Vector3(0f, 0.97f, 0.166f), new Vector3(0.36f, 0.6f, 0.03f), m["ColorTan"], false);
             CreateBox(root, "Necklace", new Vector3(0f, 1.4f, 0.155f), new Vector3(0.3f, 0.05f, 0.04f), m["Highlight"], false);
+            // Neck bridging the tunic and the head (feedback 18.12.2026: the head looked detached from the torso).
+            CreateBox(root, "Neck", new Vector3(0f, 1.43f, 0f), new Vector3(0.16f, 0.16f, 0.16f), skin, false);
 
             Transform armL = NewPivot(root, "ArmLPivot", new Vector3(-0.32f, 1.34f, 0f));
             CreateBox(armL, "ArmL", new Vector3(0f, -0.22f, 0f), new Vector3(0.13f, 0.46f, 0.15f), skin, false, Quaternion.Euler(0f, 0f, -7f));
@@ -1089,6 +1091,8 @@ namespace GoldTon.Editor
             CreateBox(root.transform, "WrapSash", new Vector3(0f, 1.33f, 0.01f), new Vector3(0.5f, 0.1f, 0.3f), m["ColorYellow"], false);
             CreateBox(root.transform, "WrapHem", new Vector3(0f, 0.8f, 0.01f), new Vector3(0.5f, 0.06f, 0.3f), m["WoodDark"], false);
             CreateBox(root.transform, "Necklace", new Vector3(0f, 1.4f, 0.145f), new Vector3(0.3f, 0.05f, 0.04f), m["Highlight"], false);
+            // Neck between the wrap and the head (feedback 18.12.2026: «у персонажа нет шеи» — heads floated above the torso).
+            CreateBox(root.transform, "Neck", new Vector3(0f, 1.43f, 0f), new Vector3(0.16f, 0.16f, 0.16f), skin, false);
             // Arms with elbows and hands on shoulder pivots (cheering raises the pivots around Z).
             Transform armL = NewPivot(root.transform, "ArmLPivot", new Vector3(-0.31f, 1.34f, 0f));
             CreateBox(armL, "ArmL", new Vector3(0f, -0.22f, 0f), new Vector3(0.12f, 0.46f, 0.14f), skin, false, Quaternion.Euler(0f, 0f, -8f));

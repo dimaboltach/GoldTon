@@ -70,6 +70,8 @@ namespace GoldTon
         [SerializeField] private Vector3 _merchantPosition;
         private int _merchantTalkIndex;
         private float _shopOpenDelay;
+        private string _merchantPhraseText = string.Empty;
+        private float _merchantPhraseTimer;
         private static readonly string[] MerchantPhrases =
         {
             "Привет-привет! Снова за покупками и улучшениями?",
@@ -171,6 +173,9 @@ namespace GoldTon
         public bool HasMerchant => _merchant != null;
 
         public Vector3 MerchantPosition => _merchantPosition;
+
+        /// <summary>What the merchant is saying right now (shown in a speech bubble above his head, not as a side toast).</summary>
+        public string MerchantPhraseText => _merchantPhraseTimer > 0f ? _merchantPhraseText : string.Empty;
         public bool IsNetworkHost => _network != null && _network.IsHost;
         public bool IsNetworkClient => _network != null && _network.IsConnectedClient;
         public PlayerTools PlayerTools => _playerTools;
@@ -304,9 +309,12 @@ namespace GoldTon
             _merchant.Wave();
             string phrase = MerchantPhrases[_merchantTalkIndex % MerchantPhrases.Length];
             _merchantTalkIndex++;
-            ToastRequested?.Invoke(phrase, ToastKind.Default);
+            // The phrase appears in a speech bubble above the merchant's head (HudView projects his world position
+            // onto the screen), not in the side toast column.
+            _merchantPhraseText = phrase;
+            _merchantPhraseTimer = 4.6f;
             // Let the player see the merchant wave and read the phrase for a moment before the shop window opens.
-            _shopOpenDelay = 1.7f;
+            _shopOpenDelay = 2.0f;
         }
 
         public void ConfigureStory(VillageView village)
@@ -1870,6 +1878,11 @@ namespace GoldTon
                     _shippedGoldDg = GoalSystem.FinaleGoldDg;
                     StartFinaleCutscene();
                 }
+            }
+
+            if (_merchantPhraseTimer > 0f && Time.unscaledDeltaTime > 0f)
+            {
+                _merchantPhraseTimer = Mathf.Max(0f, _merchantPhraseTimer - Time.unscaledDeltaTime);
             }
 
             if (_shopOpenDelay > 0f && Time.unscaledDeltaTime > 0f)

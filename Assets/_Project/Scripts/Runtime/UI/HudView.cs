@@ -53,6 +53,10 @@ namespace GoldTon.UI
         private Label _cinemaEyebrow;
         private Label _cinemaCaption;
         private VisualElement _skyChip;
+        private VisualElement _merchantBubble;
+        private Label _merchantBubbleText;
+        private bool _merchantBubbleShown;
+        private string _merchantBubblePhrase = string.Empty;
         private Label _skyTime;
         private Label _skyWeather;
         private string _skySignature;
@@ -147,6 +151,13 @@ namespace GoldTon.UI
             _skyChip = _root.Q<VisualElement>("sky-chip");
             _skyTime = _root.Q<Label>("sky-time");
             _skyWeather = _root.Q<Label>("sky-weather");
+            _merchantBubble = _root.Q<VisualElement>("merchant-bubble");
+            _merchantBubbleText = _root.Q<Label>("merchant-bubble-text");
+            if (_merchantBubble != null)
+            {
+                _merchantBubble.style.display = DisplayStyle.None;
+                _merchantBubble.style.translate = new Translate(new Length(-50f, LengthUnit.Percent), new Length(-100f, LengthUnit.Percent));
+            }
             _ringMount = _root.Q<VisualElement>("ring-mount");
             _crosshairDot = _root.Q<VisualElement>("crosshair-dot");
             _crosshairHand = _root.Q<VisualElement>("crosshair-hand");
@@ -179,6 +190,7 @@ namespace GoldTon.UI
                 RefreshCinemaOverlay();
                 RefreshSkyChip();
             }).Every(100);
+            _root.schedule.Execute(RefreshMerchantBubble).Every(16);
 
             _isBound = _totalValue != null && _totalFill != null && _coinsValue != null && _crosshairDot != null
                 && _slotsContainer != null && _toastsContainer != null && _goalFill != null;
@@ -413,6 +425,57 @@ namespace GoldTon.UI
             if (_skyTime != null) _skyTime.text = time;
             if (_skyWeather != null) _skyWeather.text = label;
             _skyChip.EnableInClassList("is-night", weather.IsNight);
+        }
+
+        /// <summary>
+        /// Speech bubble anchored above the camp merchant's head (feedback 18.12.2026): projects his world position to
+        /// the screen every frame. When the player approaches it shows «E — открыть магазин»; while he talks the phrase
+        /// appears in the same bubble above his head instead of in the right-hand toast column.
+        /// </summary>
+        private void RefreshMerchantBubble()
+        {
+            if (_merchantBubble == null || _session == null)
+            {
+                return;
+            }
+
+            Camera camera = _session.PlayerCamera;
+            bool show = _session.HasMerchant && camera != null && _root.panel != null
+                && !_session.IsMenuOpen && !_session.IsFilmPlaying && _session.Walker != null;
+            float distance = 999f;
+            if (show)
+            {
+                Vector3 playerPos = _session.Walker.transform.position;
+                Vector3 toNpc = _session.MerchantPosition - playerPos;
+                toNpc.y = 0f;
+                distance = toNpc.magnitude;
+                string phrase = _session.MerchantPhraseText;
+                show = distance <= 9.5f || !string.IsNullOrEmpty(phrase);
+                if (show)
+                {
+                    var world = new Vector3(_session.MerchantPosition.x, _session.MerchantPosition.y + 2.42f, _session.MerchantPosition.z);
+                    Vector3 viewport = camera.WorldToViewportPoint(world);
+                    show = viewport.z > 0.15f;
+                    if (show)
+                    {
+                        Vector2 panelPoint = RuntimePanelUtils.CameraTransformWorldToPanel(_root.panel, world, camera);
+                        _merchantBubble.style.left = panelPoint.x;
+                        _merchantBubble.style.top = panelPoint.y;
+                        if (phrase != _merchantBubblePhrase)
+                        {
+                            _merchantBubblePhrase = phrase;
+                            if (_merchantBubbleText != null) _merchantBubbleText.text = phrase;
+                            _merchantBubble.EnableInClassList("has-phrase", !string.IsNullOrEmpty(phrase));
+                        }
+                    }
+                }
+            }
+
+            if (show != _merchantBubbleShown)
+            {
+                _merchantBubbleShown = show;
+                _merchantBubble.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
+            }
         }
 
         private void OnIntroFilmStateChanged()
