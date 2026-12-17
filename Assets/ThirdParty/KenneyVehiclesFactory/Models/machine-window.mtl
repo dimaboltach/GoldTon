@@ -1,0 +1,14 @@
+# Material library for machine-window
+newmtl colormap
+Kd 0.9063 0.9063 0.9063
+Ka 0.1 0.1 0.1
+Ks 0.05 0.05 0.05
+d 1.0
+illum 2
+map_Kd machine-window_tex0.png
+newmtl material-glass
+Kd 0.8915 0.9221 1.0000
+Ka 0.1 0.1 0.1
+Ks 0.05 0.05 0.05
+d 1.0
+illum 2

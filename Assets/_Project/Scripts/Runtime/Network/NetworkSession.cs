@@ -1,0 +1,959 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading;
+using GoldTon.Player;
+using UnityEngine;
+
+namespace GoldTon.Network
+{
+    /// <summary>
+    /// Lightweight LAN / IP co-op for «Сердце горы» (no external packages): the host listens on TCP port 7777, friends
+    /// connect by the host's IP (or 127.0.0.1 on one PC). The host owns the world: it sends the voxel snapshot on
+    /// join, applies every dig (its own and clients' requests), relays them as deterministic DIG events, and streams
+    /// the shared economy state (gold in kg, money, backpack, upgrades, skills, goals) several times per second.
+    /// Clients see each other and the host as low-poly miners, dig the same mountain, and buy upgrades through the host.
+    /// Protocol is a plain line-oriented text protocol (fields separated by '|', invariant culture), so it is easy
+    /// to debug and to test with a raw TcpClient in PlayMode tests.
+    /// </summary>
+    public sealed class NetworkSession : MonoBehaviour
+    {
+        public const int DefaultPort = 7777;
+        private const float PlayerSendInterval = 0.05f;
+        private const float StateSendInterval = 0.2f;
+
+        private sealed class Peer
+        {
+            public int Id;
+            public TcpClient Client;
+            public StreamWriter Writer;
+            public readonly object WriteLock = new object();
+            public Thread ReaderThread;
+        }
+
+        private sealed class RemoteAvatar
+        {
+            public GameObject Root;
+            public Transform Body;
+            public Transform RightArm;
+            public Transform LeftArm;
+            public Transform LeftLeg;
+            public Transform RightLeg;
+            public Transform ToolRoot;
+            public Vector3 TargetPosition;
+            public float TargetYaw;
+            public float TargetPitch;
+            public float TargetSwing;
+            public int Tool;
+            public float CurrentSwing;
+            public float RemoteYawSpeed;
+        }
+
+        private readonly ConcurrentQueue<(int sender, string line)> _inbox = new ConcurrentQueue<(int, string)>();
+        private readonly Dictionary<int, Peer> _peers = new Dictionary<int, Peer>();
+        private readonly Dictionary<int, RemoteAvatar> _avatars = new Dictionary<int, RemoteAvatar>();
+        private GameSession _session;
+        private TcpListener _listener;
+        private Thread _acceptThread;
+        private TcpClient _clientSocket;
+        private StreamWriter _clientWriter;
+        private Thread _clientReadThread;
+        private volatile bool _running;
+        private int _nextPeerId = 1;
+        private int _localPlayerId;
+        private bool _isHost;
+        private bool _isClient;
+        private bool _joined;
+        private float _playerSendTimer;
+        private float _stateSendTimer;
+        private string _lastStatePayload = string.Empty;
+        private string _status = "Не подключено";
+        private string _lastError = string.Empty;
+
+        // ------------------------------------------------------------------ Public state (UI, tests)
+
+        public bool IsHost => _isHost;
+
+        public bool IsClient => _isClient;
+
+        /// <summary>True on a client that has received the host's world snapshot and is in the co-op session.</summary>
+        public bool IsConnectedClient => _isClient && _joined;
+
+        public bool IsConnected => _isHost || (_isClient && _joined);
+
+        public int LocalPlayerId => _localPlayerId;
+
+        public int PlayerCount => 1 + _peers.Count;
+
+        public int RemoteAvatarCount => _avatars.Count;
+
+        public string Status => _status;
+
+        public string LastError => _lastError;
+
+        public event Action Changed;
+
+        public void Configure(GameSession session)
+        {
+            _session = session;
+        }
+
+        private void Update()
+        {
+            if (_session == null)
+            {
+                return;
+            }
+
+            DrainInbox();
+
+            if (_isHost && _peers.Count > 0)
+            {
+                _playerSendTimer -= Time.unscaledDeltaTime;
+                if (_playerSendTimer <= 0f)
+                {
+                    _playerSendTimer = PlayerSendInterval;
+                    BroadcastFromHost(0, BuildPlayerLine(0));
+                }
+
+                _stateSendTimer -= Time.unscaledDeltaTime;
+                if (_stateSendTimer <= 0f)
+                {
+                    _stateSendTimer = StateSendInterval;
+                    SendHostStateIfChanged(false);
+                }
+            }
+            else if (IsConnectedClient)
+            {
+                _playerSendTimer -= Time.unscaledDeltaTime;
+                if (_playerSendTimer <= 0f)
+                {
+                    _playerSendTimer = PlayerSendInterval;
+                    SendToHost(BuildPlayerLine(_localPlayerId));
+                }
+            }
+
+            UpdateAvatars(Time.unscaledDeltaTime);
+        }
+
+        private void OnDestroy()
+        {
+            Disconnect();
+        }
+
+        private void OnApplicationQuit()
+        {
+            Disconnect();
+        }
+
+        private void SetStatus(string status, bool notify = true)
+        {
+            _status = status;
+            if (notify)
+            {
+                Changed?.Invoke();
+            }
+        }
+
+        // ------------------------------------------------------------------ Host / join / disconnect
+
+        /// <summary>Starts hosting a co-op game on the given TCP port. Returns false when the port is busy.</summary>
+        public bool StartHost(int port = DefaultPort)
+        {
+            Disconnect();
+            try
+            {
+                _listener = new TcpListener(IPAddress.Any, port);
+                _listener.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+                _listener.Start();
+            }
+            catch (Exception exception)
+            {
+                _lastError = exception.Message;
+                SetStatus("Не удалось открыть порт " + port + ": " + exception.Message);
+                return false;
+            }
+
+            _isHost = true;
+            _isClient = false;
+            _joined = false;
+            _localPlayerId = 0;
+            _running = true;
+            _lastError = string.Empty;
+            _lastStatePayload = string.Empty;
+            _acceptThread = new Thread(AcceptLoop) { IsBackground = true, Name = "GoldTonCoopAccept" };
+            _acceptThread.Start();
+            SetStatus($"Хост · порт {port} · игроков: {PlayerCount}");
+            return true;
+        }
+
+        /// <summary>Connects to a host by IP (or hostname) on the given port. Connection happens in the background.</summary>
+        public bool Join(string address, int port = DefaultPort)
+        {
+            Disconnect();
+            string host = string.IsNullOrWhiteSpace(address) ? "127.0.0.1" : address.Trim();
+            _isHost = false;
+            _isClient = true;
+            _joined = false;
+            _localPlayerId = -1;
+            _running = true;
+            _lastError = string.Empty;
+            SetStatus($"Подключение к {host}:{port}…");
+            var thread = new Thread(() => ClientConnectLoop(host, port)) { IsBackground = true, Name = "GoldTonCoopConnect" };
+            thread.Start();
+            return true;
+        }
+
+        public void Disconnect()
+        {
+            _running = false;
+            bool wasActive = _isHost || _isClient;
+            try
+            {
+                _listener?.Stop();
+            }
+            catch (Exception)
+            {
+                // ignored
+            }
+
+            _listener = null;
+            foreach (Peer peer in _peers.Values)
+            {
+                ClosePeer(peer);
+            }
+
+            _peers.Clear();
+            try
+            {
+                _clientWriter?.Dispose();
+                _clientSocket?.Close();
+            }
+            catch (Exception)
+            {
+                // ignored
+            }
+
+            _clientWriter = null;
+            _clientSocket = null;
+            ClearAvatars();
+            _isHost = false;
+            _isClient = false;
+            _joined = false;
+            _localPlayerId = 0;
+            _lastStatePayload = string.Empty;
+            if (wasActive || _status != "Не подключено")
+            {
+                SetStatus("Не подключено");
+            }
+        }
+
+        private static void ClosePeer(Peer peer)
+        {
+            if (peer == null)
+            {
+                return;
+            }
+
+            try
+            {
+                peer.Writer?.Dispose();
+            }
+            catch (Exception)
+            {
+                // ignored
+            }
+
+            try
+            {
+                peer.Client?.Close();
+            }
+            catch (Exception)
+            {
+                // ignored
+            }
+        }
+
+        private void AcceptLoop()
+        {
+            while (_running)
+            {
+                try
+                {
+                    TcpClient client = _listener.AcceptTcpClient();
+                    client.NoDelay = true;
+                    int id = Interlocked.Increment(ref _nextPeerId) - 1;
+                    var peer = new Peer { Id = id, Client = client };
+                    peer.Writer = new StreamWriter(client.GetStream(), new UTF8Encoding(false)) { AutoFlush = true };
+                    lock (_peers)
+                    {
+                        _peers[id] = peer;
+                    }
+
+                    peer.ReaderThread = new Thread(() => ReadLoop(id, client.GetStream())) { IsBackground = true, Name = "GoldTonCoopRead" + id };
+                    peer.ReaderThread.Start();
+                    _inbox.Enqueue((id, "_ACCEPTED_"));
+                }
+                catch (Exception)
+                {
+                    if (_running)
+                    {
+                        Thread.Sleep(50);
+                    }
+                }
+            }
+        }
+
+        private void ClientConnectLoop(string host, int port)
+        {
+            try
+            {
+                var client = new TcpClient();
+                IAsyncResult result = client.BeginConnect(host, port, null, null);
+                if (!result.AsyncWaitHandle.WaitOne(4000))
+                {
+                    client.Close();
+                    _inbox.Enqueue((-1, "_CONNECTFAILED_|Сервер не отвечает"));
+                    return;
+                }
+
+                client.EndConnect(result);
+                client.NoDelay = true;
+                _clientSocket = client;
+                _clientWriter = new StreamWriter(client.GetStream(), new UTF8Encoding(false)) { AutoFlush = true };
+                _clientReadThread = new Thread(() => ReadLoop(-1, client.GetStream())) { IsBackground = true, Name = "GoldTonCoopClientRead" };
+                _clientReadThread.Start();
+                _inbox.Enqueue((-1, "_CLIENTCONNECTED_"));
+            }
+            catch (Exception exception)
+            {
+                _inbox.Enqueue((-1, "_CONNECTFAILED_|" + exception.Message));
+            }
+        }
+
+        private void ReadLoop(int sender, NetworkStream stream)
+        {
+            try
+            {
+                using (var reader = new StreamReader(stream, Encoding.UTF8))
+                {
+                    string line;
+                    while (_running && (line = reader.ReadLine()) != null)
+                    {
+                        if (line.Length > 0)
+                        {
+                            _inbox.Enqueue((sender, line));
+                        }
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                // connection dropped
+            }
+            finally
+            {
+                _inbox.Enqueue((sender, "_DISCONNECTED_"));
+            }
+        }
+
+        private void DrainInbox()
+        {
+            while (_inbox.TryDequeue(out (int sender, string line) item))
+            {
+                try
+                {
+                    HandleLine(item.sender, item.line);
+                }
+                catch (Exception exception)
+                {
+                    Debug.LogWarning("[Coop] Bad message: " + exception.Message);
+                }
+            }
+        }
+
+        private void HandleLine(int sender, string line)
+        {
+            string[] parts = line.Split('|');
+            string type = parts[0];
+            if (type == "_ACCEPTED_")
+            {
+                // A client connected to our listener: send the world snapshot, then the shared state.
+                SendWorldToPeer(sender);
+                SendHostStateToPeer(sender, true);
+                SetStatus($"Хост · игроков: {PlayerCount}");
+                return;
+            }
+
+            if (type == "_CLIENTCONNECTED_")
+            {
+                SetStatus("Подключено, ждём мир…");
+                return;
+            }
+
+            if (type == "_CONNECTFAILED_")
+            {
+                _lastError = parts.Length > 1 ? parts[1] : "Ошибка подключения";
+                _isClient = false;
+                _running = false;
+                _joined = false;
+                SetStatus("Не удалось подключиться: " + _lastError);
+                return;
+            }
+
+            if (type == "_DISCONNECTED_")
+            {
+                if (sender >= 0)
+                {
+                    RemovePeer(sender);
+                }
+                else if (_isClient)
+                {
+                    bool wasJoined = _joined;
+                    _joined = false;
+                    _isClient = false;
+                    _running = false;
+                    ClearAvatars();
+                    if (wasJoined || _status.StartsWith("Подключено") || _status.StartsWith("В игре"))
+                    {
+                        SetStatus("Соединение с хостом потеряно");
+                    }
+                }
+
+                return;
+            }
+
+            switch (type)
+            {
+                case "WORLD":
+                    if (_isClient && parts.Length >= 3)
+                    {
+                        if (int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int myId))
+                        {
+                            _localPlayerId = myId;
+                        }
+
+                        if (_session != null && _session.NetApplyWorld(parts[2]))
+                        {
+                            _joined = true;
+                            _tutorialApplied = false;
+                            _session.NetFinishClientJoin();
+                            SetStatus($"В игре · игроков: {PlayerCount} · вы №{_localPlayerId + 1}");
+                        }
+                        else
+                        {
+                            SetStatus("Не удалось загрузить мир хоста");
+                        }
+                    }
+
+                    break;
+                case "STATE":
+                    if (_isClient && _joined)
+                    {
+                        _session?.NetApplyState(parts.Length > 1 ? parts[1] : string.Empty);
+                    }
+
+                    break;
+                case "P":
+                    HandlePlayerState(sender, parts);
+                    break;
+                case "DIGREQ":
+                    if (_isHost && _session != null && parts.Length >= 9 && TryParseDig(parts, 1, out DigRequest req))
+                    {
+                        // Host is authoritative: apply the client's strike to its own grid; GameSession.Strike then
+                        // broadcasts the applied DIG event to every client through OnLocalStrikeApplied.
+                        _session.Strike(req.Center, req.Radius, req.Power, (ToolId)req.Tool, req.Heavy, req.Explosion);
+                    }
+
+                    break;
+                case "DIG":
+                    if (_isClient && _joined && _session != null && parts.Length >= 10 && TryParseDig(parts, 2, out DigRequest applied))
+                    {
+                        _session.ApplyNetworkDig(applied.Center, applied.Radius, applied.Power, (ToolId)applied.Tool, applied.Heavy, applied.Explosion);
+                    }
+
+                    break;
+                case "BUY":
+                    if (_isHost && _session != null && parts.Length >= 2 && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int buyIndex))
+                    {
+                        _session.NetHostHandleBuy(buyIndex);
+                        SendHostStateIfChanged(true);
+                    }
+
+                    break;
+                case "INVEST":
+                    if (_isHost && _session != null && parts.Length >= 2 && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int skillIndex))
+                    {
+                        _session.NetHostHandleInvest(skillIndex);
+                        SendHostStateIfChanged(true);
+                    }
+
+                    break;
+                case "RESET":
+                    if (_isHost && _session != null)
+                    {
+                        _session.NetHostHandleResetSkills();
+                        SendHostStateIfChanged(true);
+                    }
+
+                    break;
+            }
+        }
+
+        private bool _tutorialApplied;
+        private void ApplyClientJoinTweaks()
+        {
+            if (_tutorialApplied)
+            {
+                return;
+            }
+
+            _tutorialApplied = true;
+        }
+
+        private struct DigRequest
+        {
+            public Vector3 Center;
+            public float Radius;
+            public float Power;
+            public int Tool;
+            public bool Heavy;
+            public bool Explosion;
+        }
+
+        private static bool TryParseDig(string[] parts, int offset, out DigRequest request)
+        {
+            request = default;
+            var culture = CultureInfo.InvariantCulture;
+            if (parts.Length < offset + 8)
+            {
+                return false;
+            }
+
+            if (!float.TryParse(parts[offset], NumberStyles.Float, culture, out float x)
+                || !float.TryParse(parts[offset + 1], NumberStyles.Float, culture, out float y)
+                || !float.TryParse(parts[offset + 2], NumberStyles.Float, culture, out float z)
+                || !float.TryParse(parts[offset + 3], NumberStyles.Float, culture, out float radius)
+                || !float.TryParse(parts[offset + 4], NumberStyles.Float, culture, out float power)
+                || !int.TryParse(parts[offset + 5], NumberStyles.Integer, culture, out int tool))
+            {
+                return false;
+            }
+
+            request.Center = new Vector3(x, y, z);
+            request.Radius = Mathf.Clamp(radius, 0.1f, 6f);
+            request.Power = Mathf.Clamp(power, 0.1f, 80f);
+            request.Tool = Mathf.Clamp(tool, 0, ToolCatalog.ToolCount - 1);
+            request.Heavy = parts[offset + 6] == "1";
+            request.Explosion = parts[offset + 7] == "1";
+            return true;
+        }
+
+        // ------------------------------------------------------------------ Sending
+
+        private void SendLine(Peer peer, string line)
+        {
+            if (peer == null)
+            {
+                return;
+            }
+
+            try
+            {
+                lock (peer.WriteLock)
+                {
+                    peer.Writer?.WriteLine(line);
+                }
+            }
+            catch (Exception)
+            {
+                // dropped connection; the reader loop will report it
+            }
+        }
+
+        private void BroadcastFromHost(int exceptClientId, string line)
+        {
+            foreach (Peer peer in _peers.Values)
+            {
+                if (peer.Id != exceptClientId)
+                {
+                    SendLine(peer, line);
+                }
+            }
+        }
+
+        private void SendToHost(string line)
+        {
+            if (!IsConnectedClient || _clientWriter == null)
+            {
+                return;
+            }
+
+            try
+            {
+                _clientWriter.WriteLine(line);
+            }
+            catch (Exception exception)
+            {
+                _lastError = exception.Message;
+            }
+        }
+
+        private void SendWorldToPeer(int peerId)
+        {
+            if (!_peers.TryGetValue(peerId, out Peer peer) || _session?.MtGrid == null)
+            {
+                return;
+            }
+
+            string snapshot = Convert.ToBase64String(_session.MtGrid.EncodeMaterials());
+            SendLine(peer, "WORLD|" + peerId.ToString(CultureInfo.InvariantCulture) + "|" + snapshot);
+        }
+
+        private void SendHostStateToPeer(int peerId, bool force)
+        {
+            if (!_peers.TryGetValue(peerId, out Peer peer) || _session == null)
+            {
+                return;
+            }
+
+            string payload = _session.ExportCoopState();
+            if (!force && payload == _lastStatePayload)
+            {
+                return;
+            }
+
+            SendLine(peer, "STATE|" + payload);
+        }
+
+        private void SendHostStateIfChanged(bool force)
+        {
+            if (!_isHost || _peers.Count == 0 || _session == null)
+            {
+                return;
+            }
+
+            string payload = _session.ExportCoopState();
+            if (!force && payload == _lastStatePayload)
+            {
+                return;
+            }
+
+            _lastStatePayload = payload;
+            BroadcastFromHost(-1, "STATE|" + payload);
+        }
+
+        private string BuildPlayerLine(int id)
+        {
+            var culture = CultureInfo.InvariantCulture;
+            Vector3 position = _session.Walker != null ? _session.Walker.transform.position : Vector3.zero;
+            float yaw = _session.Walker != null ? _session.Walker.transform.eulerAngles.y : 0f;
+            float pitch = _session.Walker != null ? _session.Walker.PitchDegrees : 0f;
+            int tool = (int)_session.SelectedTool;
+            float swing = _session.PlayerTools != null ? _session.PlayerTools.SwingPose : 0f;
+            return "P|" + id.ToString(culture) + "|" + position.x.ToString("0.000", culture) + "|" + position.y.ToString("0.000", culture) + "|" + position.z.ToString("0.000", culture)
+                + "|" + yaw.ToString("0.0", culture) + "|" + pitch.ToString("0.0", culture) + "|" + tool.ToString(culture) + "|" + swing.ToString("0.00", culture);
+        }
+
+        /// <summary>Called by GameSession after the host applied any strike (its own or a client request).</summary>
+        public void OnLocalStrikeApplied(Vector3 center, float radius, float power, ToolId tool, bool heavy, bool explosion)
+        {
+            if (!_isHost || _peers.Count == 0)
+            {
+                return;
+            }
+
+            var culture = CultureInfo.InvariantCulture;
+            string line = "DIG|0|" + center.x.ToString("0.000", culture) + "|" + center.y.ToString("0.000", culture) + "|" + center.z.ToString("0.000", culture)
+                + "|" + radius.ToString("0.000", culture) + "|" + power.ToString("0.000", culture) + "|" + ((int)tool).ToString(culture)
+                + "|" + (heavy ? "1" : "0") + "|" + (explosion ? "1" : "0");
+            BroadcastFromHost(-1, line);
+        }
+
+        /// <summary>Called by GameSession.Strike on a connected client instead of mutating the world locally.</summary>
+        public void SendDigRequest(Vector3 center, float radius, float power, ToolId tool, bool heavy, bool explosion)
+        {
+            if (!IsConnectedClient)
+            {
+                return;
+            }
+
+            var culture = CultureInfo.InvariantCulture;
+            string line = "DIGREQ|" + center.x.ToString("0.000", culture) + "|" + center.y.ToString("0.000", culture) + "|" + center.z.ToString("0.000", culture)
+                + "|" + radius.ToString("0.000", culture) + "|" + power.ToString("0.000", culture) + "|" + ((int)tool).ToString(culture)
+                + "|" + (heavy ? "1" : "0") + "|" + (explosion ? "1" : "0");
+            SendToHost(line);
+        }
+
+        public void SendBuyRequest(int upgradeIndex)
+        {
+            SendToHost("BUY|" + upgradeIndex.ToString(CultureInfo.InvariantCulture));
+        }
+
+        public void SendInvestRequest(int skillIndex)
+        {
+            SendToHost("INVEST|" + skillIndex.ToString(CultureInfo.InvariantCulture));
+        }
+
+        public void SendResetSkillsRequest()
+        {
+            SendToHost("RESET");
+        }
+
+        public void NotifyLocalStateChanged()
+        {
+            if (_isHost)
+            {
+                SendHostStateIfChanged(true);
+            }
+        }
+
+        private void RemovePeer(int peerId)
+        {
+            if (_peers.TryGetValue(peerId, out Peer peer))
+            {
+                ClosePeer(peer);
+                _peers.Remove(peerId);
+            }
+
+            DestroyAvatar(peerId);
+            if (_isHost)
+            {
+                SetStatus($"Хост · игроков: {PlayerCount}");
+            }
+        }
+
+        // ------------------------------------------------------------------ Remote player avatars
+
+        private void HandlePlayerState(int sender, string[] parts)
+        {
+            if (parts.Length < 9)
+            {
+                return;
+            }
+
+            var culture = CultureInfo.InvariantCulture;
+            if (!int.TryParse(parts[1], NumberStyles.Integer, culture, out int id))
+            {
+                return;
+            }
+
+            if (!float.TryParse(parts[2], NumberStyles.Float, culture, out float x)
+                || !float.TryParse(parts[3], NumberStyles.Float, culture, out float y)
+                || !float.TryParse(parts[4], NumberStyles.Float, culture, out float z)
+                || !float.TryParse(parts[5], NumberStyles.Float, culture, out float yaw)
+                || !float.TryParse(parts[6], NumberStyles.Float, culture, out float pitch)
+                || !int.TryParse(parts[7], NumberStyles.Integer, culture, out int tool)
+                || !float.TryParse(parts[8], NumberStyles.Float, culture, out float swing))
+            {
+                return;
+            }
+
+            if (_isHost && sender >= 0)
+            {
+                // Relay a client's state to the other clients (not back to the sender).
+                BroadcastFromHost(sender, string.Join("|", parts));
+            }
+
+            if (id == _localPlayerId)
+            {
+                return;
+            }
+
+            RemoteAvatar avatar = GetOrCreateAvatar(id);
+            avatar.TargetPosition = new Vector3(x, y, z);
+            avatar.TargetYaw = yaw;
+            avatar.TargetPitch = pitch;
+            avatar.TargetSwing = swing;
+            avatar.Tool = tool;
+            if (avatar.Root.transform.position == Vector3.zero)
+            {
+                avatar.Root.transform.position = avatar.TargetPosition;
+            }
+        }
+
+        private RemoteAvatar GetOrCreateAvatar(int id)
+        {
+            if (_avatars.TryGetValue(id, out RemoteAvatar existing))
+            {
+                return existing;
+            }
+
+            RemoteAvatar avatar = BuildAvatar(id);
+            _avatars[id] = avatar;
+            return avatar;
+        }
+
+        private void DestroyAvatar(int id)
+        {
+            if (_avatars.TryGetValue(id, out RemoteAvatar avatar))
+            {
+                if (avatar.Root != null)
+                {
+                    Destroy(avatar.Root);
+                }
+
+                _avatars.Remove(id);
+            }
+        }
+
+        private void ClearAvatars()
+        {
+            foreach (RemoteAvatar avatar in _avatars.Values)
+            {
+                if (avatar.Root != null)
+                {
+                    Destroy(avatar.Root);
+                }
+            }
+
+            _avatars.Clear();
+        }
+
+        private void UpdateAvatars(float dt)
+        {
+            if (dt <= 0f)
+            {
+                return;
+            }
+
+            float lerp = 1f - Mathf.Exp(-14f * dt);
+            foreach (RemoteAvatar avatar in _avatars.Values)
+            {
+                if (avatar.Root == null)
+                {
+                    continue;
+                }
+
+                Transform root = avatar.Root.transform;
+                Vector3 before = root.position;
+                root.position = Vector3.Lerp(root.position, avatar.TargetPosition, lerp);
+                root.rotation = Quaternion.Euler(0f, Mathf.LerpAngle(root.eulerAngles.y, avatar.TargetYaw, lerp), 0f);
+
+                Vector3 delta = root.position - before;
+                delta.y = 0f;
+                float speed = delta.magnitude / dt;
+                float stride = Mathf.Clamp01(speed / 4f);
+                float phase = Time.time * 9f;
+                float leg = Mathf.Sin(phase) * 28f * stride;
+                avatar.LeftLeg.localRotation = Quaternion.Euler(leg, 0f, 0f);
+                avatar.RightLeg.localRotation = Quaternion.Euler(-leg, 0f, 0f);
+                avatar.LeftArm.localRotation = Quaternion.Euler(-leg * 0.5f, 0f, 0f);
+
+                avatar.CurrentSwing = Mathf.MoveTowards(avatar.CurrentSwing, Mathf.Clamp01(avatar.TargetSwing), dt * 8f);
+                float swingPitch = avatar.CurrentSwing * 62f;
+                avatar.RightArm.localRotation = Quaternion.Euler(-swingPitch, 0f, 0f);
+                if (avatar.ToolRoot != null)
+                {
+                    avatar.ToolRoot.localRotation = Quaternion.Euler(-swingPitch * 0.6f, 0f, 0f);
+                    avatar.ToolRoot.gameObject.SetActive(avatar.Tool >= 1);
+                }
+            }
+        }
+
+        private static Material MakeAvatarMaterial(Color color)
+        {
+            Shader shader = Shader.Find("Universal Render Pipeline/Lit");
+            if (shader == null)
+            {
+                shader = Shader.Find("Sprites/Default");
+            }
+
+            var material = new Material(shader) { name = "RemoteMinerMat" };
+            if (material.HasProperty("_BaseColor"))
+            {
+                material.SetColor("_BaseColor", color);
+            }
+
+            material.color = color;
+            return material;
+        }
+
+        private static Transform AddPart(Transform parent, string name, PrimitiveType type, Vector3 localPosition, Vector3 localScale, Material material)
+        {
+            GameObject part = GameObject.CreatePrimitive(type);
+            part.name = name;
+            Collider collider = part.GetComponent<Collider>();
+            if (collider != null)
+            {
+                Destroy(collider);
+            }
+
+            part.layer = LayerMask.NameToLayer("Ignore Raycast");
+            part.transform.SetParent(parent, false);
+            part.transform.localPosition = localPosition;
+            part.transform.localScale = localScale;
+            Renderer renderer = part.GetComponent<Renderer>();
+            if (renderer != null)
+            {
+                renderer.sharedMaterial = material;
+                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+            }
+
+            return part.transform;
+        }
+
+        /// <summary>Low-poly miner avatar for a remote player (same look as the hero: dark skin, yellow helmet, pick).</summary>
+        private RemoteAvatar BuildAvatar(int id)
+        {
+            Color[] jackets =
+            {
+                new Color(0.18f, 0.31f, 0.38f), new Color(0.72f, 0.25f, 0.21f), new Color(0.25f, 0.45f, 0.25f), new Color(0.45f, 0.32f, 0.62f), new Color(0.72f, 0.55f, 0.18f)
+            };
+            Color jacketColor = jackets[Mathf.Abs(id) % jackets.Length];
+            Material skin = MakeAvatarMaterial(new Color(0.42f, 0.27f, 0.19f));
+            Material jacket = MakeAvatarMaterial(jacketColor);
+            Material trousers = MakeAvatarMaterial(new Color(0.29f, 0.25f, 0.2f));
+            Material boots = MakeAvatarMaterial(new Color(0.17f, 0.14f, 0.11f));
+            Material helmet = MakeAvatarMaterial(new Color(0.95f, 0.71f, 0.2f));
+            Material steel = MakeAvatarMaterial(new Color(0.62f, 0.64f, 0.66f));
+            Material wood = MakeAvatarMaterial(new Color(0.54f, 0.35f, 0.21f));
+
+            var root = new GameObject("RemotePlayer_" + id);
+            root.transform.SetParent(transform, false);
+            root.layer = LayerMask.NameToLayer("Ignore Raycast");
+            var avatar = new RemoteAvatar { Root = root };
+            Transform r = root.transform;
+
+            avatar.LeftLeg = AddPart(r, "LeftLegPivot", PrimitiveType.Cube, new Vector3(-0.115f, 0.86f, 0f), new Vector3(0.01f, 0.01f, 0.01f), trousers);
+            AddPart(avatar.LeftLeg, "Pants", PrimitiveType.Cube, new Vector3(0f, -0.42f, 0f), new Vector3(0.165f, 0.86f, 0.19f), trousers);
+            AddPart(avatar.LeftLeg, "Boot", PrimitiveType.Cube, new Vector3(0f, -0.8f, 0.045f), new Vector3(0.175f, 0.13f, 0.28f), boots);
+            avatar.RightLeg = AddPart(r, "RightLegPivot", PrimitiveType.Cube, new Vector3(0.115f, 0.86f, 0f), new Vector3(0.01f, 0.01f, 0.01f), trousers);
+            AddPart(avatar.RightLeg, "Pants", PrimitiveType.Cube, new Vector3(0f, -0.42f, 0f), new Vector3(0.165f, 0.86f, 0.19f), trousers);
+            AddPart(avatar.RightLeg, "Boot", PrimitiveType.Cube, new Vector3(0f, -0.8f, 0.045f), new Vector3(0.175f, 0.13f, 0.28f), boots);
+
+            AddPart(r, "Torso", PrimitiveType.Cube, new Vector3(0f, 1.09f, -0.03f), new Vector3(0.46f, 0.56f, 0.26f), jacket);
+            AddPart(r, "Belt", PrimitiveType.Cube, new Vector3(0f, 0.83f, -0.03f), new Vector3(0.47f, 0.07f, 0.27f), boots);
+            AddPart(r, "StripeHigh", PrimitiveType.Cube, new Vector3(0f, 1.23f, 0.105f), new Vector3(0.44f, 0.045f, 0.012f), helmet);
+            AddPart(r, "StripeLow", PrimitiveType.Cube, new Vector3(0f, 1.07f, 0.105f), new Vector3(0.44f, 0.045f, 0.012f), helmet);
+            AddPart(r, "Backpack", PrimitiveType.Cube, new Vector3(0f, 1.12f, -0.235f), new Vector3(0.33f, 0.38f, 0.15f), MakeAvatarMaterial(new Color(0.72f, 0.6f, 0.44f)));
+            AddPart(r, "Head", PrimitiveType.Cube, new Vector3(0f, 1.58f, 0.01f), new Vector3(0.235f, 0.25f, 0.235f), skin);
+            AddPart(r, "EyeL", PrimitiveType.Cube, new Vector3(-0.055f, 1.61f, 0.13f), new Vector3(0.05f, 0.035f, 0.02f), MakeAvatarMaterial(Color.white));
+            AddPart(r, "EyeR", PrimitiveType.Cube, new Vector3(0.055f, 1.61f, 0.13f), new Vector3(0.05f, 0.035f, 0.02f), MakeAvatarMaterial(Color.white));
+            AddPart(r, "PupilL", PrimitiveType.Cube, new Vector3(-0.055f, 1.61f, 0.142f), new Vector3(0.025f, 0.03f, 0.012f), boots);
+            AddPart(r, "PupilR", PrimitiveType.Cube, new Vector3(0.055f, 1.61f, 0.142f), new Vector3(0.025f, 0.03f, 0.012f), boots);
+            AddPart(r, "Helmet", PrimitiveType.Cube, new Vector3(0f, 1.76f, -0.01f), new Vector3(0.3f, 0.1f, 0.28f), helmet);
+            AddPart(r, "HelmetBrim", PrimitiveType.Cube, new Vector3(0f, 1.72f, 0.1f), new Vector3(0.32f, 0.035f, 0.14f), helmet);
+
+            avatar.LeftArm = AddPart(r, "LeftArmPivot", PrimitiveType.Cube, new Vector3(-0.3f, 1.33f, -0.02f), new Vector3(0.01f, 0.01f, 0.01f), jacket);
+            AddPart(avatar.LeftArm, "Sleeve", PrimitiveType.Cube, new Vector3(0f, -0.26f, 0.01f), new Vector3(0.13f, 0.54f, 0.15f), jacket);
+            AddPart(avatar.LeftArm, "Hand", PrimitiveType.Cube, new Vector3(0f, -0.56f, 0.025f), new Vector3(0.1f, 0.11f, 0.11f), skin);
+            avatar.RightArm = AddPart(r, "RightArmPivot", PrimitiveType.Cube, new Vector3(0.3f, 1.33f, -0.02f), new Vector3(0.01f, 0.01f, 0.01f), jacket);
+            AddPart(avatar.RightArm, "Sleeve", PrimitiveType.Cube, new Vector3(0f, -0.26f, 0.01f), new Vector3(0.13f, 0.54f, 0.15f), jacket);
+            AddPart(avatar.RightArm, "Hand", PrimitiveType.Cube, new Vector3(0f, -0.56f, 0.03f), new Vector3(0.1f, 0.11f, 0.11f), skin);
+
+            // Pickaxe in the right hand (visible when the remote player has a tool selected): shaft + double head.
+            avatar.ToolRoot = AddPart(avatar.RightArm, "Tool", PrimitiveType.Cube, new Vector3(0f, -0.5f, 0.22f), new Vector3(0.01f, 0.01f, 0.01f), steel);
+            AddPart(avatar.ToolRoot, "Shaft", PrimitiveType.Cube, new Vector3(0f, 0.05f, 0.12f), new Vector3(0.055f, 0.72f, 0.055f), wood);
+            AddPart(avatar.ToolRoot, "Head", PrimitiveType.Cube, new Vector3(0f, 0.4f, 0.16f), new Vector3(0.62f, 0.11f, 0.1f), steel);
+            AddPart(avatar.ToolRoot, "HornL", PrimitiveType.Cube, new Vector3(-0.34f, 0.34f, 0.16f), new Vector3(0.16f, 0.09f, 0.09f), steel);
+            AddPart(avatar.ToolRoot, "HornR", PrimitiveType.Cube, new Vector3(0.34f, 0.34f, 0.16f), new Vector3(0.16f, 0.09f, 0.09f), steel);
+            return avatar;
+        }
+    }
+}

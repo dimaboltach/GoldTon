@@ -113,6 +113,9 @@ namespace GoldTon.Player
 
         public float PickupProgress => _pickupProgressSeconds;
 
+        /// <summary>0..1 swing pose of the selected tool view model (sent to co-op peers so they see the swing).</summary>
+        public float SwingPose => _viewTools != null ? _viewTools.DigPose : 0f;
+
         public void Initialize(GameSession session, Camera playerCamera, FirstPersonWalker walker, BalanceConfig balance)
         {
             _session = session;
@@ -663,8 +666,10 @@ namespace GoldTon.Player
                 _heavyCooldown = _heavyCooldownTotal;
             }
 
-            if (result.AnyChange)
+            bool clientCoop = _session.IsNetworkClient;
+            if (result.AnyChange || clientCoop)
             {
+                // On a co-op client the strike travels to the host first; the swing is shown immediately for feedback.
                 _session.NotifyToolFirstUse(tool);
                 if (_viewTools != null)
                 {

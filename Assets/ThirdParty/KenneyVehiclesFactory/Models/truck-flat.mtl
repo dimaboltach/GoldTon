@@ -1,0 +1,8 @@
+# Material library for truck-flat
+newmtl colormap
+Kd 0.9063 0.9063 0.9063
+Ka 0.1 0.1 0.1
+Ks 0.05 0.05 0.05
+d 1.0
+illum 2
+map_Kd truck-flat_tex0.png

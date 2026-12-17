@@ -55,9 +55,9 @@ namespace GoldTon.World
         // tiny road; now it leaves forward behind the hillock and comes back forward around the east turnaround lane).
         private static readonly Vector3[] LeavePath =
         {
-            new Vector3(0.6f, 0f, -29.2f), new Vector3(0.0f, 0f, -32.6f), new Vector3(-3.0f, 0f, -36.4f),
-            new Vector3(-5.3f, 0f, -40.8f), new Vector3(-5.8f, 0f, -45.8f), new Vector3(-5.1f, 0f, -50.0f),
-            new Vector3(-2.8f, 0f, -52.6f), new Vector3(0.2f, 0f, -53.2f)
+            new Vector3(0.6f, 0f, -29.2f), new Vector3(-0.2f, 0f, -32.8f), new Vector3(-3.5f, 0f, -36.6f),
+            new Vector3(-6.1f, 0f, -40.8f), new Vector3(-6.7f, 0f, -45.8f), new Vector3(-5.9f, 0f, -50.2f),
+            new Vector3(-3.5f, 0f, -52.9f), new Vector3(-0.3f, 0f, -53.5f)
         };
 
         private static readonly Vector3[] ReturnPath =

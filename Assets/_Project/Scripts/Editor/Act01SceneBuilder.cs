@@ -35,6 +35,7 @@ namespace GoldTon.Editor
         private const string ParticleShaderName = "Legacy Shaders/Particles/Alpha Blended";
         private const string KenneyModelFolder = "Assets/ThirdParty/KenneyNatureKit/Models/";
         private const string QuaterniusModelFolder = "Assets/ThirdParty/QuaterniusPolyPizza/Models/";
+        private const string KenneyVehiclesFolder = "Assets/ThirdParty/KenneyVehiclesFactory/Models/";
         private const string ParticleTexFolder = "Assets/ThirdParty/KenneyParticles/PNG/";
         private const string ForestClipPath = "Assets/ThirdParty/OGA/TinyWorlds/forest_ambience.mp3";
         private const string MusicClipPath = "Assets/ThirdParty/OGA/cynicmusic/town_theme_rpg.mp3";
@@ -88,7 +89,7 @@ namespace GoldTon.Editor
 
             PlayerSettings.productName = "Сердце горы";
             PlayerSettings.companyName = "GoldTon";
-            PlayerSettings.bundleVersion = "2.6.0";
+            PlayerSettings.bundleVersion = "2.8.0";
 
             BalanceConfig balance = EnsureBalanceConfig();
             Dictionary<string, Material> materials = EnsureMaterials();
@@ -422,7 +423,7 @@ namespace GoldTon.Editor
             // the hillock, disappears behind it and comes back forward along the east turnaround lane.
             CreateBox(yard, "YardPad", new Vector3(-1.6f, 0.005f, -28.5f), new Vector3(18.5f, 0.01f, 8.0f), materials["PathDirt"], false);
             CreateBox(yard, "YardTurnPad", new Vector3(4.4f, 0.0065f, -28.6f), new Vector3(11.5f, 0.012f, 7.2f), materials["PathDirt"], false);
-            CreateBox(yard, "YardRoad", new Vector3(0.5f, 0.006f, -41.0f), new Vector3(16.2f, 0.012f, 27.0f), materials["PathDirt"], false);
+            CreateBox(yard, "YardRoad", new Vector3(0.2f, 0.006f, -41.0f), new Vector3(18.0f, 0.012f, 27.0f), materials["PathDirt"], false);
 
             // Grassy hillock with trees that hides the far turn of the road (trucks vanish behind it).
             CreatePrimitive(yard, "HillockA", PrimitiveType.Sphere, new Vector3(0f, -0.2f, -47.5f), new Vector3(10.5f, 9.0f, 9.0f), Quaternion.identity, materials["GroundGrass"], false);
@@ -435,10 +436,10 @@ namespace GoldTon.Editor
             for (int p = 0; p < 6; p++)
             {
                 float pz = -34.5f - (p * 3.4f);
-                CreateBox(yard, "RoadPostL_" + p, new Vector3(-7.4f, 0.65f, pz), new Vector3(0.14f, 1.3f, 0.14f), materials["WoodDark"], false);
-                CreateBox(yard, "RoadLampL_" + p, new Vector3(-7.4f, 1.36f, pz), new Vector3(0.22f, 0.22f, 0.22f), materials["EmissionSpark"], false);
-                CreateBox(yard, "RoadPostR_" + p, new Vector3(8.2f, 0.65f, pz + 1.2f), new Vector3(0.14f, 1.3f, 0.14f), materials["WoodDark"], false);
-                CreateBox(yard, "RoadLampR_" + p, new Vector3(8.2f, 1.36f, pz + 1.2f), new Vector3(0.22f, 0.22f, 0.22f), materials["EmissionSpark"], false);
+                CreateBox(yard, "RoadPostL_" + p, new Vector3(-9.2f, 0.65f, pz), new Vector3(0.14f, 1.3f, 0.14f), materials["WoodDark"], false);
+                CreateBox(yard, "RoadLampL_" + p, new Vector3(-9.2f, 1.36f, pz), new Vector3(0.22f, 0.22f, 0.22f), materials["EmissionSpark"], false);
+                CreateBox(yard, "RoadPostR_" + p, new Vector3(9.8f, 0.65f, pz + 1.2f), new Vector3(0.14f, 1.3f, 0.14f), materials["WoodDark"], false);
+                CreateBox(yard, "RoadLampR_" + p, new Vector3(9.8f, 1.36f, pz + 1.2f), new Vector3(0.22f, 0.22f, 0.22f), materials["EmissionSpark"], false);
             }
 
             // --- Crusher machine
@@ -448,34 +449,38 @@ namespace GoldTon.Editor
             var head = new GameObject("CrusherHead").transform;
             head.SetParent(crusher.transform, false);
 
-            CreateBox(crusher.transform, "Base", new Vector3(0f, 0.3f, 0f), new Vector3(2.9f, 0.6f, 2.3f), materials["IronDark"], false);
-            CreateBox(head, "Body", new Vector3(0f, 1.15f, -0.1f), new Vector3(1.95f, 1.1f, 1.65f), materials["ColorYellow"], false);
-            CreateBox(head, "FrontBand", new Vector3(0f, 1.15f, 0.735f), new Vector3(1.97f, 0.22f, 0.05f), materials["IronDark"], false);
-            CreateBox(head, "HopperRim", new Vector3(0f, 1.76f, -0.1f), new Vector3(1.5f, 0.14f, 1.3f), materials["IronDark"], false);
-            CreateBox(head, "Motor", new Vector3(-1.25f, 0.95f, -0.2f), new Vector3(0.55f, 0.7f, 1.0f), materials["IronDark"], false);
-            CreateBox(head, "MotorLight", new Vector3(-1.54f, 1.16f, 0.1f), new Vector3(0.04f, 0.12f, 0.2f), materials["EmissionCyan"], false);
-            CreateBox(head, "Chute", new Vector3(0f, 1.0f, 0.92f), new Vector3(0.62f, 0.08f, 0.82f), materials["IronDark"], false, Quaternion.Euler(32f, 0f, 0f));
-            CreateBox(head, "Tray", new Vector3(0f, 0.66f, 1.24f), new Vector3(0.92f, 0.08f, 0.56f), materials["Steel"], false);
-            // Extra low-poly machine detail: flywheel, hazard stripes, rivets and a side ladder.
-            CreatePrimitive(head, "Flywheel", PrimitiveType.Cylinder, new Vector3(-1.0f, 1.25f, 0.62f), new Vector3(0.72f, 0.06f, 0.72f), Quaternion.Euler(90f, 0f, 0f), materials["AccentRed"], false);
-            CreateBox(head, "StripeL", new Vector3(-0.6f, 0.78f, 0.735f), new Vector3(0.42f, 0.12f, 0.055f), materials["IronDark"], false, Quaternion.Euler(0f, 0f, -22f));
-            CreateBox(head, "StripeR", new Vector3(0.6f, 0.78f, 0.735f), new Vector3(0.42f, 0.12f, 0.055f), materials["IronDark"], false, Quaternion.Euler(0f, 0f, -22f));
-            for (int r = 0; r < 4; r++)
-            {
-                CreateBox(head, "Rivet" + r, new Vector3(-0.82f + (r * 0.55f), 1.62f, 0.74f), new Vector3(0.07f, 0.07f, 0.05f), materials["Steel"], false);
-            }
+            // Kenney Factory Kit (CC0, kenney.nl / shorepine/kenney mirror): fortified machine body + big square hopper,
+            // with rotating drive cogs on the front. Plus our own output tray, sign and canopy.
+            var kenneyFactory = new Dictionary<string, Material> { { "colormap", materials["KenneyFactoryMat"] } };
+            CreateBox(crusher.transform, "Base", new Vector3(0f, 0.25f, 0f), new Vector3(3.05f, 0.5f, 2.55f), materials["IronDark"], false);
 
-            // Rotating toothed drum on top (spins around its own vertical axis while crushing).
+            var machineVisual = new GameObject("MachineVisual").transform;
+            machineVisual.SetParent(head, false);
+            machineVisual.localPosition = new Vector3(0f, 0.5f, -0.12f);
+            InstantiateLocalModel(machineVisual, KenneyVehiclesFolder + "machine-fortified.obj", "KenneyMachineFortified", 1.55f, kenneyFactory, materials["KenneyFactoryMat"], 0);
+
+            var hopperVisual = new GameObject("HopperVisual").transform;
+            hopperVisual.SetParent(head, false);
+            hopperVisual.localPosition = new Vector3(0f, 1.88f, -0.12f);
+            InstantiateLocalModel(hopperVisual, KenneyVehiclesFolder + "hopper-high-square.obj", "KenneyHopperHighSquare", 1.5f, kenneyFactory, materials["KenneyFactoryMat"], 0);
+
+            // Rotating drive cogs on the front face (Kenney Factory Kit cogs spin around their axle while crushing).
             var drum = new GameObject("Drum").transform;
             drum.SetParent(head, false);
-            drum.localPosition = new Vector3(0f, 2.02f, -0.1f);
-            CreatePrimitive(drum, "DrumCore", PrimitiveType.Cylinder, Vector3.zero, new Vector3(0.96f, 0.16f, 0.96f), Quaternion.identity, materials["Steel"], false);
-            CreatePrimitive(drum, "DrumCone", PrimitiveType.Cylinder, new Vector3(0f, 0.22f, 0f), new Vector3(0.42f, 0.12f, 0.42f), Quaternion.identity, materials["IronDark"], false);
-            for (int tooth = 0; tooth < 8; tooth++)
-            {
-                float angle = tooth * Mathf.PI * 0.25f;
-                CreateBox(drum, "Tooth" + tooth, new Vector3(Mathf.Cos(angle) * 0.46f, 0.17f, Mathf.Sin(angle) * 0.46f), new Vector3(0.15f, 0.13f, 0.15f), materials["Helmet"], false, Quaternion.Euler(0f, -angle * Mathf.Rad2Deg, 0f));
-            }
+            drum.localPosition = new Vector3(0f, 1.28f, 0.86f);
+            drum.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            InstantiateKenneyModel(drum, "cog-b", new Vector3(0f, 0.02f, -0.12f), new Vector3(0f, 0f, 90f), 1.18f, materials["KenneyFactoryMat"]);
+            InstantiateKenneyModel(drum, "cog-a", new Vector3(0.52f, 0.48f, -0.2f), new Vector3(0f, 0f, 25f), 0.64f, materials["KenneyFactoryMat"]);
+            InstantiateKenneyModel(drum, "cog-c", new Vector3(-0.52f, 0.48f, -0.2f), new Vector3(0f, 0f, -15f), 0.64f, materials["KenneyFactoryMat"]);
+
+            // Small output tray and chute at the front foot of the machine.
+            CreateBox(head, "Tray", new Vector3(0f, 0.62f, 1.32f), new Vector3(1.0f, 0.08f, 0.58f), materials["Steel"], false);
+            CreateBox(head, "TrayLipL", new Vector3(-0.5f, 0.7f, 1.32f), new Vector3(0.06f, 0.18f, 0.58f), materials["IronDark"], false);
+            CreateBox(head, "TrayLipR", new Vector3(0.5f, 0.7f, 1.32f), new Vector3(0.06f, 0.18f, 0.58f), materials["IronDark"], false);
+
+            // Orange safety bollards from the same kit.
+            InstantiateKenneyModel(yard, "warning-orange", new Vector3(-3.55f, 0f, -25.9f), Vector3.zero, 0.75f, materials["KenneyFactoryMat"]);
+            InstantiateKenneyModel(yard, "warning-orange", new Vector3(2.5f, 0f, -26.0f), new Vector3(0f, 30f, 0f), 0.75f, materials["KenneyFactoryMat"]);
 
             // Canopy over the machine + sign board. The posts have real colliders (feedback: you could walk through them).
             Material wood = materials["WoodDark"];
@@ -489,18 +494,18 @@ namespace GoldTon.Editor
 
             var colliderObject = new GameObject("CrusherCollider");
             colliderObject.transform.SetParent(crusher.transform, false);
-            colliderObject.transform.localPosition = new Vector3(0f, 1.2f, 0f);
+            colliderObject.transform.localPosition = new Vector3(0f, 1.35f, 0f);
             BoxCollider box = colliderObject.AddComponent<BoxCollider>();
-            box.size = new Vector3(2.9f, 2.4f, 2.3f);
+            box.size = new Vector3(3.05f, 2.7f, 2.5f);
 
             // World-space progress bar mounted on the front of the crusher (visible from the player's side).
-            var progressBack = CreateBox(crusher.transform, "CrushProgressBack", new Vector3(0f, 2.86f, 1.42f), new Vector3(2.04f, 0.28f, 0.08f), materials["IronDark"], false);
+            var progressBack = CreateBox(crusher.transform, "CrushProgressBack", new Vector3(0f, 3.02f, 1.26f), new Vector3(2.04f, 0.28f, 0.08f), materials["IronDark"], false);
             progressBack.SetActive(false);
-            var progressFill = CreateBox(crusher.transform, "CrushProgressFill", new Vector3(-0.95f, 2.86f, 1.47f), new Vector3(0.001f, 0.16f, 0.06f), materials["Highlight"], false);
+            var progressFill = CreateBox(crusher.transform, "CrushProgressFill", new Vector3(-0.95f, 3.02f, 1.31f), new Vector3(0.001f, 0.16f, 0.06f), materials["Highlight"], false);
             progressFill.SetActive(false);
 
             // Dust and sparks from the hopper while crushing.
-            ParticleSystem dust = CreateParticleSystem(yard, "CrusherDust", new Vector3(CrusherPosition.x, 2.3f, CrusherPosition.z), materials["ParticleDirt"], true, false);
+            ParticleSystem dust = CreateParticleSystem(yard, "CrusherDust", new Vector3(CrusherPosition.x, 3.35f, CrusherPosition.z), materials["ParticleDirt"], true, false);
             dust.transform.rotation = Quaternion.Euler(-90f, 0f, 0f);
             var dustMain = dust.main;
             dustMain.startLifetime = new ParticleSystem.MinMaxCurve(0.5f, 1.3f);
@@ -516,7 +521,7 @@ namespace GoldTon.Editor
             dustShape.angle = 30f;
             dustShape.radius = 0.45f;
 
-            ParticleSystem sparks = CreateParticleSystem(yard, "CrusherSparks", new Vector3(CrusherPosition.x, 2.1f, CrusherPosition.z + 0.5f), materials["ParticleSpark"], true, false);
+            ParticleSystem sparks = CreateParticleSystem(yard, "CrusherSparks", new Vector3(CrusherPosition.x, 1.1f, CrusherPosition.z + 1.0f), materials["ParticleSpark"], true, false);
             sparks.transform.rotation = Quaternion.Euler(-70f, 0f, 0f);
             var sparkMain = sparks.main;
             sparkMain.startLifetime = new ParticleSystem.MinMaxCurve(0.25f, 0.55f);
@@ -538,7 +543,7 @@ namespace GoldTon.Editor
             truck.transform.position = TruckParkedPosition;
             truck.transform.rotation = Quaternion.Euler(0f, 90f, 0f);
             BuildTruckModel(truck.transform, materials, out Transform cargo);
-            AddBoxCollider(truck.transform, "TruckCollider", new Vector3(0f, 1.2f, 0f), new Vector3(4.4f, 2.2f, 1.95f));
+            AddBoxCollider(truck.transform, "TruckCollider", new Vector3(0f, 1.15f, 0f), new Vector3(4.9f, 2.3f, 2.75f));
 
             // --- Two more trucks for the finale convoy (inactive until the last three loads are ready).
             var convoyTrucks = new Transform[2];
@@ -547,10 +552,10 @@ namespace GoldTon.Editor
             {
                 var extra = new GameObject("ConvoyTruck" + (c + 1));
                 extra.transform.SetParent(yard, false);
-                extra.transform.position = new Vector3(TruckParkedPosition.x, 0f, TruckParkedPosition.z - 6f - (c * 5f));
+                extra.transform.position = new Vector3(TruckParkedPosition.x, 0f, TruckParkedPosition.z - 6.4f - (c * 5.2f));
                 extra.transform.rotation = Quaternion.Euler(0f, 90f, 0f);
                 BuildTruckModel(extra.transform, materials, out Transform extraCargo);
-                AddBoxCollider(extra.transform, "TruckCollider", new Vector3(0f, 1.2f, 0f), new Vector3(4.4f, 2.2f, 1.95f));
+                AddBoxCollider(extra.transform, "TruckCollider", new Vector3(0f, 1.15f, 0f), new Vector3(4.9f, 2.3f, 2.75f));
                 extra.SetActive(false);
                 convoyTrucks[c] = extra.transform;
                 convoyCargos[c] = extraCargo;
@@ -585,61 +590,53 @@ namespace GoldTon.Editor
 
         private static void BuildTruckModel(Transform root, Dictionary<string, Material> m, out Transform cargo)
         {
-            CreateBox(root, "Chassis", new Vector3(0f, 0.74f, 0f), new Vector3(4.25f, 0.26f, 1.7f), m["IronDark"], false);
-            CreateBox(root, "Cab", new Vector3(1.42f, 1.4f, 0f), new Vector3(1.25f, 1.12f, 1.62f), m["AccentRed"], false);
-            CreateBox(root, "CabRoof", new Vector3(1.42f, 2.0f, 0f), new Vector3(1.05f, 0.12f, 1.5f), m["Iron"], false);
-            CreateBox(root, "Windshield", new Vector3(2.06f, 1.56f, 0f), new Vector3(0.06f, 0.48f, 1.3f), m["IronDark"], false);
-            CreateBox(root, "SideWindowL", new Vector3(1.42f, 1.56f, 0.815f), new Vector3(0.8f, 0.42f, 0.04f), m["IronDark"], false);
-            CreateBox(root, "SideWindowR", new Vector3(1.42f, 1.56f, -0.815f), new Vector3(0.8f, 0.42f, 0.04f), m["IronDark"], false);
-            CreateBox(root, "Bumper", new Vector3(2.16f, 0.72f, 0f), new Vector3(0.16f, 0.24f, 1.74f), m["Steel"], false);
-            CreateBox(root, "Grille", new Vector3(2.07f, 1.18f, 0f), new Vector3(0.06f, 0.26f, 1.0f), m["IronDark"], false);
-            CreateBox(root, "HeadlightL", new Vector3(2.18f, 0.98f, 0.56f), new Vector3(0.05f, 0.16f, 0.24f), m["EmissionSpark"], false);
-            CreateBox(root, "HeadlightR", new Vector3(2.18f, 0.98f, -0.56f), new Vector3(0.05f, 0.16f, 0.24f), m["EmissionSpark"], false);
-            CreateBox(root, "MirrorL", new Vector3(1.95f, 1.55f, 0.95f), new Vector3(0.1f, 0.22f, 0.08f), m["IronDark"], false);
-            CreateBox(root, "MirrorR", new Vector3(1.95f, 1.55f, -0.95f), new Vector3(0.1f, 0.22f, 0.08f), m["IronDark"], false);
-            CreatePrimitive(root, "Exhaust", PrimitiveType.Cylinder, new Vector3(0.78f, 2.18f, 0.5f), new Vector3(0.14f, 0.38f, 0.14f), Quaternion.identity, m["Steel"], false);
-            CreateBox(root, "BedFloor", new Vector3(-0.92f, 0.96f, 0f), new Vector3(2.5f, 0.14f, 1.72f), m["IronDark"], false);
-            CreateBox(root, "BedLeft", new Vector3(-0.92f, 1.17f, 0.82f), new Vector3(2.5f, 0.38f, 0.08f), m["ColorYellow"], false);
-            CreateBox(root, "BedRight", new Vector3(-0.92f, 1.17f, -0.82f), new Vector3(2.5f, 0.38f, 0.08f), m["ColorYellow"], false);
-            CreateBox(root, "BedFront", new Vector3(0.31f, 1.17f, 0f), new Vector3(0.08f, 0.38f, 1.72f), m["ColorYellow"], false);
-            CreateBox(root, "BedTail", new Vector3(-2.15f, 1.17f, 0f), new Vector3(0.08f, 0.38f, 1.72f), m["ColorYellow"], false);
-            CreateBox(root, "MudFlapL", new Vector3(-0.6f, 0.52f, 0.9f), new Vector3(0.5f, 0.34f, 0.04f), m["Boots"], false);
-            CreateBox(root, "MudFlapR", new Vector3(-0.6f, 0.52f, -0.9f), new Vector3(0.5f, 0.34f, 0.04f), m["Boots"], false);
-            // More truck detail (feedback: «саму машину тоже проработаннее сделать»).
-            CreateBox(root, "RoofLightL", new Vector3(1.72f, 2.13f, 0.38f), new Vector3(0.12f, 0.12f, 0.24f), m["EmissionSpark"], false);
-            CreateBox(root, "RoofLightR", new Vector3(1.72f, 2.13f, -0.38f), new Vector3(0.12f, 0.12f, 0.24f), m["EmissionSpark"], false);
-            CreateBox(root, "RoofVisor", new Vector3(1.92f, 2.12f, 0f), new Vector3(0.28f, 0.05f, 1.42f), m["IronDark"], false, Quaternion.Euler(0f, 0f, -18f));
-            CreateBox(root, "CabStepL", new Vector3(1.45f, 0.42f, 0.92f), new Vector3(0.72f, 0.07f, 0.18f), m["Steel"], false);
-            CreateBox(root, "CabStepR", new Vector3(1.45f, 0.42f, -0.92f), new Vector3(0.72f, 0.07f, 0.18f), m["Steel"], false);
-            CreateBox(root, "FuelTank", new Vector3(0.52f, 0.5f, -0.82f), new Vector3(0.78f, 0.42f, 0.34f), m["Steel"], false);
-            CreateBox(root, "AirTank", new Vector3(0.52f, 0.5f, 0.82f), new Vector3(0.62f, 0.32f, 0.3f), m["IronDark"], false);
-            CreateBox(root, "TailLightL", new Vector3(-2.2f, 0.92f, 0.62f), new Vector3(0.05f, 0.14f, 0.22f), m["AccentRed"], false);
-            CreateBox(root, "TailLightR", new Vector3(-2.2f, 0.92f, -0.62f), new Vector3(0.05f, 0.14f, 0.22f), m["AccentRed"], false);
-            CreateBox(root, "ExhaustGuard", new Vector3(0.78f, 1.9f, 0.5f), new Vector3(0.22f, 0.34f, 0.22f), m["IronDark"], false);
-            for (int s = 0; s < 4; s++)
-            {
-                float sx = -1.85f + (s * 0.62f);
-                CreateBox(root, "StakeL" + s, new Vector3(sx, 1.46f, 0.84f), new Vector3(0.08f, 0.34f, 0.07f), m["IronDark"], false);
-                CreateBox(root, "StakeR" + s, new Vector3(sx, 1.46f, -0.84f), new Vector3(0.08f, 0.34f, 0.07f), m["IronDark"], false);
-            }
-            CreateBox(root, "GoldCrest", new Vector3(-0.3f, 1.46f, 0f), new Vector3(0.9f, 0.3f, 0.8f), m["Gold"], false, Quaternion.Euler(0f, 18f, 0f));
-            float[] wheelX = { 1.45f, -0.32f, -1.42f };
-            float[] wheelZ = { 0.9f, -0.9f };
-            for (int i = 0; i < wheelX.Length; i++)
-            {
-                for (int j = 0; j < wheelZ.Length; j++)
-                {
-                    CreatePrimitive(root, "Wheel", PrimitiveType.Cylinder, new Vector3(wheelX[i], 0.46f, wheelZ[j]), new Vector3(0.86f, 0.14f, 0.86f), Quaternion.Euler(90f, 0f, 0f), m["Boots"], false);
-                    CreatePrimitive(root, "Hubcap", PrimitiveType.Cylinder, new Vector3(wheelX[i], 0.46f, wheelZ[j] * 1.14f), new Vector3(0.34f, 0.03f, 0.34f), Quaternion.Euler(90f, 0f, 0f), m["Steel"], false);
-                }
-            }
+            // Kenney Car Kit «Truck Flat» (CC0, kenney.nl / shorepine/kenney mirror): real low-poly flatbed truck
+            // (3868 verts) with the original colormap atlas. Model front is +Z; rotate +90° around Y so it faces +X.
+            var visual = new GameObject("TruckFlatVisual").transform;
+            visual.SetParent(root, false);
+            visual.localRotation = Quaternion.Euler(0f, 90f, 0f);
+            var carPalette = new Dictionary<string, Material> { { "colormap", m["KenneyCarMat"] } };
+            InstantiateLocalModel(visual, KenneyVehiclesFolder + "truck-flat.obj", "KenneyTruckFlat", 2.32f, carPalette, m["KenneyCarMat"], 0);
 
+            // Golden cargo heap on the flatbed (rear = -X).
             var cargoRoot = new GameObject("Cargo").transform;
             cargoRoot.SetParent(root, false);
-            cargoRoot.localPosition = new Vector3(-0.92f, 1.03f, 0f);
-            CreateBox(cargoRoot, "GoldPile", new Vector3(0f, 0.26f, 0f), new Vector3(2.1f, 0.52f, 1.4f), m["Gold"], false);
-            CreateBox(cargoRoot, "GoldTop", new Vector3(0.08f, 0.6f, 0.04f), new Vector3(1.45f, 0.24f, 1.0f), m["Highlight"], false, Quaternion.Euler(0f, 12f, 0f));
+            cargoRoot.localPosition = new Vector3(-0.86f, 1.0f, 0f);
+            CreateBox(cargoRoot, "GoldBed", new Vector3(0f, 0.12f, 0f), new Vector3(2.5f, 0.2f, 1.95f), m["Gold"], false);
+            CreateBox(cargoRoot, "GoldPile", new Vector3(-0.15f, 0.44f, 0f), new Vector3(1.85f, 0.5f, 1.62f), m["Gold"], false, Quaternion.Euler(0f, 6f, 0f));
+            CreateBox(cargoRoot, "GoldTop", new Vector3(-0.08f, 0.74f, 0.05f), new Vector3(1.2f, 0.24f, 1.05f), m["Highlight"], false, Quaternion.Euler(0f, 18f, 0f));
+            CreatePrimitive(cargoRoot, "GoldMoundA", PrimitiveType.Sphere, new Vector3(0.72f, 0.5f, 0.34f), new Vector3(1.05f, 0.6f, 0.95f), Quaternion.identity, m["Highlight"], false);
+            CreatePrimitive(cargoRoot, "GoldMoundB", PrimitiveType.Sphere, new Vector3(0.52f, 0.46f, -0.48f), new Vector3(0.9f, 0.55f, 0.85f), Quaternion.identity, m["Gold"], false);
             cargo = cargoRoot;
+        }
+
+        /// <summary>
+        /// Instantiates a converted Kenney GLB→OBJ model under a parent in local space with a uniform scale (for flat
+        /// parts like cogs where normalising by height would be wrong), mapped to its colormap material and stripped of
+        /// imported colliders.
+        /// </summary>
+        private static GameObject InstantiateKenneyModel(Transform parent, string modelName, Vector3 localPosition, Vector3 localEuler, float uniformScale, Material material)
+        {
+            string assetPath = KenneyVehiclesFolder + modelName + ".obj";
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
+            if (prefab == null)
+            {
+                Debug.LogWarning("[Act01SceneBuilder] Kenney model missing: " + assetPath);
+                return null;
+            }
+
+            var instance = (GameObject)PrefabUtility.InstantiatePrefab(prefab, parent);
+            instance.name = modelName;
+            instance.transform.localPosition = localPosition;
+            instance.transform.localRotation = Quaternion.Euler(localEuler);
+            instance.transform.localScale = Vector3.one * uniformScale;
+            ApplyPalette(instance, new Dictionary<string, Material> { { "colormap", material } }, material, true, true);
+            foreach (Collider collider in instance.GetComponentsInChildren<Collider>(true))
+            {
+                UnityEngine.Object.DestroyImmediate(collider);
+            }
+
+            return instance;
         }
 
         // ------------------------------------------------------------------ Village (story layer)
@@ -1078,12 +1075,23 @@ namespace GoldTon.Editor
 
         private static GameObject BuildPickViewModel(Transform pivot, Dictionary<string, Material> m, int layer)
         {
-            // Quaternius «Pickaxe Wood» (CC0, poly.pizza): wooden handle + curved stone head, 384 verts, original atlas.
-            // Held like a pickaxe in a first-person miner game (feedback 16.12.2026: «копаем деревяшкой»): the handle
-            // comes from the bottom-right, the head leans forward-left into the view and leads the strike, not the shaft.
-            GameObject root = NewModelRoot(pivot, "Pick", new Vector3(0.05f, -0.36f, 0.02f), new Vector3(30f, -6f, 32f));
+            // Quaternius «Pickaxe Wood» (CC0, poly.pizza): wooden handle + curved double-horn head, original atlas.
+            // Held the Minecraft way (feedback 17.12.2026): the handle butt sits in the bottom-right corner, the shaft
+            // runs up-left and forward, and the head is clearly visible across the middle-right with both horns showing.
+            // The pose is computed in camera space and converted into the shoulder pivot's local space.
+            GameObject root = NewModelRoot(pivot, "Pick", Vector3.zero, Vector3.zero);
+            Vector3 shaft = new Vector3(-0.455f, 0.683f, 0.585f).normalized;      // handle axis: butt -> head
+            Vector3 horns = new Vector3(-0.85f, -0.25f, 0.15f);
+            horns = (horns - (Vector3.Dot(horns, shaft) * shaft)).normalized;     // head horns: left-down / right-up
+            Vector3 headNormal = Vector3.Cross(shaft, horns);                     // thickness of the head faces the camera
+            Quaternion cameraRotation = Quaternion.LookRotation(headNormal, shaft);
+            Vector3 buttInCamera = new Vector3(0.60f, -0.55f, 0.42f);
+            Quaternion pivotRotation = pivot.localRotation;
+            Vector3 pivotPosition = pivot.localPosition;
+            root.transform.localPosition = Quaternion.Inverse(pivotRotation) * (buttInCamera - pivotPosition);
+            root.transform.localRotation = Quaternion.Inverse(pivotRotation) * cameraRotation;
             var palette = new Dictionary<string, Material> { { "Atlas", m["PickaxeWoodMat"] } };
-            InstantiateLocalModel(root.transform, QuaterniusModelFolder + "PickaxeWood.obj", "PickaxeWood_Visual", 0.64f, palette, m["PickaxeWoodMat"], layer);
+            InstantiateLocalModel(root.transform, QuaterniusModelFolder + "PickaxeWood.obj", "PickaxeWood_Visual", 0.72f, palette, m["PickaxeWoodMat"], layer);
             return FinishModel(root, layer);
         }
 
@@ -1536,6 +1544,9 @@ namespace GoldTon.Editor
             materials["EmissionSpark"] = CreateLitFlat("EmissionSpark", "#FFE169", 0f, 0.4f, 1f, new Color(1.6f, 1.2f, 0.4f));
             // Hand-picked CC0 model (Quaternius «Pickaxe Wood», CC0): keeps its original low-poly atlas texture.
             materials["PickaxeWoodMat"] = CreateModelTextureMaterial("PickaxeWoodMat", QuaterniusModelFolder + "PickaxeWood_tex0.png");
+            // Kenney Car Kit / Factory Kit models (CC0, kenney.nl, glTF mirror shorepine/kenney): original colormap atlases.
+            materials["KenneyCarMat"] = CreateModelTextureMaterial("KenneyCarMat", KenneyVehiclesFolder + "truck-flat_tex0.png");
+            materials["KenneyFactoryMat"] = CreateModelTextureMaterial("KenneyFactoryMat", KenneyVehiclesFolder + "hopper-high-square_tex0.png");
 
             materials["ParticleDirt"] = CreateParticleMaterial("ParticleDirt", ParticleTexFolder + "dirt_01.png");
             materials["ParticleSpark"] = CreateParticleMaterial("ParticleSpark", ParticleTexFolder + "spark_01.png");

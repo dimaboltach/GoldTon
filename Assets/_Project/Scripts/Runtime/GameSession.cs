@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using GoldTon.Economy;
 using GoldTon.Goals;
+using GoldTon.Network;
 using GoldTon.Player;
 using GoldTon.Progression;
 using GoldTon.Save;
@@ -62,7 +63,11 @@ namespace GoldTon
         private bool _qaAllTools;
         private bool _qaApplied;
         private float _qaConvoyCountdown;
+        private NetworkSession _network;
         private bool _introFilmActive;
+        private bool _introVideoActive;
+        private bool _finaleVideoActive;
+        private FilmPlayer _filmPlayer;
         private float _introFilmTime;
         private const float IntroFilmSeconds = 6.5f;
         private int _tutorialStep;
@@ -126,6 +131,8 @@ namespace GoldTon
         public event Action FinaleCutsceneStarted;
         public event Action FinaleReady;
         public event Action MountainRestored;
+        /// <summary>Raised on a co-op client when the host's shared state is applied (used to refresh open menus).</summary>
+        public event Action CoopStateChanged;
 
         public BalanceConfig Balance => _balance;
         public PlayerProgression Progression => _progression;
@@ -141,6 +148,9 @@ namespace GoldTon
         public bool TryEnterBuildMode() => false;
         public FirstPersonWalker Walker => _walker;
         public Camera PlayerCamera => _playerCamera;
+        public NetworkSession Network => _network;
+        public bool IsNetworkHost => _network != null && _network.IsHost;
+        public bool IsNetworkClient => _network != null && _network.IsConnectedClient;
         public PlayerTools PlayerTools => _playerTools;
         public MountainView Mountain => _mountain;
         public MountainGrid MtGrid => _grid;
@@ -176,6 +186,7 @@ namespace GoldTon
         public bool IsCutsceneActive => _finaleCutsceneActive;
         /// <summary>Intro film (dry village with sad villagers) is playing on the cinematic camera.</summary>
         public bool IntroFilmActive => _introFilmActive;
+        public bool IntroVideoActive => _introVideoActive;
         /// <summary>Any film on the cinematic camera is playing (intro film, finale village shot or its QA preview): the HUD hides.</summary>
         public bool IsFilmPlaying => _introFilmActive || (_finaleCutsceneActive && _finaleVillagePhaseStarted) || (_village != null && _village.IsPreviewActive);
         public float IntroFilmProgress => _introFilmActive ? Mathf.Clamp01(_introFilmTime / IntroFilmSeconds) : 1f;
@@ -392,6 +403,14 @@ namespace GoldTon
                 return new DigResult();
             }
 
+            // Co-op client: the host is authoritative. Ask it to apply the strike; the world changes when the host's
+            // DIG event comes back (and all peers apply the exact same deterministic Dig call in the same order).
+            if (_network != null && _network.IsConnectedClient)
+            {
+                _network.SendDigRequest(center, radius, power, tool, heavy, explosion);
+                return new DigResult();
+            }
+
             DigResult result = _mountain.Dig(center, radius, power, tool);
             if (!result.AnyChange)
             {
@@ -426,7 +445,54 @@ namespace GoldTon
             }
 
             ProcessDigResult(result, center, material, heavy, explosion);
+            _network?.OnLocalStrikeApplied(center, radius, power, tool, heavy, explosion);
             return result;
+        }
+
+        /// <summary>Co-op client: applies a DIG event broadcast by the host to the local mountain (visuals & world only).</summary>
+        public void ApplyNetworkDig(Vector3 center, float radius, float power, ToolId tool, bool heavy, bool explosion)
+        {
+            if (_mountain == null || _grid == null || (_network != null && _network.IsHost))
+            {
+                return;
+            }
+
+            DigResult result = _mountain.Dig(center, radius, power, tool);
+            if (!result.AnyChange)
+            {
+                return;
+            }
+
+            int material = result.FirstMaterial >= 0 ? result.FirstMaterial : (int)RockMaterial.Soil;
+            if (result.VeinVoxels > 0) material = (int)RockMaterial.GoldVein;
+            else if (result.CrystalVoxels > 0) material = (int)RockMaterial.Crystal;
+            else if (result.HeartVoxels > 0) material = (int)RockMaterial.HeartGold;
+            if (_fx != null)
+            {
+                if (explosion)
+                {
+                    _fx.PlayExplosion(center);
+                }
+                else
+                {
+                    _fx.PlayDig(center, material, heavy ? 1.5f : (radius > 0.5f ? 1.25f : 1f));
+                }
+
+                if (RockCatalog.IsOre((RockMaterial)material))
+                {
+                    _fx.PlayGold(center);
+                }
+            }
+
+            if (_walker != null && explosion)
+            {
+                _walker.AddShake(0.16f, 0.45f);
+            }
+
+            if (result.CollapsedVoxels >= 12)
+            {
+                _walker?.AddShake(0.12f, 0.35f);
+            }
         }
 
         private void ProcessDigResult(DigResult result, Vector3 center, int material, bool heavy, bool explosion)
@@ -620,6 +686,8 @@ namespace GoldTon
             _godRestored = true;
             _pendingGodRestore = false;
             _yard?.ResetConvoy();
+            _finaleVideoActive = false;
+            _filmPlayer?.Stop();
             _village?.EndCinematic();
             ToastRequested?.Invoke("Бог снова собрал гору — копай дальше", ToastKind.Gold);
             SaveNow(false);
@@ -680,8 +748,32 @@ namespace GoldTon
             CancelModes();
             NotifyMenuOpen(true);
             _walker?.UnlockCursor();
-            _village.BeginIntroShot(_playerCamera);
+            // Prefer the rendered film (StreamingAssets/Films/IntroFilm.mp4); otherwise fall back to the live camera shot.
+            bool video = _filmPlayer != null && _filmPlayer.TryPlay("IntroFilm.mp4", _playerCamera);
+            _introVideoActive = video;
+            if (video)
+            {
+                _village.EndCinematic();
+            }
+            else
+            {
+                _village.BeginIntroShot(_playerCamera);
+            }
+
             IntroFilmStarted?.Invoke();
+        }
+
+        private void OnFilmFinished()
+        {
+            if (_introFilmActive && _introVideoActive)
+            {
+                FinishIntroFilm();
+            }
+            else if (_finaleCutsceneActive && _finaleVideoActive)
+            {
+                _finaleVideoActive = false;
+                CompleteFinaleCutscene();
+            }
         }
 
         /// <summary>Called when the intro film ends or is skipped: returns the camera to the player and shows the first tip.</summary>
@@ -690,6 +782,12 @@ namespace GoldTon
             if (!_introFilmActive && _introSeen)
             {
                 return;
+            }
+
+            if (_introVideoActive)
+            {
+                _introVideoActive = false;
+                _filmPlayer?.Stop();
             }
 
             _introFilmActive = false;
@@ -799,6 +897,12 @@ namespace GoldTon
         {
             if (_finaleCutsceneActive)
             {
+                if (_finaleVideoActive)
+                {
+                    _finaleVideoActive = false;
+                    _filmPlayer?.Stop();
+                }
+
                 if (!_finaleVillagePhaseStarted)
                 {
                     _finaleVillagePhaseStarted = true;
@@ -825,6 +929,12 @@ namespace GoldTon
             }
 
             _finaleSeen = true;
+            if (_finaleVideoActive)
+            {
+                _finaleVideoActive = false;
+                _filmPlayer?.Stop();
+            }
+
             if (_finaleVillagePhaseStarted)
             {
                 _village?.SetWaterInstant();
@@ -1071,6 +1181,12 @@ namespace GoldTon
 
         public bool SaveNow(bool showIndicator = true)
         {
+            // Co-op clients do not own the save: the host keeps the shared world and the progress.
+            if (_network != null && _network.IsConnectedClient)
+            {
+                return false;
+            }
+
             if (_saveStore == null || _ledger == null || _grid == null)
             {
                 return false;
@@ -1292,6 +1408,186 @@ namespace GoldTon
             ApplyBonuses();
         }
 
+        // ------------------------------------------------------------------ Co-op (host authoritative world + shared state)
+
+        private static string Inv(long value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        private static string Inv(float value) => value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+
+        /// <summary>Serialises the shared co-op state (gold in kg, money, backpack, progression, goals) as a compact line.</summary>
+        public string ExportCoopState()
+        {
+            var sb = new System.Text.StringBuilder(256);
+            sb.Append(Inv(_ledger.TotalGoldDg)).Append('|').Append(Inv(_ledger.Coins)).Append('|').Append(Inv(_shippedGoldDg)).Append('|');
+            sb.Append(Inv(_backpackCount)).Append('|').Append(Inv(_backpackGoldDg)).Append('|');
+            sb.Append(Inv(_progression.Xp)).Append('|').Append(Inv(_progression.Level)).Append('|').Append(Inv(_progression.EarnedPoints)).Append('|');
+            sb.Append(Inv(_progression.SpentPoints)).Append('|').Append(Inv(_progression.GoldXpApplied)).Append('|');
+            sb.Append(Inv(_goals.ActiveIndex)).Append('|');
+            int mask = 0;
+            for (int i = 0; i < GoalSystem.GoalCount; i++)
+            {
+                if (_goals.IsCompleted(i)) mask |= 1 << i;
+            }
+
+            sb.Append(Inv(mask)).Append('|');
+            sb.Append(Inv(_goals.BlocksBroken)).Append('|').Append(Inv(_goals.TotalGoldDg)).Append('|').Append(Inv(_goals.VeinVoxels)).Append('|');
+            sb.Append(Inv(_goals.CavesOpened)).Append('|').Append(Inv(_goals.ArtifactsFound)).Append('|').Append(Inv(Mathf.RoundToInt(_goals.DepthMeters * 10f))).Append('|');
+            sb.Append(Inv(_goals.CrystalVoxels)).Append('|').Append(_goals.HeartBroken ? '1' : '0').Append('|');
+            int[] upgrades = _progression.GetUpgradeLevelsSnapshot();
+            for (int i = 0; i < upgrades.Length; i++) sb.Append(Inv(upgrades[i])).Append('|');
+            int[] skills = _progression.GetSkillRanksSnapshot();
+            for (int i = 0; i < skills.Length; i++) sb.Append(Inv(skills[i])).Append('|');
+            sb.Append(_godRestored ? '1' : '0').Append('|').Append(_finaleSeen ? '1' : '0').Append('|').Append(_crushActive ? '1' : '0');
+            return sb.ToString();
+        }
+
+        /// <summary>Client: applies the host's shared state snapshot.</summary>
+        public void NetApplyState(string payload)
+        {
+            if (string.IsNullOrEmpty(payload) || _ledger == null)
+            {
+                return;
+            }
+
+            string[] p = payload.Split('|');
+            if (p.Length < 49)
+            {
+                return;
+            }
+
+            var c = System.Globalization.CultureInfo.InvariantCulture;
+            long Long(int i) => long.TryParse(p[i], System.Globalization.NumberStyles.Integer, c, out long v) ? v : 0L;
+            int Int(int i) => int.TryParse(p[i], System.Globalization.NumberStyles.Integer, c, out int v) ? v : 0;
+            long totalGold = Long(0), coins = Long(1), shipped = Long(2);
+            int backpackCount = Int(3);
+            long backpackGold = Long(4);
+            int xp = Int(5), level = Math.Max(1, Int(6)), earned = Int(7), spent = Int(8), goldXp = Int(9);
+            int active = Int(10), mask = Int(11);
+            var completed = new bool[GoalSystem.GoalCount];
+            for (int i = 0; i < GoalSystem.GoalCount; i++) completed[i] = (mask & (1 << i)) != 0;
+            int blocks = Int(12), vein = Int(14), caves = Int(15), artifacts = Int(16), crystal = Int(18);
+            long goalGold = Long(13);
+            float depth = Int(17) / 10f;
+            bool heart = p[19] == "1";
+            var upgrades = new int[PlayerProgression.UpgradeCount];
+            for (int i = 0; i < upgrades.Length && 20 + i < p.Length; i++) upgrades[i] = Int(20 + i);
+            var skills = new int[PlayerProgression.SkillCount];
+            for (int i = 0; i < skills.Length && 32 + i < p.Length; i++) skills[i] = Int(32 + i);
+
+            _ledger.Restore(totalGold, coins);
+            _progression.RestoreState(xp, level, earned, spent, goldXp, upgrades, skills);
+            _goals.RestoreState(active, completed, blocks, goalGold, vein, caves, artifacts, depth, crystal, heart, shipped);
+            _shippedGoldDg = Math.Max(0L, shipped);
+            _backpackCount = Mathf.Clamp(backpackCount, 0, Mathf.Max(1, BackpackCapacity));
+            _backpackGoldDg = Math.Max(0L, backpackGold);
+            _godRestored = p.Length > 47 && p[47] == "1";
+            _finaleSeen = p.Length > 48 && p[48] == "1";
+            _crushActive = p.Length > 49 && p[49] == "1";
+            ApplyBonuses();
+            GoldChanged?.Invoke(_ledger.TotalGoldDg, _ledger.Coins);
+            BackpackChanged?.Invoke();
+            ProgressChanged?.Invoke();
+            CoopStateChanged?.Invoke();
+        }
+
+        /// <summary>Client: replaces the local mountain with the host's voxel snapshot (base64 RLE).</summary>
+        public bool NetApplyWorld(string base64)
+        {
+            if (string.IsNullOrEmpty(base64))
+            {
+                return false;
+            }
+
+            byte[] bytes;
+            try
+            {
+                bytes = Convert.FromBase64String(base64);
+            }
+            catch (FormatException)
+            {
+                return false;
+            }
+
+            var grid = new MountainGrid(_grid != null ? _grid.Seed : MountainGrid.DefaultSeed);
+            if (!grid.ApplySnapshot(bytes, 704, false, 0, 0, 0, 0f, -1))
+            {
+                if (!grid.ApplySnapshot(bytes, 0, false, 0, 0, 0, 0f, -1))
+                {
+                    return false;
+                }
+            }
+
+            _grid = grid;
+            _mountain?.RebuildWithGrid(grid);
+            _crushActive = false;
+            _crushRemaining = 0f;
+            _crushTotal = 0f;
+            return true;
+        }
+
+        /// <summary>Client: after the world snapshot arrived, stop being a single-player host-like session.</summary>
+        public void NetFinishClientJoin()
+        {
+            if (_introFilmActive)
+            {
+                _introVideoActive = false;
+                _introFilmActive = false;
+                _filmPlayer?.Stop();
+            }
+
+            _village?.EndCinematic();
+            _introSeen = true;
+            _tutorialStep = 4;
+            _pendingGodRestore = false;
+            _finaleCutsceneActive = false;
+            _finaleVideoActive = false;
+            _filmPlayer?.Stop();
+            TutorialChanged?.Invoke();
+            ProgressChanged?.Invoke();
+            CoopStateChanged?.Invoke();
+        }
+
+        /// <summary>Menus call these instead of touching PlayerProgression directly: on a co-op client the request goes to the host.</summary>
+        public bool TryBuyUpgradeNet(int upgradeIndex)
+        {
+            if (_network != null && _network.IsConnectedClient)
+            {
+                _network.SendBuyRequest(upgradeIndex);
+                return false;
+            }
+
+            return _progression.TryBuyUpgrade(upgradeIndex);
+        }
+
+        public bool TryInvestSkillNet(int skillIndex)
+        {
+            if (_network != null && _network.IsConnectedClient)
+            {
+                _network.SendInvestRequest(skillIndex);
+                return false;
+            }
+
+            return _progression.TryInvestSkill(skillIndex);
+        }
+
+        public bool TryResetSkillsNet()
+        {
+            if (_network != null && _network.IsConnectedClient)
+            {
+                _network.SendResetSkillsRequest();
+                return false;
+            }
+
+            return _progression.TryResetSkills();
+        }
+
+        // Host handlers for client requests (called by NetworkSession on the main thread).
+        public void NetHostHandleBuy(int upgradeIndex) => _progression.TryBuyUpgrade(upgradeIndex);
+
+        public void NetHostHandleInvest(int skillIndex) => _progression.TryInvestSkill(skillIndex);
+
+        public void NetHostHandleResetSkills() => _progression.TryResetSkills();
+
         private bool IsValidPlayerPosition(Vector3 position)
         {
             if (position.x < -39f || position.x > 39f || position.z < -37f || position.z > 53f || position.y < -2f || position.y > 40f)
@@ -1330,6 +1626,20 @@ namespace GoldTon
             }
 
             _saveStore = new SaveStore();
+            _filmPlayer = GetComponent<FilmPlayer>();
+            if (_filmPlayer == null)
+            {
+                _filmPlayer = gameObject.AddComponent<FilmPlayer>();
+            }
+
+            _filmPlayer.Finished += OnFilmFinished;
+            _network = GetComponent<NetworkSession>();
+            if (_network == null)
+            {
+                _network = gameObject.AddComponent<NetworkSession>();
+            }
+
+            _network.Configure(this);
             _progression.Changed += OnProgressionChanged;
             _progression.LevelGained += OnLevelGained;
             _progression.UpgradePurchased += OnUpgradePurchased;
@@ -1490,7 +1800,8 @@ namespace GoldTon
             if (_introFilmActive)
             {
                 _introFilmTime += Time.unscaledDeltaTime;
-                if (_introFilmTime >= IntroFilmSeconds)
+                // A video film ends by its VideoPlayer event; the timeout only rescues a stuck player.
+                if ((!_introVideoActive && _introFilmTime >= IntroFilmSeconds) || (_introVideoActive && _introFilmTime >= 40f))
                 {
                     FinishIntroFilm();
                 }
@@ -1502,14 +1813,25 @@ namespace GoldTon
                 _playTimeSeconds += dt;
                 if (_finaleCutsceneActive)
                 {
-                    _finaleCutsceneRemaining -= dt;
+                    if (!_finaleVideoActive)
+                    {
+                        _finaleCutsceneRemaining -= dt;
+                    }
+
                     float elapsed = _finaleCutsceneTotal - _finaleCutsceneRemaining;
                     if (!_finaleVillagePhaseStarted && elapsed >= FinaleVillageSwitchSeconds)
                     {
-                        // Phase 2: the film cuts from the leaving convoy to the village — water rises in the well,
-                        // villagers jump and God glows above the roofs.
+                        // Phase 2: the film cuts from the leaving convoy to the village. The rendered FinaleFilm.mp4
+                        // plays on the film camera when available (real water, jumping villagers, God); otherwise the
+                        // live cinematic camera shot is used as a fallback.
                         _finaleVillagePhaseStarted = true;
-                        _village?.BeginFinaleShot(_playerCamera);
+                        bool video = _filmPlayer != null && _filmPlayer.TryPlay("FinaleFilm.mp4", _playerCamera);
+                        _finaleVideoActive = video;
+                        if (!video)
+                        {
+                            _village?.BeginFinaleShot(_playerCamera);
+                        }
+
                         EffectsChanged?.Invoke();
                         ToastRequested?.Invoke("Вода вернулась в деревню", ToastKind.Default);
                     }
@@ -1520,7 +1842,7 @@ namespace GoldTon
                         _walker.LookTowards(new Vector3(0.6f, 1.4f, -39f), 70f * dt);
                     }
 
-                    if (_finaleCutsceneRemaining <= 0f)
+                    if (_finaleCutsceneRemaining <= 0f && !_finaleVideoActive)
                     {
                         CompleteFinaleCutscene();
                     }

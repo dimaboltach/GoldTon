@@ -176,12 +176,17 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(grid.CountSolid(), Is.LessThan(solidBefore));
             Assert.That(result.GoldDg, Is.GreaterThan(0L), "Even topsoil carries traces of gold.");
             Assert.That(_session.Goals.IsCompleted(GoalSystem.GoalBlocks), Is.True, "The first strike completes goal 1.");
-            Assert.That(_session.TotalGoldDg, Is.EqualTo(0L), "Ore is not sold until it is crushed at the yard.");
-            Assert.That(_session.Coins, Is.EqualTo(0L), "Money is credited only when the crusher sells the gold.");
+            // Rock sometimes drops a small loose nugget (3–10 dg, 3 % chance) which is sold on the spot; the ore itself
+            // stays in the backpack until it is crushed at the yard.
+            long looseGold = _session.TotalGoldDg;
+            Assert.That(looseGold, Is.LessThanOrEqualTo(10L), "Only a rare loose nugget can credit gold from rock; the ore is not sold yet.");
+            Assert.That(_session.Coins, Is.EqualTo(EconomyRules.GoldToMoney(looseGold)), "Money is credited only for sold gold.");
             Assert.That(_session.BackpackCount, Is.GreaterThan(0), "Dug ore goes into the backpack.");
             long oreValue = _session.BackpackGoldDg;
             Assert.That(oreValue, Is.GreaterThan(0L), "The backpack keeps the gold value of the ore.");
-            Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo("0,000"));
+            Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo(HudFormatting.FormatGoldKgNumber(looseGold)));
+            long goldBeforeCrush = _session.TotalGoldDg;
+            long coinsBeforeCrush = _session.Coins;
             Assert.That(_root.Q<Label>("backpack-text").text, Does.StartWith("РЮКЗАК "));
             Assert.That(_root.Q<Label>("goal-eyebrow").text, Does.StartWith("ЦЕЛЬ "));
             Assert.That(_session.IsToolUnlocked(ToolId.Shovel), Is.False, "Tools after the pick are bought in the upgrade menu, not handed out by the first goal.");
@@ -212,11 +217,11 @@ namespace GoldTon.Tests.PlayMode
 
             Assert.That(_session.IsCrushing, Is.False, "Crushing finishes by itself.");
             Assert.That(_session.BackpackCount, Is.EqualTo(0), "The backpack is emptied by crushing.");
-            Assert.That(_session.TotalGoldDg, Is.EqualTo(oreValue), "Crushed ore becomes sold gold (tracked in kg).");
+            Assert.That(_session.TotalGoldDg, Is.EqualTo(goldBeforeCrush + oreValue), "Crushed ore becomes sold gold (tracked in kg).");
             long money = EconomyRules.GoldToMoney(oreValue);
-            Assert.That(_session.Coins, Is.EqualTo(money), "The crusher pays money coins for the gold: 10 dg = 1 coin.");
+            Assert.That(_session.Coins, Is.EqualTo(coinsBeforeCrush + money), "The crusher pays money coins for the gold: 10 dg = 1 coin.");
             Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo(HudFormatting.FormatGoldKgNumber(_session.TotalGoldDg)));
-            Assert.That(_root.Q<Label>("coins-value").text, Is.EqualTo(HudFormatting.FormatMoney(money)));
+            Assert.That(_root.Q<Label>("coins-value").text, Is.EqualTo(HudFormatting.FormatMoney(_session.Coins)));
             Assert.That(LabelTexts(_root.Q("toasts")), Does.Contain("Переработано: +" + HudFormatting.FormatGoldKg(oreValue) + " → +" + HudFormatting.FormatMoney(money) + " мон."));
             Assert.That(_root.Q<Label>("ore-popup").text, Is.EqualTo("Продано: +" + HudFormatting.FormatGoldKg(oreValue) + " → +" + HudFormatting.FormatMoney(money) + " мон."), "The floating feedback next to the backpack shows what the load brought.");
             Assert.That(_session.ShippedGoldDg, Is.EqualTo(oreValue), "Crushed gold is loaded onto a truck and counts as shipped.");

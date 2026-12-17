@@ -23,11 +23,14 @@ namespace GoldTon.World
         private sealed class Debris
         {
             public GameObject Object;
-            public Rigidbody Body;
+            public Vector3 Velocity;
+            public Vector3 AngularVelocity;
+            public Quaternion Rotation;
             public float Age;
             public float Life;
             public Vector3 BaseScale;
         }
+
 
         [SerializeField] private int _seed = MountainGrid.DefaultSeed;
         // 9 materials for rock ids 1..9: Soil, Sandstone, Clay, Shale, Granite, Basalt, GoldVein, Crystal, HeartGold.
@@ -302,20 +305,18 @@ namespace GoldTon.World
                 Debris debris;
                 if (_debris.Count < MaxDebris)
                 {
+                    // Falling ore crumbs are PURE VISUALS (feedback 17.12.2026: «частицы, которые падают с руды, мы
+                    // почему-то можем копать»). No collider, no Rigidbody, Ignore Raycast layer: they fall, bounce,
+                    // fade and vanish on their own and can never be aimed at or dug.
                     var go = new GameObject("DebrisRock");
                     go.transform.SetParent(_debrisRoot, false);
+                    go.layer = IgnoreRaycastLayer;
                     MeshFilter filter = go.AddComponent<MeshFilter>();
                     filter.sharedMesh = _debrisMeshes[_debrisCursor % _debrisMeshes.Length];
                     MeshRenderer renderer = go.AddComponent<MeshRenderer>();
                     renderer.sharedMaterial = MaterialFor(material);
-                    renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
-                    SphereCollider collider = go.AddComponent<SphereCollider>();
-                    collider.radius = 0.24f;
-                    Rigidbody body = go.AddComponent<Rigidbody>();
-                    body.mass = 0.6f;
-                    body.linearDamping = 0.15f;
-                    body.angularDamping = 0.4f;
-                    debris = new Debris { Object = go, Body = body };
+                    renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    debris = new Debris { Object = go };
                     _debris.Add(debris);
                     _debrisCursor++;
                 }
@@ -332,21 +333,17 @@ namespace GoldTon.World
                 }
 
                 debris.Age = 0f;
-                debris.Life = 4.5f + Random.value * 1.5f;
+                debris.Life = 2.2f + Random.value * 1.3f;
                 float scale = Random.Range(scaleMin, scaleMax);
                 debris.BaseScale = new Vector3(scale, scale * Random.Range(0.75f, 1.1f), scale);
                 debris.Object.transform.localScale = debris.BaseScale;
-                debris.Object.transform.rotation = Random.rotationUniform;
+                debris.Rotation = Random.rotationUniform;
+                debris.Object.transform.rotation = debris.Rotation;
                 Vector3 offset = Random.insideUnitSphere * spread;
                 debris.Object.transform.position = origin + offset;
                 debris.Object.SetActive(true);
-                Rigidbody bodyComponent = debris.Body;
-                if (bodyComponent != null)
-                {
-                    bodyComponent.linearVelocity = new Vector3(offset.x, 0f, offset.z).normalized * Random.Range(0.4f, speed) + (Vector3.up * Random.Range(0.6f, upBias + 1.4f));
-                    bodyComponent.angularVelocity = Random.insideUnitSphere * 6f;
-                    bodyComponent.WakeUp();
-                }
+                debris.Velocity = (new Vector3(offset.x, 0f, offset.z).normalized * Random.Range(0.4f, speed)) + (Vector3.up * Random.Range(0.6f, upBias + 1.4f));
+                debris.AngularVelocity = Random.insideUnitSphere * 420f;
 
                 MeshRenderer meshRenderer = debris.Object.GetComponent<MeshRenderer>();
                 if (meshRenderer != null)
@@ -368,6 +365,10 @@ namespace GoldTon.World
             return Color.white;
         }
 
+        private const float DebrisGroundY = 0.08f;
+        // Built-in Unity layer 2 "Ignore Raycast" (a constant: LayerMask.NameToLayer is not allowed in static initialisers).
+        private const int IgnoreRaycastLayer = 2;
+
         private void Update()
         {
             float dt = Time.deltaTime;
@@ -385,10 +386,39 @@ namespace GoldTon.World
                 {
                     Destroy(debris.Object);
                     _debris.RemoveAt(i);
+                    continue;
                 }
-                else if (debris.Age > debris.Life - 0.6f)
+
+                // Lightweight visual crumbs: gravity, a soft bounce on the meadow and a shrink-out fade.
+                debris.Velocity += Vector3.up * (-9.81f * dt);
+                Vector3 position = debris.Object.transform.position + (debris.Velocity * dt);
+                if (position.y < DebrisGroundY + (debris.BaseScale.y * 0.25f))
                 {
-                    float fade = Mathf.Clamp01((debris.Life - debris.Age) / 0.6f);
+                    position.y = DebrisGroundY + (debris.BaseScale.y * 0.25f);
+                    if (debris.Velocity.y < 0f)
+                    {
+                        debris.Velocity = new Vector3(debris.Velocity.x * 0.5f, -debris.Velocity.y * 0.22f, debris.Velocity.z * 0.5f);
+                        debris.AngularVelocity *= 0.55f;
+                    }
+
+                    if (debris.Velocity.sqrMagnitude < 0.04f)
+                    {
+                        debris.Velocity = Vector3.zero;
+                        debris.AngularVelocity = Vector3.zero;
+                    }
+                }
+
+                debris.Object.transform.position = position;
+                if (debris.AngularVelocity.sqrMagnitude > 0.001f)
+                {
+                    debris.Rotation = debris.Rotation * Quaternion.Euler(debris.AngularVelocity * dt);
+                    debris.Object.transform.rotation = debris.Rotation;
+                }
+
+                float fadeStart = debris.Life - 0.75f;
+                if (debris.Age > fadeStart)
+                {
+                    float fade = Mathf.Clamp01((debris.Life - debris.Age) / 0.75f);
                     debris.Object.transform.localScale = debris.BaseScale * fade;
                 }
             }

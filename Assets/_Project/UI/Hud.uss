@@ -1606,3 +1606,31 @@
 .rock-dot--goldvein { background-color: #D8A43C; }
 .rock-dot--crystal { background-color: #5FD2E6; }
 .rock-dot--heartgold { background-color: #FFD24A; }
+
+/* ---------- N: Co-op network screen ---------- */
+.win-network { width: 900px; }
+.net-card {
+    padding: 14px 16px 14px 16px;
+    margin-bottom: 14px;
+    border-radius: 14px;
+    background-color: rgba(242, 233, 212, 0.05);
+    border-width: 1px;
+    border-color: rgba(236, 226, 202, 0.14);
+}
+.net-ip { font-size: 20px; -unity-font-style: bold; color: #f3d48c; }
+.net-desc { margin-top: 6px; font-size: 14px; color: rgba(242, 233, 212, 0.72); white-space: normal; }
+.net-status-row { flex-direction: row; align-items: center; margin-bottom: 14px; }
+.net-dot { width: 12px; height: 12px; border-radius: 6px; background-color: #c95b50; margin-right: 10px; flex-shrink: 0; }
+.net-dot.is-online { background-color: #7fd18b; }
+.net-status { font-size: 16px; -unity-font-style: bold; color: #f2e9d4; white-space: normal; flex-shrink: 1; }
+.net-field { margin-bottom: 12px; font-size: 15px; color: #f2e9d4; }
+.net-field .unity-base-text-field__input {
+    background-color: #f1e4c3;
+    color: #1c2119;
+    border-radius: 8px;
+    padding: 6px 10px 6px 10px;
+    font-size: 17px;
+    -unity-font-style: bold;
+}
+.net-actions { flex-direction: row; align-items: center; margin-top: 4px; }
+.net-btn { flex-grow: 1; flex-basis: 0; margin-right: 10px; height: 46px; font-size: 16px; }

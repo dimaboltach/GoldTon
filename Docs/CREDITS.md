@@ -25,6 +25,10 @@
 Не скачано/не использовано: Ultimate Nature Pack (Quaternius) — заменён на
 Kenney Nature Kit (вариант «всё из одного пака», `GoldTon_Assets.md` 3.3).
 
+| Truck Flat, Car Kit colormap (Kenney Car Kit) | Kenney (kenney.nl) | https://kenney.nl/assets/car-kit · зеркало glTF: https://github.com/shorepine/kenney (`3d/car/`) | CC0 | GLB → OBJ (`kenney_glb_convert.py`), атлас `colormap.png` (V перевёрнут под OBJ/Unity), материал `KenneyCarMat`; колёса/кузов — оригинальная модель | Фура на дворе, три фуры финальной кассцены (v2.8) |
+| Factory Kit: Machine Fortified, Hopper High Square, Cog A/B/C, Warning Orange | Kenney (kenney.nl) | https://kenney.nl/assets/factory-kit · зеркало glTF: https://github.com/shorepine/kenney (`3d/factory/`) | CC0 | GLB → OBJ, атлас `colormap.png`, материал `KenneyFactoryMat`; шестерни вращаются вокруг оси | Дробилка на дворе (корпус, бункер, вращающиеся шестерни, ограждения), v2.8 |
+| Остальные модели Factory Kit / Car Kit (`truck`, `delivery`, `delivery-flat`, `tractor-shovel`, `conveyor*`, `hopper-square/round`, `machine-window`, `crane`, `robot-arm-a`, `pipe-large-valve`, `piston-round`, `structure-yellow-*`, `cog-d`) | Kenney (kenney.nl) | то же зеркало | CC0 | GLB → OBJ | Скачаны в `Assets/ThirdParty/KenneyVehiclesFactory/Models` как запас для следующих этапов, в сцене пока не размещены |
+
 ## Звук и музыка
 
 | Ассет | Автор | Источник | Лицензия | Что изменено | Где используется |
@@ -87,3 +91,4 @@ Kenney Nature Kit (вариант «всё из одного пака», `GoldTo
   текст лицензии распространяется вместе со шрифтом (`fonts/OFL.txt` в
   HTML-прототипе, `Assets/ThirdParty/Rubik/OFL.txt`).
 - Остальные ассеты — CC0, атрибуция не обязательна и приведена в таблицах выше.
+- Фильмы `Assets/StreamingAssets/Films/IntroFilm.mp4` и `FinaleFilm.mp4` отрендерены из собственной сцены проекта (`Editor/FilmRenderer.cs`) и озвучены субтитрами; сторонних видео и музыки в них нет.

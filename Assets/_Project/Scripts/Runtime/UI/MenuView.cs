@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
 using GoldTon.Audio;
+using System.Net;
+using System.Net.Sockets;
 using GoldTon.Goals;
+using GoldTon.Network;
 using GoldTon.Progression;
 using GoldTon.World;
 using UnityEngine;
@@ -22,7 +25,8 @@ namespace GoldTon.UI
         Intro,
         God,
         Quests,
-        Almanac
+        Almanac,
+        Network
     }
 
     /// <summary>
@@ -61,6 +65,7 @@ namespace GoldTon.UI
         private InputAction _buildAction;
         private InputAction _questsAction;
         private InputAction _almanacAction;
+        private InputAction _networkAction;
         private InputAction _escapeAction;
         private InputAction _submitAction;
         private InputAction _upAction;
@@ -70,6 +75,7 @@ namespace GoldTon.UI
         private InputAction _resetAction;
         private bool _endSubscribed;
         private int _almanacTab;
+        private string _networkIp = "127.0.0.1";
 
         // Short texts only (feedback 16.12.2026: «текста намного меньше надо», без озвучки).
         private const string FinaleEpilogueText =
@@ -295,6 +301,7 @@ namespace GoldTon.UI
             _session.FinaleReady += OnFinaleReady;
             _session.IntroFilmStarted += OnIntroFilmStarted;
             _session.IntroFilmFinished += OnIntroFilmFinished;
+            _session.CoopStateChanged += OnCoopStateChanged;
             _endSubscribed = true;
         }
 
@@ -310,6 +317,7 @@ namespace GoldTon.UI
             _session.FinaleReady -= OnFinaleReady;
             _session.IntroFilmStarted -= OnIntroFilmStarted;
             _session.IntroFilmFinished -= OnIntroFilmFinished;
+            _session.CoopStateChanged -= OnCoopStateChanged;
             _endSubscribed = false;
         }
 
@@ -334,6 +342,14 @@ namespace GoldTon.UI
             if (CurrentScreen == MenuScreen.Intro)
             {
                 CloseScreen();
+            }
+        }
+
+        private void OnCoopStateChanged()
+        {
+            if (CurrentScreen == MenuScreen.Inventory || CurrentScreen == MenuScreen.Skills || CurrentScreen == MenuScreen.Network)
+            {
+                Rebuild();
             }
         }
 
@@ -372,6 +388,7 @@ namespace GoldTon.UI
             _buildAction = new InputAction("BuildMenu", InputActionType.Button, "<Keyboard>/b");
             _questsAction = new InputAction("Quests", InputActionType.Button, "<Keyboard>/j");
             _almanacAction = new InputAction("Almanac", InputActionType.Button, "<Keyboard>/h");
+            _networkAction = new InputAction("Network", InputActionType.Button, "<Keyboard>/n");
             _escapeAction = new InputAction("MenuEscape", InputActionType.Button, "<Keyboard>/escape");
             _submitAction = new InputAction("MenuSubmit", InputActionType.Button, "<Keyboard>/enter");
             _submitAction.AddBinding("<Keyboard>/numpadEnter");
@@ -391,6 +408,7 @@ namespace GoldTon.UI
             _buildAction.performed += OnBuildPerformed;
             _questsAction.performed += OnQuestsPerformed;
             _almanacAction.performed += OnAlmanacPerformed;
+            _networkAction.performed += OnNetworkPerformed;
             _escapeAction.performed += OnEscapePerformed;
             _submitAction.performed += OnSubmitPerformed;
             _upAction.performed += OnUpPerformed;
@@ -407,6 +425,7 @@ namespace GoldTon.UI
             _buildAction?.Enable();
             _questsAction?.Enable();
             _almanacAction?.Enable();
+            _networkAction?.Enable();
             _escapeAction?.Enable();
             _submitAction?.Enable();
             _upAction?.Enable();
@@ -423,6 +442,7 @@ namespace GoldTon.UI
             _buildAction?.Disable();
             _questsAction?.Disable();
             _almanacAction?.Disable();
+            _networkAction?.Disable();
             _escapeAction?.Disable();
             _submitAction?.Disable();
             _upAction?.Disable();
@@ -439,6 +459,7 @@ namespace GoldTon.UI
             _buildAction?.Dispose();
             _questsAction?.Dispose();
             _almanacAction?.Dispose();
+            _networkAction?.Dispose();
             _escapeAction?.Dispose();
             _submitAction?.Dispose();
             _upAction?.Dispose();
@@ -520,6 +541,9 @@ namespace GoldTon.UI
                     _almanacTab = 0;
                     Time.timeScale = 0f;
                     break;
+                case MenuScreen.Network:
+                    Time.timeScale = 0f;
+                    break;
             }
 
             Rebuild();
@@ -529,7 +553,7 @@ namespace GoldTon.UI
         private static bool PausesWorld(MenuScreen screen)
         {
             return screen == MenuScreen.Pause || screen == MenuScreen.Final || screen == MenuScreen.God
-                || screen == MenuScreen.Quests || screen == MenuScreen.Almanac;
+                || screen == MenuScreen.Quests || screen == MenuScreen.Almanac || screen == MenuScreen.Network;
         }
 
         public void CloseScreen()
@@ -571,7 +595,7 @@ namespace GoldTon.UI
             layer.RegisterCallback<ClickEvent>(evt =>
             {
                 if (evt.target == layer && (CurrentScreen == MenuScreen.Inventory || CurrentScreen == MenuScreen.Skills
-                    || CurrentScreen == MenuScreen.Quests || CurrentScreen == MenuScreen.Almanac))
+                    || CurrentScreen == MenuScreen.Quests || CurrentScreen == MenuScreen.Almanac || CurrentScreen == MenuScreen.Network))
                 {
                     CloseScreen();
                 }
@@ -657,6 +681,18 @@ namespace GoldTon.UI
             else if (CurrentScreen == MenuScreen.None)
             {
                 OpenScreen(MenuScreen.Almanac);
+            }
+        }
+
+        private void OnNetworkPerformed(InputAction.CallbackContext context)
+        {
+            if (CurrentScreen == MenuScreen.Network)
+            {
+                CloseScreen();
+            }
+            else if (CurrentScreen == MenuScreen.None)
+            {
+                OpenScreen(MenuScreen.Network);
             }
         }
 
@@ -778,10 +814,8 @@ namespace GoldTon.UI
         {
             if (CurrentScreen == MenuScreen.Skills && _session != null && _session.Progression != null)
             {
-                if (_session.Progression.TryResetSkills())
-                {
-                    Rebuild();
-                }
+                _session.TryResetSkillsNet();
+                Rebuild();
             }
         }
 
@@ -792,6 +826,7 @@ namespace GoldTon.UI
                 case MenuScreen.Intro:
                 case MenuScreen.Quests:
                 case MenuScreen.Almanac:
+                case MenuScreen.Network:
                     // Static reading screens: Esc / click outside closes them; the almanac tabs are clicked or switched with A/D.
                     if (CurrentScreen == MenuScreen.Almanac && horizontal)
                     {
@@ -1002,7 +1037,7 @@ namespace GoldTon.UI
                 return;
             }
 
-            _session.Progression.TryBuyUpgrade(visible[_selectedCard]);
+            _session.TryBuyUpgradeNet(visible[_selectedCard]);
             Rebuild();
         }
 
@@ -1013,7 +1048,7 @@ namespace GoldTon.UI
                 return;
             }
 
-            _session.Progression.TryInvestSkill(_selectedSkill);
+            _session.TryInvestSkillNet(_selectedSkill);
             Rebuild();
         }
 
@@ -1203,6 +1238,9 @@ namespace GoldTon.UI
                     break;
                 case MenuScreen.Almanac:
                     _overlayRoot.Add(BuildAlmanacScreen());
+                    break;
+                case MenuScreen.Network:
+                    _overlayRoot.Add(BuildNetworkScreen());
                     break;
             }
         }
@@ -1803,7 +1841,7 @@ namespace GoldTon.UI
             Button continueButton = MakeButton("Продолжить", "btn-primary btn-lg", CloseScreen);
             continueButton.AddToClassList("menu-continue");
             top.Add(continueButton);
-            top.Add(Lbl("Сердце горы · v2.7", "menu-version"));
+            top.Add(Lbl("Сердце горы · v2.8", "menu-version"));
             window.Add(top);
 
             window.Add(Lbl("ЗВУК", "menu-section-title"));
@@ -2360,15 +2398,107 @@ namespace GoldTon.UI
                     CloseScreen();
                 }
             });
-            layer.Add(Decor("film-letterbox film-letterbox--top"));
-            layer.Add(Decor("film-letterbox film-letterbox--bottom"));
-            VisualElement caption = Decor("film-caption");
-            caption.Add(Lbl("АФРИКА · ДЕРЕВНЯ У ПОДНОЖИЯ ГОРЫ", "film-eyebrow"));
-            caption.Add(Lbl(IntroCaption1, "film-text"));
-            layer.Add(caption);
+            if (_session == null || !_session.IntroVideoActive)
+            {
+                // Live fallback shot (no IntroFilm.mp4 available or batch tests): draw letterbox + caption in UI.
+                // When the rendered film plays, its letterbox and captions are already part of the video.
+                layer.Add(Decor("film-letterbox film-letterbox--top"));
+                layer.Add(Decor("film-letterbox film-letterbox--bottom"));
+                VisualElement caption = Decor("film-caption");
+                caption.Add(Lbl("АФРИКА · ДЕРЕВНЯ У ПОДНОЖИЯ ГОРЫ", "film-eyebrow"));
+                caption.Add(Lbl(IntroCaption1, "film-text"));
+                layer.Add(caption);
+            }
+
             Button skipButton = MakeButton("Пропустить (ESC)", "btn-sm film-skip", CloseScreen);
             skipButton.RegisterCallback<ClickEvent>(evt => evt.StopPropagation());
             layer.Add(skipButton);
+            return layer;
+        }
+
+        // ------------------------------------------------------------------ N: Co-op over LAN / IP
+
+        private static string LocalIPv4()
+        {
+            try
+            {
+                foreach (IPAddress address in Dns.GetHostEntry(Dns.GetHostName()).AddressList)
+                {
+                    if (address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(address))
+                    {
+                        return address.ToString();
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                // no network adapters
+            }
+
+            return "127.0.0.1";
+        }
+
+        private VisualElement BuildNetworkScreen()
+        {
+            NetworkSession net = _session.Network;
+            VisualElement layer = El("overlay-layer");
+            RegisterBackdropClose(layer, true);
+            VisualElement window = El("window");
+            window.AddToClassList("win-network");
+            window.Add(BuildHead("СЕТЬ · КООП", "Хост и друзья по локальной сети или IP · порт 7777", BuildCoinsChip(_session.Coins)));
+
+            VisualElement card = Decor("net-card");
+            card.Add(Lbl("Ваш IP для друзей: " + LocalIPv4(), "net-ip"));
+            card.Add(Lbl("Один ПК — введите 127.0.0.1. Хост хранит общий мир, прогресс и магазин. При первом запуске хоста Windows спросит доступ к сети — нажмите «Разрешить».", "net-desc"));
+            window.Add(card);
+
+            VisualElement statusRow = Decor("net-status-row");
+            VisualElement dot = Decor("net-dot");
+            dot.EnableInClassList("is-online", net != null && net.IsConnected);
+            statusRow.Add(dot);
+            statusRow.Add(Lbl(net != null ? net.Status : "Не подключено", "net-status"));
+            window.Add(statusRow);
+
+            TextField ipField = new TextField("IP хоста") { value = _networkIp };
+            ipField.AddToClassList("net-field");
+            ipField.RegisterValueChangedCallback(evt => _networkIp = evt.newValue);
+            window.Add(ipField);
+
+            VisualElement actions = Decor("net-actions");
+            Button hostButton = MakeButton("Создать игру (хост)", "btn-primary", () =>
+            {
+                if (_session.Network != null)
+                {
+                    _session.Network.StartHost(NetworkSession.DefaultPort);
+                }
+
+                Rebuild();
+            });
+            hostButton.AddToClassList("net-btn");
+            actions.Add(hostButton);
+            Button joinButton = MakeButton("Подключиться", null, () =>
+            {
+                if (_session.Network != null)
+                {
+                    _session.Network.Join(string.IsNullOrWhiteSpace(_networkIp) ? "127.0.0.1" : _networkIp.Trim(), NetworkSession.DefaultPort);
+                }
+
+                Rebuild();
+            });
+            joinButton.AddToClassList("net-btn");
+            actions.Add(joinButton);
+            Button leaveButton = MakeButton("Отключиться", null, () =>
+            {
+                _session.Network?.Disconnect();
+                Rebuild();
+            });
+            leaveButton.SetEnabled(net != null && (net.IsHost || net.IsClient));
+            leaveButton.AddToClassList("net-btn");
+            actions.Add(leaveButton);
+            window.Add(actions);
+
+            window.Add(BuildFoot("N / ESC — закрыть · подключённые видят друг друга и копают одну гору", new[] { "N", "Закрыть" }, new[] { "ESC", "Назад" }));
+            layer.Add(window);
             return layer;
         }
 

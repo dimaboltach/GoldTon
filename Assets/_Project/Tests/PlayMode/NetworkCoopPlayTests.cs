@@ -1,0 +1,270 @@
+using System;
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading.Tasks;
+using GoldTon.Network;
+using GoldTon.UI;
+using GoldTon.World;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
+
+namespace GoldTon.Tests.PlayMode
+{
+    /// <summary>
+    /// Loopback co-op check: a host starts a real TCP listener through NetworkSession, a raw TcpClient joins like a
+    /// friend on the LAN, receives the world snapshot + shared state, appears as a remote miner, asks the host to dig
+    /// (the host applies the strike and broadcasts the DIG event back), and can leave again cleanly.
+    /// </summary>
+    public sealed class NetworkCoopPlayTests
+    {
+        private GameSession _session;
+        private NetworkSession _net;
+        private TcpClient _tcp;
+        private StreamWriter _writer;
+        private StreamReader _reader;
+        private readonly ConcurrentQueue<string> _lines = new ConcurrentQueue<string>();
+
+        [UnitySetUp]
+        public System.Collections.IEnumerator SetUp()
+        {
+            PlayModeTestUtils.CleanPersistentState();
+            SceneManager.LoadScene("Act01_Verkhovye", LoadSceneMode.Single);
+            yield return null;
+            yield return null;
+            yield return null;
+            _session = UnityEngine.Object.FindAnyObjectByType<GameSession>();
+            _net = _session.Network;
+            MenuView menu = UnityEngine.Object.FindAnyObjectByType<MenuView>();
+            if (menu != null && menu.CurrentScreen == MenuScreen.Intro)
+            {
+                menu.CloseScreen();
+                yield return null;
+            }
+
+            _lines.Clear();
+        }
+
+        [UnityTearDown]
+        public System.Collections.IEnumerator TearDown()
+        {
+            try
+            {
+                _writer?.Dispose();
+                _reader?.Dispose();
+                _tcp?.Close();
+                _net?.Disconnect();
+            }
+            catch (Exception)
+            {
+                // ignored
+            }
+
+            Time.timeScale = 1f;
+            PlayModeTestUtils.CleanPersistentState();
+            yield return null;
+        }
+
+        private static string F(float value)
+        {
+            return value.ToString("0.000", CultureInfo.InvariantCulture);
+        }
+
+        [UnityTest]
+        public System.Collections.IEnumerator Host_AndLoopbackClient_SyncWorldAvatarDigAndLeave()
+        {
+            Assert.That(_net, Is.Not.Null, "GameSession owns a NetworkSession component.");
+            Assert.That(_net.IsHost, Is.False);
+            Assert.That(_net.PlayerCount, Is.EqualTo(1));
+
+            // Start hosting on a free high port (retry a few times if some other process grabbed one).
+            bool started = false;
+            int port = 0;
+            var rng = new System.Random();
+            for (int attempt = 0; attempt < 8 && !started; attempt++)
+            {
+                port = rng.Next(41000, 60000);
+                started = _net.StartHost(port);
+            }
+
+            Assert.That(started, Is.True, "Host listens on a free TCP port.");
+            Assert.That(_net.IsHost, Is.True);
+            Assert.That(_net.Status, Does.Contain("Хост"));
+            Assert.That(_net.PlayerCount, Is.EqualTo(1));
+
+            // A friend joins over loopback, exactly like a LAN client (same text protocol).
+            _tcp = new TcpClient();
+            _tcp.Connect(IPAddress.Loopback, port);
+            _tcp.NoDelay = true;
+            NetworkStream stream = _tcp.GetStream();
+            _reader = new StreamReader(stream, Encoding.UTF8);
+            _writer = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true };
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    string line;
+                    while ((line = await _reader.ReadLineAsync()) != null)
+                    {
+                        _lines.Enqueue(line);
+                    }
+                }
+                catch (Exception)
+                {
+                    // socket closed by the test
+                }
+            });
+
+            // Host sends WORLD snapshot (id 1) and shared STATE to the new peer.
+            string worldLine = null;
+            string stateLine = null;
+            float deadline = Time.realtimeSinceStartup + 6f;
+            while (Time.realtimeSinceStartup < deadline && (worldLine == null || stateLine == null))
+            {
+                while (_lines.TryDequeue(out string line))
+                {
+                    if (line.StartsWith("WORLD|"))
+                    {
+                        worldLine = line;
+                    }
+                    else if (line.StartsWith("STATE|"))
+                    {
+                        stateLine = line;
+                    }
+                }
+
+                yield return null;
+            }
+
+            Assert.That(worldLine, Is.Not.Null, "Host welcomes the client with the world snapshot.");
+            string[] worldParts = worldLine.Split('|');
+            Assert.That(worldParts[1], Is.EqualTo("1"), "The first client gets player id 1 (host is 0).");
+            Assert.That(Convert.FromBase64String(worldParts[2]).Length, Is.GreaterThan(1000), "The snapshot is the real RLE mountain.");
+            Assert.That(stateLine, Is.Not.Null, "Host streams the shared co-op state.");
+            Assert.That(_net.PlayerCount, Is.EqualTo(2), "Host counts itself and one client.");
+            Assert.That(_net.Status, Does.Contain("игроков: 2"));
+
+            // Client announces its miner: the host spawns a visible remote player at that position.
+            _writer.WriteLine("P|1|-2.000|0.060|-20.000|45.0|10.0|2|0.50");
+            deadline = Time.realtimeSinceStartup + 4f;
+            while (Time.realtimeSinceStartup < deadline && _net.RemoteAvatarCount < 1)
+            {
+                yield return null;
+            }
+
+            Assert.That(_net.RemoteAvatarCount, Is.EqualTo(1), "The host sees the connected friend as a remote miner.");
+            GameObject remote = GameObject.Find("RemotePlayer_1");
+            Assert.That(remote, Is.Not.Null, "Remote avatar object RemotePlayer_1 exists in the world.");
+            Assert.That(remote.GetComponentsInChildren<Collider>(true).Length, Is.EqualTo(0), "Remote miners never block digging raycasts.");
+            Vector3 before = remote.transform.position;
+            yield return new WaitForSeconds(0.35f);
+            Assert.That(Vector3.Distance(remote.transform.position, new Vector3(-2f, 0.06f, -20f)), Is.LessThan(0.6f), "The remote avatar moves toward the position sent by the client.");
+            _writer.WriteLine("P|1|-1.000|0.060|-19.000|90.0|0.0|1|0.00");
+            yield return new WaitForSeconds(0.35f);
+            Assert.That(remote.transform.position.x, Is.GreaterThan(before.x - 0.05f), "Avatar follows the client's updates.");
+
+            // The client asks the host to dig at the mountain slope. The host applies the strike to its authoritative grid
+            // and broadcasts the deterministic DIG event back, so every peer carves the same voxels.
+            MountainGrid grid = _session.MtGrid;
+            float surface = grid.GetSurfaceY(2.5f, 3.0f);
+            Vector3 target = new Vector3(2.5f, surface - 0.25f, 3.0f);
+            int blocksBefore = grid.BlocksBroken;
+            string request = "DIGREQ|" + F(target.x) + "|" + F(target.y) + "|" + F(target.z) + "|0.500|4.000|1|0|0";
+            _writer.WriteLine(request);
+            string digLine = null;
+            deadline = Time.realtimeSinceStartup + 5f;
+            while (Time.realtimeSinceStartup < deadline && (digLine == null || grid.BlocksBroken <= blocksBefore))
+            {
+                while (_lines.TryDequeue(out string line))
+                {
+                    if (line.StartsWith("DIG|"))
+                    {
+                        digLine = line;
+                    }
+                }
+
+                yield return null;
+            }
+
+            Assert.That(grid.BlocksBroken, Is.GreaterThan(blocksBefore), "The host applied the client's dig request to the shared mountain.");
+            Assert.That(digLine, Is.Not.Null, "The host broadcasts the applied DIG event back to clients.");
+            string[] digParts = digLine.Split('|');
+            Assert.That(digParts.Length, Is.GreaterThanOrEqualTo(10));
+            Assert.That(float.Parse(digParts[3], CultureInfo.InvariantCulture), Is.EqualTo(target.y).Within(0.01f));
+
+            // The shared backpack/progress changed on the host and the updated STATE is streamed to the client.
+            bool gotUpdatedState = false;
+            deadline = Time.realtimeSinceStartup + 3f;
+            while (Time.realtimeSinceStartup < deadline && !gotUpdatedState)
+            {
+                while (_lines.TryDequeue(out string line))
+                {
+                    if (line.StartsWith("STATE|"))
+                    {
+                        gotUpdatedState = true;
+                    }
+                }
+
+                yield return null;
+            }
+
+            Assert.That(gotUpdatedState, Is.True, "Host keeps streaming the updated shared state (gold kg, money, backpack).");
+            Assert.That(_session.BackpackCount, Is.GreaterThan(0), "Dug ore went into the host's shared backpack.");
+
+            // The client leaves: host removes the peer and its avatar, and can host again later.
+            _writer.Dispose();
+            _reader.Dispose();
+            _tcp.Close();
+            deadline = Time.realtimeSinceStartup + 5f;
+            while (Time.realtimeSinceStartup < deadline && (_net.PlayerCount > 1 || _net.RemoteAvatarCount > 0))
+            {
+                yield return null;
+            }
+
+            Assert.That(_net.PlayerCount, Is.EqualTo(1), "Disconnected peer is removed from the player count.");
+            Assert.That(_net.RemoteAvatarCount, Is.EqualTo(0), "The remote miner disappears when the friend leaves.");
+            yield return null;
+            Assert.That(GameObject.Find("RemotePlayer_1"), Is.Null);
+
+            _net.Disconnect();
+            Assert.That(_net.IsHost, Is.False);
+            Assert.That(_net.IsConnected, Is.False);
+            Assert.That(_net.Status, Is.EqualTo("Не подключено"));
+        }
+
+        [UnityTest]
+        public System.Collections.IEnumerator CoopClient_AppliesHostStateSnapshot_AndSendsRequests()
+        {
+            // Simulate what a connected client does with the host's STATE payload and verify the UI-facing state mirrors it.
+            var fields = new System.Collections.Generic.List<string>
+            {
+                "123450", "6789", "450000", "37", "1234", "2600", "7", "6", "2", "1000", "3", "7",
+                "42", "12345", "3", "1", "2", "25", "6", "0"
+            };
+            // 12 upgrade cards: pick = 2, shovel = 1, sense = 1 (card 10).
+            fields.AddRange(new[] { "2", "1", "0", "0", "0", "0", "0", "0", "0", "0", "1", "0" });
+            // 15 skill ranks: Хват = 1, crown of the «Руки» branch (index 4) = 1.
+            fields.AddRange(new[] { "1", "0", "0", "0", "1", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0" });
+            fields.AddRange(new[] { "1", "0", "0" }); // godRestored, finaleSeen, crushing
+            string payload = string.Join("|", fields);
+            _session.NetApplyState(payload);
+            Assert.That(_session.TotalGoldDg, Is.EqualTo(123450L), "Gold total is mirrored in dg (12,345 kg).");
+            Assert.That(_session.Coins, Is.EqualTo(6789L), "Money is mirrored separately from gold.");
+            Assert.That(_session.ShippedGoldDg, Is.EqualTo(450000L));
+            Assert.That(_session.BackpackCount, Is.EqualTo(37));
+            Assert.That(_session.Progression.Level, Is.EqualTo(7));
+            Assert.That(_session.Progression.GetUpgradeLevel(0), Is.EqualTo(2));
+            Assert.That(_session.Progression.GetUpgradeLevel(10), Is.EqualTo(1));
+            Assert.That(_session.Progression.GetSkillRank(4), Is.EqualTo(1), "Crown learned on the host is mirrored on the client.");
+            Assert.That(_session.Goals.ActiveIndex, Is.EqualTo(3));
+            Assert.That(_session.Goals.IsCompleted(0) && _session.Goals.IsCompleted(1) && _session.Goals.IsCompleted(2), Is.True);
+            Assert.That(_session.Goals.IsCompleted(3), Is.False);
+            yield return null;
+        }
+    }
+}
