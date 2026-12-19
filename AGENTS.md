@@ -340,6 +340,12 @@ project-specific instruction wins; call out the override when it matters.
   `ApplyNetworkTorchRemoved/ApplyNetworkLadderRemoved`; при цели E не открывает магазин/дробилку. Тесты:
   `PlaceableAim_ShowsHighlightedRemoveButton_AndERemovesTorchAndLadder`, loopback `DELTORCH/DELLADDER` → `TORCHGONE/LADDERGONE`.
   EditMode 25/25, PlayMode 35/35; Release/Pilot v2.20.0; архив `Builds/GoldTon-v2.20.0-win64.zip`.
+- **«Сердце горы» v2.21 (20.12.2026):** `GameSession.ValidateTorchSupport` (луч назад вдоль -normal 0,55 м; в `ProcessDigResult`
+  и каждые 0,25 с в `Update`, только хост/одиночка) → `TryRemoveTorch` + `TORCHGONE`; `DynamiteVisual`; `SpawnDynamiteCharge`
+  рассылает `DYNAMITE`/`DYNAMITEREQ` (`OnLocalDynamitePlaced`/`SendDynamitePlaced`), клиенты `SpawnRemoteDynamiteCharge`
+  (визуал на время фитиля); `NetworkSession.BuildRemoteToolModels` + `RemoteAvatar.ToolModels`: у удалённых игроков в руке
+  активна модель выбранного инструмента (`Pick/Shovel/Jackhammer/Dynamite/Drill/Cutter` по `avatar.Tool`). EditMode 25/25,
+  PlayMode 36/36; Release/Pilot v2.21.0; архив `Builds/GoldTon-v2.21.0-win64.zip`.
 - **Открытые вопросы к человеку:** принять пивот и допущения (размеры горы и
   баланс ≈160 кг, 10 целей, 11 карточек, формулировки «Фонарь»/«Крепкая
   обувь», езда по пещерам, звуки прежние); что дальше — визуальный/звуковой

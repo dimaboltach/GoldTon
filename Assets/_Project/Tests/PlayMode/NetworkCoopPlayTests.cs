@@ -168,9 +168,16 @@ namespace GoldTon.Tests.PlayMode
             Vector3 before = remote.transform.position;
             yield return new WaitForSeconds(0.35f);
             Assert.That(Vector3.Distance(remote.transform.position, new Vector3(-2f, 0.06f, -20f)), Is.LessThan(0.6f), "The remote avatar moves toward the position sent by the client.");
+            Transform toolAnchor = remote.transform.Find("RightArmPivot/Tool");
+            Assert.That(toolAnchor, Is.Not.Null, "Remote avatar has a tool anchor in the right hand.");
+            Assert.That(toolAnchor.Find("Shovel"), Is.Not.Null);
+            Assert.That(toolAnchor.Find("Shovel").gameObject.activeSelf, Is.True, "The tool the remote player selected (shovel, ToolId 2) is shown in their hand.");
+            Assert.That(toolAnchor.Find("Pick").gameObject.activeSelf, Is.False, "A different tool model is hidden.");
             _writer.WriteLine("P|1|-1.000|0.060|-19.000|90.0|0.0|1|0.00");
             yield return new WaitForSeconds(0.35f);
             Assert.That(remote.transform.position.x, Is.GreaterThan(before.x - 0.05f), "Avatar follows the client's updates.");
+            Assert.That(toolAnchor.Find("Pick").gameObject.activeSelf, Is.True, "Switching the remote player to the pick shows the pickaxe in their hand.");
+            Assert.That(toolAnchor.Find("Shovel").gameObject.activeSelf, Is.False);
 
             // The client asks the host to dig at the mountain slope. The host applies the strike to its authoritative grid
             // and broadcasts the deterministic DIG event back, so every peer carves the same voxels.
@@ -289,6 +296,25 @@ namespace GoldTon.Tests.PlayMode
             }
 
             Assert.That(_session.Progression.Xp, Is.GreaterThan(xpBeforeFirstUse), "A client's first tool use grants shared XP.");
+
+            // Shared dynamite: a charge placed on the host is broadcast as DYNAMITE so every client sees it during its fuse.
+            GameObject hostCharge = _session.SpawnDynamiteCharge(new Vector3(3f, 1f, -5f));
+            Assert.That(hostCharge, Is.Not.Null, "The host spawns its local dynamite charge.");
+            string dynamiteLine = null;
+            deadline = Time.realtimeSinceStartup + 4f;
+            while (Time.realtimeSinceStartup < deadline && dynamiteLine == null)
+            {
+                while (_lines.TryDequeue(out string line))
+                {
+                    if (line.StartsWith("DYNAMITE|")) dynamiteLine = line;
+                }
+
+                yield return null;
+            }
+
+            Assert.That(dynamiteLine, Is.Not.Null, "The host broadcasts DYNAMITE so clients see the placed charge.");
+            Assert.That(dynamiteLine, Is.EqualTo("DYNAMITE|3.000|1.000|-5.000"));
+            UnityEngine.Object.Destroy(hostCharge);
 
             // Shared torches and ladders: a client's placement request spawns on the host and is broadcast to every peer.
             _writer.WriteLine("TORCHREQ|6.000|0.050|20.000|0.000|1.000|0.000");

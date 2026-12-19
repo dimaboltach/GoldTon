@@ -1166,6 +1166,32 @@ namespace GoldTon.Tests.PlayMode
         }
 
         [UnityTest]
+        public IEnumerator Torch_IsRemoved_AsSoonAsItsSupportDisappears()
+        {
+            yield return null;
+            GameObject support = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            support.transform.position = new Vector3(20f, 2f, 20f);
+            Physics.SyncTransforms();
+            yield return null;
+
+            // Torch placed on top of the cube (top face y = 2.5, torch root = surface + normal * 0.06).
+            Assert.That(_session.TryPlaceTorch(new Vector3(20f, 2.56f, 20f), Vector3.up), Is.True);
+            yield return new WaitForSecondsRealtime(0.45f);
+            Assert.That(_session.TorchCount, Is.EqualTo(1), "A torch with a solid support stays in place.");
+
+            Object.Destroy(support);
+            yield return null;
+            float deadline = Time.realtimeSinceStartup + 1.5f;
+            while (Time.realtimeSinceStartup < deadline && _session.TorchCount > 0)
+            {
+                yield return null;
+            }
+
+            Assert.That(_session.TorchCount, Is.EqualTo(0), "The torch must be removed as soon as its supporting surface disappears.");
+            Assert.That(LabelTexts(_root.Q("toasts")), Does.Contain("Факел убран"));
+        }
+
+        [UnityTest]
         public IEnumerator PlaceableAim_ShowsHighlightedRemoveButton_AndERemovesTorchAndLadder()
         {
             yield return null;

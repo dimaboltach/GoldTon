@@ -47,6 +47,7 @@ namespace GoldTon.Network
             public Transform LeftLeg;
             public Transform RightLeg;
             public Transform ToolRoot;
+            public Transform[] ToolModels;
             public Vector3 TargetPosition;
             public float TargetYaw;
             public float TargetPitch;
@@ -554,6 +555,21 @@ namespace GoldTon.Network
                     }
 
                     break;
+                case "DYNAMITEREQ":
+                    if (_isHost && _session != null && sender >= 0 && TryParseVec3(parts, 1, out Vector3 dynamiteReqPos))
+                    {
+                        // Relay the placed charge to all OTHER clients (the sender already spawned its own local visual).
+                        BroadcastFromHost(sender, "DYNAMITE|" + FormatVec3(dynamiteReqPos));
+                    }
+
+                    break;
+                case "DYNAMITE":
+                    if (_isClient && _joined && _session != null && TryParseVec3(parts, 1, out Vector3 dynamitePos))
+                    {
+                        _session.SpawnRemoteDynamiteCharge(dynamitePos);
+                    }
+
+                    break;
                 case "TORCHREQ":
                     if (_isHost && _session != null && sender >= 0 && TryParsePlaceable(parts, 1, out Vector3 torchReqPos, out Vector3 torchReqNormal))
                     {
@@ -965,6 +981,21 @@ namespace GoldTon.Network
             }
         }
 
+        /// <summary>Host: broadcasts a dynamite charge it just placed so all clients see it during its fuse.</summary>
+        public void OnLocalDynamitePlaced(Vector3 position)
+        {
+            if (_isHost && _peers.Count > 0)
+            {
+                BroadcastFromHost(-1, "DYNAMITE|" + FormatVec3(position));
+            }
+        }
+
+        /// <summary>Client: tells the host it placed dynamite so other clients see the charge too.</summary>
+        public void SendDynamitePlaced(Vector3 position)
+        {
+            SendToHost("DYNAMITEREQ|" + FormatVec3(position));
+        }
+
         /// <summary>Client: asks the host to remove the torch at this position (shared world).</summary>
         public void SendTorchRemoveRequest(Vector3 position)
         {
@@ -1239,7 +1270,22 @@ namespace GoldTon.Network
                 if (avatar.ToolRoot != null)
                 {
                     avatar.ToolRoot.localRotation = Quaternion.Euler(-swingPitch * 0.6f, 0f, 0f);
-                    avatar.ToolRoot.gameObject.SetActive(avatar.Tool >= 1);
+                    if (avatar.ToolModels != null)
+                    {
+                        int shownTool = Mathf.Clamp(avatar.Tool, 0, avatar.ToolModels.Length - 1);
+                        for (int t = 0; t < avatar.ToolModels.Length; t++)
+                        {
+                            Transform model = avatar.ToolModels[t];
+                            if (model != null)
+                            {
+                                bool active = t == shownTool;
+                                if (model.gameObject.activeSelf != active)
+                                {
+                                    model.gameObject.SetActive(active);
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1318,6 +1364,7 @@ namespace GoldTon.Network
             Material hair = MakeAvatarMaterial(new Color(0.12f, 0.09f, 0.07f));
             Material steel = MakeAvatarMaterial(new Color(0.62f, 0.64f, 0.66f));
             Material wood = MakeAvatarMaterial(new Color(0.54f, 0.35f, 0.21f));
+            Material cyan = MakeAvatarMaterial(new Color(0.35f, 0.9f, 1f));
 
             var root = new GameObject("RemotePlayer_" + id);
             root.transform.SetParent(transform, false);
@@ -1367,13 +1414,85 @@ namespace GoldTon.Network
             AddPart(r, "HeadWrapBand", PrimitiveType.Cube, new Vector3(0f, 1.86f, 0.01f), new Vector3(0.41f, 0.045f, 0.41f), accentRed);
             AddPart(r, "HeadWrapKnot", PrimitiveType.Cube, new Vector3(0.2f, 1.88f, -0.08f), new Vector3(0.1f, 0.14f, 0.1f), sash, Quaternion.Euler(0f, 0f, -20f));
 
-            // Pickaxe in the right hand (visible when the remote player has a tool selected): shaft + double head.
-            avatar.ToolRoot = AddPart(avatar.RightArm, "Tool", PrimitiveType.Cube, new Vector3(0.035f, -0.48f, 0.16f), new Vector3(0.01f, 0.01f, 0.01f), steel);
-            AddPart(avatar.ToolRoot, "Shaft", PrimitiveType.Cube, new Vector3(0f, 0.05f, 0.12f), new Vector3(0.055f, 0.72f, 0.055f), wood);
-            AddPart(avatar.ToolRoot, "Head", PrimitiveType.Cube, new Vector3(0f, 0.4f, 0.16f), new Vector3(0.62f, 0.11f, 0.1f), steel);
-            AddPart(avatar.ToolRoot, "HornL", PrimitiveType.Cube, new Vector3(-0.34f, 0.34f, 0.16f), new Vector3(0.16f, 0.09f, 0.09f), steel);
-            AddPart(avatar.ToolRoot, "HornR", PrimitiveType.Cube, new Vector3(0.34f, 0.34f, 0.16f), new Vector3(0.16f, 0.09f, 0.09f), steel);
+            // Tool anchor in the right hand: all six tools are built under it, and only the one the remote player has
+            // actually selected is shown (feedback 20.12.2026: «чтобы у людей в руках было их оружие, что они берут —
+            // там кирку»): pick, shovel, jackhammer, dynamite, drill or cutter; empty hands show nothing.
+            var toolAnchor = new GameObject("Tool");
+            toolAnchor.transform.SetParent(avatar.RightArm, false);
+            toolAnchor.transform.localPosition = new Vector3(0.035f, -0.48f, 0.16f);
+            toolAnchor.layer = LayerMask.NameToLayer("Ignore Raycast");
+            avatar.ToolRoot = toolAnchor.transform;
+            avatar.ToolModels = BuildRemoteToolModels(avatar.ToolRoot, steel, wood, sash, accentRed, boots, cyan);
             return avatar;
+        }
+
+        private static Transform NewToolRoot(Transform parent, string name)
+        {
+            var root = new GameObject(name);
+            root.transform.SetParent(parent, false);
+            root.transform.localPosition = Vector3.zero;
+            root.transform.localRotation = Quaternion.identity;
+            root.layer = LayerMask.NameToLayer("Ignore Raycast");
+            return root.transform;
+        }
+
+        /// <summary>Builds all six held-tool visuals for a remote avatar (indices match ToolId: 1..6).</summary>
+        private static Transform[] BuildRemoteToolModels(Transform anchor, Material steel, Material wood, Material yellow, Material red, Material dark, Material cyan)
+        {
+            var models = new Transform[7];
+
+            Transform pick = NewToolRoot(anchor, "Pick");
+            AddPart(pick, "Shaft", PrimitiveType.Cube, new Vector3(0f, 0.05f, 0.12f), new Vector3(0.055f, 0.72f, 0.055f), wood);
+            AddPart(pick, "Head", PrimitiveType.Cube, new Vector3(0f, 0.4f, 0.16f), new Vector3(0.62f, 0.11f, 0.1f), steel);
+            AddPart(pick, "HornL", PrimitiveType.Cube, new Vector3(-0.34f, 0.34f, 0.16f), new Vector3(0.16f, 0.09f, 0.09f), steel);
+            AddPart(pick, "HornR", PrimitiveType.Cube, new Vector3(0.34f, 0.34f, 0.16f), new Vector3(0.16f, 0.09f, 0.09f), steel);
+            models[1] = pick;
+
+            Transform shovel = NewToolRoot(anchor, "Shovel");
+            AddPart(shovel, "Shaft", PrimitiveType.Cube, new Vector3(0f, 0.12f, 0.12f), new Vector3(0.05f, 0.82f, 0.05f), wood);
+            AddPart(shovel, "Grip", PrimitiveType.Cube, new Vector3(0f, 0.53f, 0.12f), new Vector3(0.24f, 0.07f, 0.07f), steel);
+            AddPart(shovel, "BladeNeck", PrimitiveType.Cube, new Vector3(0f, -0.32f, 0.12f), new Vector3(0.12f, 0.1f, 0.06f), steel);
+            AddPart(shovel, "Blade", PrimitiveType.Cube, new Vector3(0f, -0.48f, 0.12f), new Vector3(0.32f, 0.34f, 0.06f), steel);
+            AddPart(shovel, "BladeTip", PrimitiveType.Cube, new Vector3(0f, -0.68f, 0.12f), new Vector3(0.18f, 0.12f, 0.055f), steel);
+            models[2] = shovel;
+
+            Transform jack = NewToolRoot(anchor, "Jackhammer");
+            AddPart(jack, "Body", PrimitiveType.Cube, new Vector3(0f, 0.12f, 0.1f), new Vector3(0.18f, 0.42f, 0.18f), yellow);
+            AddPart(jack, "TopCap", PrimitiveType.Cube, new Vector3(0f, 0.34f, 0.1f), new Vector3(0.24f, 0.07f, 0.2f), dark);
+            AddPart(jack, "HandleBar", PrimitiveType.Cube, new Vector3(0f, 0.42f, 0.1f), new Vector3(0.44f, 0.06f, 0.06f), dark);
+            AddPart(jack, "Label", PrimitiveType.Cube, new Vector3(0f, 0.14f, 0.195f), new Vector3(0.1f, 0.1f, 0.02f), red);
+            AddPart(jack, "Chisel", PrimitiveType.Cube, new Vector3(0f, -0.25f, 0.1f), new Vector3(0.07f, 0.5f, 0.07f), steel);
+            AddPart(jack, "Tip", PrimitiveType.Cube, new Vector3(0f, -0.53f, 0.1f), new Vector3(0.05f, 0.1f, 0.05f), steel);
+            models[3] = jack;
+
+            Transform dynamite = NewToolRoot(anchor, "Dynamite");
+            AddPart(dynamite, "StickL", PrimitiveType.Cube, new Vector3(-0.075f, 0.12f, 0.12f), new Vector3(0.062f, 0.28f, 0.062f), red);
+            AddPart(dynamite, "StickC", PrimitiveType.Cube, new Vector3(0f, 0.12f, 0.12f), new Vector3(0.062f, 0.28f, 0.062f), red);
+            AddPart(dynamite, "StickR", PrimitiveType.Cube, new Vector3(0.075f, 0.12f, 0.12f), new Vector3(0.062f, 0.28f, 0.062f), red);
+            AddPart(dynamite, "BandLow", PrimitiveType.Cube, new Vector3(0f, 0.04f, 0.12f), new Vector3(0.22f, 0.045f, 0.1f), wood);
+            AddPart(dynamite, "BandHigh", PrimitiveType.Cube, new Vector3(0f, 0.2f, 0.12f), new Vector3(0.22f, 0.045f, 0.1f), wood);
+            AddPart(dynamite, "Fuse", PrimitiveType.Cube, new Vector3(0.03f, 0.31f, 0.12f), new Vector3(0.025f, 0.11f, 0.025f), yellow, Quaternion.Euler(0f, 0f, -24f));
+            models[4] = dynamite;
+
+            Transform drill = NewToolRoot(anchor, "Drill");
+            AddPart(drill, "Motor", PrimitiveType.Cube, new Vector3(0f, 0.2f, 0.12f), new Vector3(0.17f, 0.26f, 0.26f), yellow);
+            AddPart(drill, "MotorTrim", PrimitiveType.Cube, new Vector3(0f, 0.2f, 0.255f), new Vector3(0.12f, 0.12f, 0.02f), dark);
+            AddPart(drill, "SideHandle", PrimitiveType.Cube, new Vector3(0.115f, 0.2f, 0.1f), new Vector3(0.05f, 0.06f, 0.16f), dark);
+            AddPart(drill, "Chuck", PrimitiveType.Cube, new Vector3(0f, -0.02f, 0.12f), new Vector3(0.11f, 0.14f, 0.11f), steel);
+            AddPart(drill, "Bit", PrimitiveType.Cube, new Vector3(0f, -0.26f, 0.12f), new Vector3(0.055f, 0.42f, 0.055f), steel);
+            AddPart(drill, "BitGlow", PrimitiveType.Cube, new Vector3(0f, -0.49f, 0.12f), new Vector3(0.04f, 0.08f, 0.04f), cyan);
+            models[5] = drill;
+
+            Transform cutter = NewToolRoot(anchor, "Cutter");
+            AddPart(cutter, "Grip", PrimitiveType.Cube, new Vector3(0f, -0.2f, 0.12f), new Vector3(0.06f, 0.18f, 0.08f), dark);
+            AddPart(cutter, "Body", PrimitiveType.Cube, new Vector3(0f, 0.08f, 0.12f), new Vector3(0.12f, 0.22f, 0.34f), dark);
+            AddPart(cutter, "TopCell", PrimitiveType.Cube, new Vector3(0f, 0.215f, 0.12f), new Vector3(0.045f, 0.035f, 0.24f), cyan);
+            AddPart(cutter, "Tank", PrimitiveType.Cube, new Vector3(0.09f, 0.08f, 0.04f), new Vector3(0.07f, 0.18f, 0.1f), steel);
+            AddPart(cutter, "Nozzle", PrimitiveType.Cube, new Vector3(0f, 0.08f, 0.34f), new Vector3(0.08f, 0.08f, 0.18f), steel);
+            AddPart(cutter, "Beam", PrimitiveType.Cube, new Vector3(0f, 0.08f, 0.5f), new Vector3(0.02f, 0.02f, 0.2f), cyan);
+            models[6] = cutter;
+
+            return models;
         }
     }
 }

@@ -123,6 +123,7 @@ namespace GoldTon
         private const int MaxPlacedLadders = 64;
         private readonly List<TorchLight> _torches = new List<TorchLight>();
         private readonly List<LadderView> _ladders = new List<LadderView>();
+        private float _torchSupportTimer;
 
         // Assigned by Act01SceneBuilder and serialized in the scene: these references must survive the scene reload
         // (plain private fields without [SerializeField] came back null at runtime, so the crusher/trucks/village did nothing).
@@ -382,6 +383,33 @@ namespace GoldTon
 
             GameObject charge = Instantiate(_dynamiteTemplate, position, _dynamiteTemplate.transform.rotation, _dynamicRoot != null ? _dynamicRoot : transform);
             charge.SetActive(true);
+            if (_network != null)
+            {
+                if (_network.IsConnectedClient)
+                {
+                    _network.SendDynamitePlaced(position);
+                }
+                else
+                {
+                    _network.OnLocalDynamitePlaced(position);
+                }
+            }
+
+            return charge;
+        }
+
+        /// <summary>Client: another player placed dynamite — spawn the same visual charge, destroyed automatically after the fuse.</summary>
+        public GameObject SpawnRemoteDynamiteCharge(Vector3 position)
+        {
+            if (_dynamiteTemplate == null)
+            {
+                return null;
+            }
+
+            GameObject charge = Instantiate(_dynamiteTemplate, position, _dynamiteTemplate.transform.rotation, _dynamicRoot != null ? _dynamicRoot : transform);
+            charge.name = "RemoteDynamite";
+            charge.SetActive(true);
+            charge.AddComponent<DynamiteVisual>().Configure(ToolCatalog.DynamiteFuseSeconds + 0.15f);
             return charge;
         }
 
@@ -1312,6 +1340,39 @@ namespace GoldTon
             if (explosion)
             {
                 Exploded?.Invoke(center, result.RemovedVoxels);
+            }
+
+            // Torches lose their support when the voxel/rock behind them is dug out — remove floating torches.
+            ValidateTorchSupport();
+        }
+
+        /// <summary>
+        /// Removes torches whose supporting surface disappeared (dug-out rock, collapsed ceiling, etc.): a ray from
+        /// just in front of the torch back along -normal must hit the surface within 0.55 m. Host/single-player only
+        /// (co-op clients follow the host's TORCHGONE broadcast).
+        /// </summary>
+        private void ValidateTorchSupport()
+        {
+            if (_network != null && _network.IsConnectedClient)
+            {
+                return;
+            }
+
+            for (int i = _torches.Count - 1; i >= 0; i--)
+            {
+                TorchLight torch = _torches[i];
+                if (torch == null)
+                {
+                    _torches.RemoveAt(i);
+                    continue;
+                }
+
+                Vector3 normal = torch.transform.up;
+                Vector3 origin = torch.transform.position + (normal * 0.22f);
+                if (!Physics.Raycast(origin, -normal, out _, 0.55f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                {
+                    TryRemoveTorch(torch);
+                }
             }
         }
 
@@ -2747,6 +2808,14 @@ namespace GoldTon
                     {
                         CompleteCrushing();
                     }
+                }
+
+                // Periodic support check for placed torches (also catches geometry edited by other systems).
+                _torchSupportTimer -= dt;
+                if (_torchSupportTimer <= 0f)
+                {
+                    _torchSupportTimer = 0.25f;
+                    ValidateTorchSupport();
                 }
             }
 
