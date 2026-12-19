@@ -39,7 +39,11 @@ namespace GoldTon.Editor
         private const string ParticleTexFolder = "Assets/ThirdParty/KenneyParticles/PNG/";
         private const string ForestClipPath = "Assets/ThirdParty/OGA/TinyWorlds/forest_ambience.mp3";
         private const string MusicClipPath = "Assets/ThirdParty/OGA/cynicmusic/town_theme_rpg.mp3";
-        private const string RainClipPath = "Assets/ThirdParty/OGA/Ylmir/rain_loop.ogg";
+        private const string RainClipPath = "Assets/ThirdParty/OGA/Kresiek/rain_loop.ogg";
+        private const string HailClipPath = "Assets/ThirdParty/Freesound/Heklei/hail_loop.ogg";
+        private const string BirdsClipPath = "Assets/ThirdParty/OGA/isaiah658/birds_ambient.ogg";
+        private const string WindClipPath = "Assets/ThirdParty/Freesound/Qvantor/wind_loop.ogg";
+        private const string ThunderClipFolder = "Assets/ThirdParty/Freesound/Thunder/";
 
         private const float UpgradePriceGrowth = 2.0f;
 
@@ -90,7 +94,7 @@ namespace GoldTon.Editor
 
             PlayerSettings.productName = "Сердце горы";
             PlayerSettings.companyName = "GoldTon";
-            PlayerSettings.bundleVersion = "2.16.0";
+            PlayerSettings.bundleVersion = "2.17.0";
 
             BalanceConfig balance = EnsureBalanceConfig();
             Dictionary<string, Material> materials = EnsureMaterials();
@@ -270,7 +274,7 @@ namespace GoldTon.Editor
             var weatherObject = new GameObject("Weather");
             weatherObject.transform.SetParent(parent, false);
             WeatherView weather = weatherObject.AddComponent<WeatherView>();
-            weather.Configure(sun, backdrop, materials["WeatherParticle"], SnowMaterials(materials));
+            weather.Configure(sun, backdrop, materials["WeatherParticle"], SnowMaterials(materials), MountainSnowMaterials(materials));
             return weather;
         }
 
@@ -1712,15 +1716,19 @@ namespace GoldTon.Editor
 
             AudioClip[] crushClips = LoadClips(impact + "impactSoft_heavy_000.ogg", impact + "impactWood_medium_000.ogg");
             AudioClip[] truckClips = LoadClips(impact + "impactWood_medium_000.ogg", impact + "footstep_wood_000.ogg");
-            AudioClip rainClip = AssetDatabase.LoadAssetAtPath<AudioClip>(RainClipPath);
-            if (rainClip == null)
-            {
-                Debug.LogWarning("[Act01SceneBuilder] Audio clip missing: " + RainClipPath);
-            }
+            AudioClip rainClip = LoadClipOrWarn(RainClipPath);
+            AudioClip hailClip = LoadClipOrWarn(HailClipPath);
+            AudioClip birdsClip = LoadClipOrWarn(BirdsClipPath);
+            AudioClip windClip = LoadClipOrWarn(WindClipPath);
+            AudioClip[] thunderClips = LoadClips(
+                ThunderClipFolder + "thunder_1.ogg",
+                ThunderClipFolder + "thunder_2.ogg",
+                ThunderClipFolder + "thunder_3.ogg");
 
             StageAudio stageAudio = audioObject.AddComponent<StageAudio>();
             stageAudio.Configure(session, walker, ambience, music, sfx, digClips, coinClips, stepClips, uiClips, boomClips);
-            stageAudio.ConfigureExtraClips(crushClips, truckClips, rainClip);
+            stageAudio.ConfigureExtraClips(crushClips, truckClips);
+            stageAudio.ConfigureWeatherClips(rainClip, hailClip, birdsClip, windClip, thunderClips);
             return stageAudio;
         }
 
@@ -1744,6 +1752,17 @@ namespace GoldTon.Editor
             source.spatialBlend = 0f;
             source.priority = 80;
             return source;
+        }
+
+        private static AudioClip LoadClipOrWarn(string path)
+        {
+            AudioClip clip = AssetDatabase.LoadAssetAtPath<AudioClip>(path);
+            if (clip == null)
+            {
+                Debug.LogWarning("[Act01SceneBuilder] Audio clip missing: " + path);
+            }
+
+            return clip;
         }
 
         private static AudioClip[] LoadClips(params string[] paths)
@@ -2017,11 +2036,29 @@ namespace GoldTon.Editor
                 "GroundGrass", "FarHill", "PathDirt", "Asphalt",
                 "BackdropGrass", "BackdropGrassDark", "BackdropRock", "BackdropRockDark",
                 "BackdropFoliageDark", "BackdropFoliageLight", "BackdropFoliageFall", "BackdropTrunk", "BackdropShore",
-                "RockSoil", "RockSandstone", "RockClay", "RockShale", "RockGranite", "RockBasalt", "RockGrass",
                 "MeadowGrass", "MeadowGrassLight", "MeadowGrassDark", "MeadowGrassDry", "Grass",
                 "LeafGreen", "LeafDark", "LeafFall", "LeafLight", "LeafGold", "Bark", "Birch", "BarkDark",
                 "Stone", "StoneDark", "Dirt", "TentGreen", "TentLight", "Thatch", "ThatchDark"
             };
+            var list = new List<Material>(names.Length);
+            for (int i = 0; i < names.Length; i++)
+            {
+                if (materials.TryGetValue(names[i], out Material material) && material != null)
+                {
+                    list.Add(material);
+                }
+            }
+
+            return list.ToArray();
+        }
+
+        /// <summary>
+        /// Mountain rock/turf materials: whitened by snow only while the player is outside; inside a cave they keep
+        /// their natural colours so snow never covers the cave walls/ceiling.
+        /// </summary>
+        private static Material[] MountainSnowMaterials(Dictionary<string, Material> materials)
+        {
+            string[] names = { "RockSoil", "RockSandstone", "RockClay", "RockShale", "RockGranite", "RockBasalt", "RockGrass" };
             var list = new List<Material>(names.Length);
             for (int i = 0; i < names.Length; i++)
             {

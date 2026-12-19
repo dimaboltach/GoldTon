@@ -110,6 +110,8 @@ namespace GoldTon.Player
         private GameObject _chargeObject;
         private Vector3 _chargePosition;
         private UnityEngine.Object _pickupTarget;
+        private NuggetView _highlightedNugget;
+        private ArtifactView _highlightedArtifact;
         private float _pickupProgressSeconds;
         private bool _isInitialized;
         private bool _nearCrusher;
@@ -239,16 +241,37 @@ namespace GoldTon.Player
             TickMerchant();
             TickMagnet();
 
-            if (_session.SelectedTool == ToolId.Dynamite)
+            AimInfo aim = ResolveAim();
+            UpdateAimHighlight(aim);
+            if (_session.SelectedTool != ToolId.Hands && (aim.Nugget != null || aim.Artifact != null))
             {
-                AimInfo dynamiteAim = ResolveAim();
-                TickDynamite(dynamiteAim, deltaTime);
+                // Feedback 20.12.2026: finding/nugget aimed at with a tool was silent ("выберите 2–7") — tell the
+                // player explicitly to take it with bare hands (slot 1) and highlight the pickup itself.
+                _pickupTarget = null;
+                _pickupProgressSeconds = 0f;
+                CancelPickCharge();
+                if (_viewTools != null)
+                {
+                    _viewTools.ChargeProgress = 0f;
+                }
+
+                _cycleTimer = 0f;
+                _draft.Reset();
+                string pickupLabel = aim.Artifact != null ? "взять руки (1) и подобрать находку" : "взять руки (1) и подобрать самородок";
+                _draft.SetSimpleRow(new HudHintRow(HudHintSegment.KeyText("1", pickupLabel)));
                 ApplyCrusherHint();
                 Report();
                 return;
             }
 
-            AimInfo aim = ResolveAim();
+            if (_session.SelectedTool == ToolId.Dynamite)
+            {
+                TickDynamite(aim, deltaTime);
+                ApplyCrusherHint();
+                Report();
+                return;
+            }
+
             switch (_session.SelectedTool)
             {
                 case ToolId.Hands:
@@ -1088,8 +1111,55 @@ namespace GoldTon.Player
             }
         }
 
+        /// <summary>Highlights the nugget/finding under the crosshair (whichever tool is selected) so pickups read clearly.</summary>
+        private void UpdateAimHighlight(AimInfo aim)
+        {
+            NuggetView nugget = aim.Nugget != null && aim.Nugget.isActiveAndEnabled && !aim.Nugget.IsCollected ? aim.Nugget : null;
+            ArtifactView artifact = aim.Artifact != null && aim.Artifact.isActiveAndEnabled && !aim.Artifact.IsCollected ? aim.Artifact : null;
+
+            if (_highlightedNugget != null && _highlightedNugget != nugget)
+            {
+                _highlightedNugget.SetHighlighted(false);
+                _highlightedNugget = null;
+            }
+
+            if (_highlightedArtifact != null && _highlightedArtifact != artifact)
+            {
+                _highlightedArtifact.SetHighlighted(false);
+                _highlightedArtifact = null;
+            }
+
+            if (nugget != null)
+            {
+                nugget.SetHighlighted(true);
+                _highlightedNugget = nugget;
+            }
+
+            if (artifact != null)
+            {
+                artifact.SetHighlighted(true);
+                _highlightedArtifact = artifact;
+            }
+        }
+
+        private void ClearAimHighlight()
+        {
+            if (_highlightedNugget != null)
+            {
+                _highlightedNugget.SetHighlighted(false);
+                _highlightedNugget = null;
+            }
+
+            if (_highlightedArtifact != null)
+            {
+                _highlightedArtifact.SetHighlighted(false);
+                _highlightedArtifact = null;
+            }
+        }
+
         private void ResetTransient()
         {
+            ClearAimHighlight();
             _cycleTimer = 0f;
             _waitForSecondaryRelease = false;
             _pickupTarget = null;

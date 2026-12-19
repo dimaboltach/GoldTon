@@ -302,6 +302,19 @@ project-specific instruction wins; call out the override when it matters.
   переключение на следующую лестницу), `placedLadders` в сейве; HUD-подсказки `G Факел`, `L Лестница`. EditMode 25/25,
   PlayMode 31/31 (+8 тестов; `MiningInputTests` флейки: порог 2,5 с и допуск самородка ≤10 dg); Release/Pilot v2.16.0; архив
   `Builds/GoldTon-v2.16.0-win64.zip`.
+- **«Сердце горы» v2.17 (20.12.2026):** кооп — **по своему рюкзаку у каждого**: `DIGREQ` → `Strike(..., diggerId: sender)`,
+  `DIG|ownerId|…`, клиент с `ownerId == LocalPlayerId` кладёт руду в свой рюкзак (`ApplyNetworkDig` → `AddOreToLocalBackpack`),
+  хост при `diggerId != 0` свой рюкзак не трогает; `NetApplyState` не перезаписывает локальные рюкзак/круш и считает смещения
+  `skillsStart = 20 + UpgradeCount`, `flagsStart = skillsStart + SkillCount`; клиентский круш → `CRUSH|pieces|goldDg` →
+  `NetHostHandleCrush` (общие золото/монеты/отправка/фура/сейв). Снег: `SnowMaterials` (наружные 33) + `MountainSnowMaterials`
+  (7 пород/дёрн); `WeatherView.IsShelteredByMountain` (луч вверх в `MountainView`) → внутри пещеры блендинг горы 0. Подсказка:
+  `PlayerTools.UpdateAimHighlight` + при не-Hands инструменте над самородком/находкой `1 — взять руки (1) и подобрать …`;
+  `IsHighlighted` у NuggetView/ArtifactView. Звуки погоды (все CC0): дождь — `OGA/Kresiek/rain_loop.ogg` (AMB Rain Loop 2, 50 с),
+  птицы — `OGA/isaiah658/birds_ambient.ogg`, град — `Freesound/Heklei/hail_loop.ogg` (Hail_2, 34 с), ветер —
+  `Freesound/Qvantor/wind_loop.ogg` (Wind Arctic Cold, 33 с), гром — `Freesound/Thunder/thunder_1/2/3.ogg`; `StageAudio`:
+  `ConfigureWeatherClips`, `RainLoopVolume/HailLoopVolume/BirdsLoopVolume/WindLoopVolume/ThunderPlayedCount`, снег = ветер без
+  дождя, гроза = дождь + гром по `WeatherView.LightningCount`; Ylmir удалён. EditMode 25/25, PlayMode 34/34 (+3 теста);
+  Release/Pilot v2.17.0; архив `Builds/GoldTon-v2.17.0-win64.zip`.
 - **Открытые вопросы к человеку:** принять пивот и допущения (размеры горы и
   баланс ≈160 кг, 10 целей, 11 карточек, формулировки «Фонарь»/«Крепкая
   обувь», езда по пещерам, звуки прежние); что дальше — визуальный/звуковой

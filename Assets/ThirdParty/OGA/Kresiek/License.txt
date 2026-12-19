@@ -1,0 +1,6 @@
+Kresiek The Furry - "AMB Rain Loop 2" (OpenGameArt)
+Source: https://opengameart.org/content/amb-rain-loop-2
+License: CC0 1.0 Universal (Public Domain Dedication) - https://creativecommons.org/publicdomain/zero/1.0/
+
+Original: amb_rain2.ogg (GoPro Hero 12 Black raw audio, 12+ minutes).
+Used here: rain_loop.ogg - first 50 seconds trimmed into a seamless loop with a 2-second crossfade (tail into head).

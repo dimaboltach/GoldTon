@@ -21,6 +21,10 @@ namespace GoldTon.Audio
         [SerializeField] private AudioClip[] _crushClips = Array.Empty<AudioClip>();
         [SerializeField] private AudioClip[] _truckClips = Array.Empty<AudioClip>();
         [SerializeField] private AudioClip _rainClip;
+        [SerializeField] private AudioClip _hailClip;
+        [SerializeField] private AudioClip _birdsClip;
+        [SerializeField] private AudioClip _windClip;
+        [SerializeField] private AudioClip[] _thunderClips = Array.Empty<AudioClip>();
         [SerializeField] private float _stepDistance = 1.55f;
         [SerializeField] private float _stepVolume = 0.32f;
 
@@ -36,11 +40,28 @@ namespace GoldTon.Audio
         private float _ambienceScale = 1f;
         private AudioSource _crushLoopSource;
         private AudioSource _rainSource;
+        private AudioSource _hailSource;
+        private AudioSource _birdsSource;
+        private AudioSource _windSource;
         private static AudioClip _rainClipCache;
         private float _rainVolume;
+        private float _hailVolume;
+        private float _birdsVolume;
+        private float _windVolume;
+        private int _lastLightningCount = -1;
+        private int _thunderPlayedCount;
 
-        /// <summary>The recorded CC0 rain loop wired by the scene builder (Ylmir, «Rain (loopable)», 45 s); empty in raw tests.</summary>
+        /// <summary>The recorded CC0 rain loop wired by the scene builder (Kresiek, «AMB Rain Loop 2», 50 s); empty in raw tests.</summary>
         public AudioClip RainClip => _rainClip;
+        public AudioClip HailClip => _hailClip;
+        public AudioClip BirdsClip => _birdsClip;
+        public AudioClip WindClip => _windClip;
+        public int ThunderClipCount => _thunderClips != null ? _thunderClips.Length : 0;
+        public float RainLoopVolume => _rainVolume;
+        public float HailLoopVolume => _hailVolume;
+        public float BirdsLoopVolume => _birdsVolume;
+        public float WindLoopVolume => _windVolume;
+        public int ThunderPlayedCount => _thunderPlayedCount;
 
         /// <summary>How many footstep sounds have been played (used by tests to verify silence while airborne).</summary>
         public int FootstepCount { get; private set; }
@@ -50,7 +71,20 @@ namespace GoldTon.Audio
         {
             _crushClips = crushClips ?? Array.Empty<AudioClip>();
             _truckClips = truckClips ?? Array.Empty<AudioClip>();
+            if (rainClip != null)
+            {
+                _rainClip = rainClip;
+            }
+        }
+
+        /// <summary>Weather ambience clips wired by the scene builder: rain loop, hail loop, birds, wind and thunder one-shots.</summary>
+        public void ConfigureWeatherClips(AudioClip rainClip, AudioClip hailClip, AudioClip birdsClip, AudioClip windClip, AudioClip[] thunderClips)
+        {
             _rainClip = rainClip;
+            _hailClip = hailClip;
+            _birdsClip = birdsClip;
+            _windClip = windClip;
+            _thunderClips = thunderClips ?? Array.Empty<AudioClip>();
         }
 
         private void EnsureCrushLoop()
@@ -260,72 +294,140 @@ namespace GoldTon.Audio
         }
 
         /// <summary>
-        /// Weather ambience: a real 45-second CC0 rain loop (Ylmir, OpenGameArt «Rain (loopable)», 3.ogg) wired by the
-        /// scene builder, fading in with rain / storm / hail (and whispering quietly in snow), scaled by the ambience
-        /// volume setting. The old 3-second procedural bed stays only as a fallback when no clip is assigned.
+        /// Weather ambience (feedback 20.12.2026: «идёт снег, а звук дождя… дождь с громом… ясная погода — птички»):
+        /// each weather has its own CC0 sound set — rain loop for Rain, the same rain plus thunder one-shots for Storm
+        /// (played when WeatherView lightning strikes), hail pellets for Hail, cold wind for Snow (no rain hiss!),
+        /// birds for Clear (quiet birds + wind for Cloudy). Volumes fade smoothly and follow the ambience volume.
         /// </summary>
         private void UpdateWeatherAudio(float dt)
         {
+            float step = Mathf.Max(0.0001f, dt);
             WeatherView weather = _session != null ? _session.Weather : null;
-            float target = 0f;
-            float pitch = 1f;
+            float rainTarget = 0f;
+            float hailTarget = 0f;
+            float birdsTarget = 0f;
+            float windTarget = 0f;
             if (weather != null)
             {
-                // Soft background bed: loud hiss hurt the ears (feedback 18.12.2026: «ай, ушам больно»).
-                target = (weather.RainIntensity * 0.24f) + (weather.StormIntensity * 0.05f) + (weather.HailIntensity * 0.15f) + (weather.SnowIntensity * 0.045f);
-                // The recorded loop (3.ogg, RMS about -27 dBFS) is ~5 dB quieter than the old procedural bed (-22 dBFS);
-                // gain 1.78 keeps the same perceived rain level as before.
-                if (_rainClip != null)
-                {
-                    target *= 1.78f;
-                }
+                float scale = Mathf.Clamp01(Mathf.Max(_ambienceScale, _sfxScale * 0.8f));
+                WeatherKind kind = weather.Weather;
+                // Rain + thunderstorm: new natural rain loop (Kresiek, 50 s). Storm adds thunder on lightning flashes.
+                rainTarget = weather.RainIntensity * 0.36f;
+                // Hail: icy pellets loop, no rain bed.
+                hailTarget = weather.HailIntensity * 0.26f;
+                // Clear: birds chirping; Cloudy: a few birds + soft wind; other weather has no birds.
+                birdsTarget = (kind == WeatherKind.Clear ? 0.58f : kind == WeatherKind.Cloudy ? 0.20f : 0f) * (1f - (0.30f * weather.Cloudiness));
+                // Snow: cold wind only (never the rain clip!). Cloudy / storm get a quiet wind bed too.
+                windTarget = (weather.SnowIntensity * 0.50f)
+                    + (kind == WeatherKind.Cloudy ? 0.14f * weather.Cloudiness : 0f)
+                    + (weather.StormIntensity * 0.10f);
 
-                target *= Mathf.Clamp01(Mathf.Max(_ambienceScale, _sfxScale * 0.8f));
-                pitch = 1f + (weather.HailIntensity * 0.18f) - (weather.SnowIntensity * 0.08f);
+                rainTarget *= scale;
+                hailTarget *= scale;
+                birdsTarget *= scale;
+                windTarget *= scale;
+
+                if (_lastLightningCount < 0)
+                {
+                    _lastLightningCount = weather.LightningCount;
+                }
+                else if (weather.LightningCount != _lastLightningCount)
+                {
+                    _lastLightningCount = weather.LightningCount;
+                    if (_thunderClips != null && _thunderClips.Length > 0 && _sfxSource != null)
+                    {
+                        AudioClip thunder = _thunderClips[UnityEngine.Random.Range(0, _thunderClips.Length)];
+                        if (thunder != null)
+                        {
+                            _sfxSource.pitch = UnityEngine.Random.Range(0.92f, 1.04f);
+                            _sfxSource.PlayOneShot(thunder, 0.60f * _sfxScale);
+                            _thunderPlayedCount++;
+                        }
+                    }
+                }
             }
 
-            _rainVolume = Mathf.MoveTowards(_rainVolume, target, Mathf.Max(0.0001f, dt) * 0.85f);
-            if (_rainVolume <= 0.002f)
+            // Rain loop (fallback to the 3-second procedural bed only when no rain clip is assigned at all).
+            AudioClip rainClip = _rainClip;
+            if (rainClip == null)
             {
-                if (_rainSource != null && _rainSource.isPlaying)
+                if (_rainClipCache == null)
                 {
-                    _rainSource.Stop();
+                    _rainClipCache = CreateRainClip();
+                }
+
+                rainClip = _rainClipCache;
+            }
+
+            _rainSource = EnsureWeatherLoop(_rainSource, "RainLoop", rainClip);
+            UpdateWeatherLoop(_rainSource, ref _rainVolume, rainTarget, step, 0.70f);
+            if (weather != null)
+            {
+                float stormPitch = 1f + (weather.HailIntensity * 0.10f) - (weather.SnowIntensity * 0.05f);
+                _rainSource.pitch = Mathf.Lerp(_rainSource.pitch, stormPitch, 0.08f);
+            }
+
+            _hailSource = EnsureWeatherLoop(_hailSource, "HailLoop", _hailClip);
+            UpdateWeatherLoop(_hailSource, ref _hailVolume, hailTarget, step, 0.80f);
+
+            _birdsSource = EnsureWeatherLoop(_birdsSource, "BirdsLoop", _birdsClip);
+            UpdateWeatherLoop(_birdsSource, ref _birdsVolume, birdsTarget, step, 0.45f);
+
+            _windSource = EnsureWeatherLoop(_windSource, "WindLoop", _windClip);
+            UpdateWeatherLoop(_windSource, ref _windVolume, windTarget, step, 0.55f);
+        }
+
+        private AudioSource EnsureWeatherLoop(AudioSource source, string name, AudioClip clip)
+        {
+            if (clip == null)
+            {
+                return source;
+            }
+
+            if (source == null)
+            {
+                var loopObject = new GameObject(name);
+                loopObject.transform.SetParent(transform, false);
+                source = loopObject.AddComponent<AudioSource>();
+                source.spatialBlend = 0f;
+                source.loop = true;
+                source.playOnAwake = false;
+                source.priority = 64;
+                source.volume = 0f;
+            }
+
+            if (source.clip != clip)
+            {
+                source.clip = clip;
+            }
+
+            return source;
+        }
+
+        private static void UpdateWeatherLoop(AudioSource source, ref float volume, float target, float dt, float fadeSpeed)
+        {
+            volume = Mathf.MoveTowards(volume, target, dt * fadeSpeed);
+            if (source == null)
+            {
+                return;
+            }
+
+            if (volume <= 0.002f)
+            {
+                if (source.isPlaying)
+                {
+                    source.Stop();
                 }
 
                 return;
             }
 
-            if (_rainSource == null)
+            if (!source.isPlaying)
             {
-                AudioClip clip = _rainClip;
-                if (clip == null)
-                {
-                    if (_rainClipCache == null)
-                    {
-                        _rainClipCache = CreateRainClip();
-                    }
-
-                    clip = _rainClipCache;
-                }
-
-                var rainObject = new GameObject("RainLoop");
-                rainObject.transform.SetParent(transform, false);
-                _rainSource = rainObject.AddComponent<AudioSource>();
-                _rainSource.clip = clip;
-                _rainSource.loop = true;
-                _rainSource.spatialBlend = 0f;
-                _rainSource.playOnAwake = false;
-                _rainSource.priority = 64;
-                _rainSource.volume = 0f;
+                source.Play();
             }
 
-            if (!_rainSource.isPlaying)
-            {
-                _rainSource.Play();
-            }
-
-            _rainSource.volume = _rainVolume;
-            _rainSource.pitch = Mathf.Lerp(_rainSource.pitch, pitch, 0.08f);
+            source.volume = volume;
         }
 
         /// <summary>Fallback only: synthesises a 3-second seamless rain bed (hiss + soft low rumble + slow gusts) as mono PCM.</summary>

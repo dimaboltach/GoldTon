@@ -758,8 +758,12 @@ namespace GoldTon
 
         // ------------------------------------------------------------------ Digging / explosions
 
-        /// <summary>Applies one tool strike (or explosion) to the mountain and processes everything it yields.</summary>
-        public DigResult Strike(Vector3 center, float radius, float power, ToolId tool = ToolId.Pick, bool heavy = false, bool explosion = false)
+        /// <summary>
+        /// Applies one tool strike (or explosion) to the mountain and processes everything it yields.
+        /// diggerId: 0 = the host itself, >0 = co-op client peer id whose DIGREQ is being applied; ore from a client's
+        /// strike goes to that client's own backpack (delivered with the broadcast DIG event), not into the host's.
+        /// </summary>
+        public DigResult Strike(Vector3 center, float radius, float power, ToolId tool = ToolId.Pick, bool heavy = false, bool explosion = false, int diggerId = 0)
         {
             if (_mountain == null || _grid == null)
             {
@@ -807,13 +811,16 @@ namespace GoldTon
                 _walker.AddShake(0.16f, 0.45f);
             }
 
-            ProcessDigResult(result, center, material, heavy, explosion);
-            _network?.OnLocalStrikeApplied(center, radius, power, tool, heavy, explosion);
+            ProcessDigResult(result, center, material, heavy, explosion, diggerId);
+            _network?.OnLocalStrikeApplied(center, radius, power, tool, heavy, explosion, diggerId);
             return result;
         }
 
-        /// <summary>Co-op client: applies a DIG event broadcast by the host to the local mountain (visuals & world only).</summary>
-        public void ApplyNetworkDig(Vector3 center, float radius, float power, ToolId tool, bool heavy, bool explosion)
+        /// <summary>
+        /// Co-op client: applies a DIG event broadcast by the host to the local mountain (visuals & world). If the event
+        /// belongs to this client (ownerId == LocalPlayerId), the ore it produced goes into this client's own backpack.
+        /// </summary>
+        public void ApplyNetworkDig(Vector3 center, float radius, float power, ToolId tool, bool heavy, bool explosion, int ownerId = 0)
         {
             if (_mountain == null || _grid == null || (_network != null && _network.IsHost))
             {
@@ -856,31 +863,54 @@ namespace GoldTon
             {
                 _walker?.AddShake(0.12f, 0.35f);
             }
+
+            // Per-player backpacks in co-op: the client that swung receives the ore produced by its own strike.
+            if (_network != null && _network.IsConnectedClient && ownerId == _network.LocalPlayerId)
+            {
+                AddOreToLocalBackpack(result);
+            }
         }
 
-        private void ProcessDigResult(DigResult result, Vector3 center, int material, bool heavy, bool explosion)
+        /// <summary>Puts the ore produced by a strike into this player's own backpack (bonuses baked in).</summary>
+        private void AddOreToLocalBackpack(DigResult result)
+        {
+            bool oreStrike = result.VeinVoxels > 0 || result.CrystalVoxels > 0 || result.HeartVoxels > 0;
+            int orePieces = result.RemovedVoxels + result.CollapsedVoxels;
+            if (result.GoldDg <= 0L && orePieces <= 0)
+            {
+                return;
+            }
+
+            int bonusBp = _progression.RockGoldBp + (oreStrike ? _progression.VeinGoldBp : 0);
+            long oreValue = result.GoldDg > 0L ? EconomyRules.CalculateCreditedDg(result.GoldDg, bonusBp, false) : 0L;
+            _backpackCount += orePieces;
+            _backpackGoldDg += oreValue;
+            BackpackChanged?.Invoke();
+            OreGained?.Invoke(orePieces, oreValue);
+            if (result.CollapsedVoxels > 0 && result.CollapsedGoldDg > 0L)
+            {
+                ToastRequested?.Invoke($"Обвал! +{result.CollapsedVoxels} руды в рюкзак", ToastKind.Default);
+            }
+        }
+
+        private void ProcessDigResult(DigResult result, Vector3 center, int material, bool heavy, bool explosion, int diggerId = 0)
         {
             bool oreStrike = result.VeinVoxels > 0 || result.CrystalVoxels > 0 || result.HeartVoxels > 0;
 
-            // Ore goes into the backpack (with skill/luck bonuses baked in); coins appear only after crushing at the yard.
-            int orePieces = result.RemovedVoxels + result.CollapsedVoxels;
-            if (result.GoldDg > 0L || orePieces > 0)
+            // Ore goes into the digger's backpack (with skill/luck bonuses baked in); coins appear only after crushing.
+            // Host's own strikes (diggerId == 0) fill the host's backpack; a client's strike fills that client's own
+            // backpack when the client receives the broadcast DIG event (so the host's backpack is untouched).
+            if (diggerId == 0)
             {
-                int bonusBp = _progression.RockGoldBp + (oreStrike ? _progression.VeinGoldBp : 0);
-                long oreValue = result.GoldDg > 0L ? EconomyRules.CalculateCreditedDg(result.GoldDg, bonusBp, false) : 0L;
-                _backpackCount += orePieces;
-                _backpackGoldDg += oreValue;
-                BackpackChanged?.Invoke();
-                OreGained?.Invoke(orePieces, oreValue);
-                if (result.CollapsedVoxels > 0 && result.CollapsedGoldDg > 0L)
-                {
-                    ToastRequested?.Invoke($"Обвал! +{result.CollapsedVoxels} руды в рюкзак", ToastKind.Default);
-                }
-
-                if (result.VeinVoxels > 0 || result.CrystalVoxels > 0 || result.HeartVoxels > 0)
+                AddOreToLocalBackpack(result);
+                if ((result.VeinVoxels > 0 || result.CrystalVoxels > 0 || result.HeartVoxels > 0) && (result.GoldDg > 0L || result.RemovedVoxels + result.CollapsedVoxels > 0))
                 {
                     _fx?.PlayGold(center);
                 }
+            }
+            else if (result.VeinVoxels > 0 || result.CrystalVoxels > 0 || result.HeartVoxels > 0)
+            {
+                _fx?.PlayGold(center);
             }
 
             if (result.CrystalVoxels > 0)
@@ -1019,13 +1049,27 @@ namespace GoldTon
             _crushPendingGoldDg = 0L;
             _crushTotal = 0f;
 
-            if (crushedGold > 0L)
+            if (crushedGold > 0L || crushedPieces > 0)
             {
-                // The crusher sells the gold: the gold total and the trucks' load grow in kilograms, the wallet in coins.
-                CreditGoldInternal(crushedGold);
-                _shippedGoldDg += crushedGold;
-                _goals.RegisterShippedGold(_shippedGoldDg);
-                ToastRequested?.Invoke($"Переработано: +{HudFormatting.FormatGoldKg(crushedGold)} → +{HudFormatting.FormatMoney(EconomyRules.GoldToMoney(crushedGold))} мон.", ToastKind.Gold);
+                bool clientContribution = _network != null && _network.IsConnectedClient;
+                if (clientContribution)
+                {
+                    // Co-op client: own backpack is emptied locally, the shared wallet/shipped gold is credited by the host.
+                    _network.SendCrushContribution(crushedPieces, crushedGold);
+                    if (crushedGold > 0L)
+                    {
+                        ToastRequested?.Invoke($"Переработано: +{HudFormatting.FormatGoldKg(crushedGold)} → +{HudFormatting.FormatMoney(EconomyRules.GoldToMoney(crushedGold))} мон.", ToastKind.Gold);
+                    }
+                }
+                else if (crushedGold > 0L)
+                {
+                    // The crusher sells the gold: the gold total and the trucks' load grow in kilograms, the wallet in coins.
+                    CreditGoldInternal(crushedGold);
+                    _shippedGoldDg += crushedGold;
+                    _goals.RegisterShippedGold(_shippedGoldDg);
+                    ToastRequested?.Invoke($"Переработано: +{HudFormatting.FormatGoldKg(crushedGold)} → +{HudFormatting.FormatMoney(EconomyRules.GoldToMoney(crushedGold))} мон.", ToastKind.Gold);
+                    _network?.NotifyLocalStateChanged();
+                }
             }
 
             CrushCompleted?.Invoke(crushedPieces, crushedGold);
@@ -1782,7 +1826,11 @@ namespace GoldTon
             }
 
             string[] p = payload.Split('|');
-            if (p.Length < 49)
+            // Layout: 20 header fields, UpgradeCount upgrade levels, SkillCount skill ranks, then 3 flags.
+            int upgradesStart = 20;
+            int skillsStart = upgradesStart + PlayerProgression.UpgradeCount;
+            int flagsStart = skillsStart + PlayerProgression.SkillCount;
+            if (p.Length < flagsStart + 3)
             {
                 return;
             }
@@ -1791,8 +1839,6 @@ namespace GoldTon
             long Long(int i) => long.TryParse(p[i], System.Globalization.NumberStyles.Integer, c, out long v) ? v : 0L;
             int Int(int i) => int.TryParse(p[i], System.Globalization.NumberStyles.Integer, c, out int v) ? v : 0;
             long totalGold = Long(0), coins = Long(1), shipped = Long(2);
-            int backpackCount = Int(3);
-            long backpackGold = Long(4);
             int xp = Int(5), level = Math.Max(1, Int(6)), earned = Int(7), spent = Int(8), goldXp = Int(9);
             int active = Int(10), mask = Int(11);
             var completed = new bool[GoalSystem.GoalCount];
@@ -1802,19 +1848,18 @@ namespace GoldTon
             float depth = Int(17) / 10f;
             bool heart = p[19] == "1";
             var upgrades = new int[PlayerProgression.UpgradeCount];
-            for (int i = 0; i < upgrades.Length && 20 + i < p.Length; i++) upgrades[i] = Int(20 + i);
+            for (int i = 0; i < upgrades.Length && upgradesStart + i < p.Length; i++) upgrades[i] = Int(upgradesStart + i);
             var skills = new int[PlayerProgression.SkillCount];
-            for (int i = 0; i < skills.Length && 32 + i < p.Length; i++) skills[i] = Int(32 + i);
+            for (int i = 0; i < skills.Length && skillsStart + i < p.Length; i++) skills[i] = Int(skillsStart + i);
 
             _ledger.Restore(totalGold, coins);
             _progression.RestoreState(xp, level, earned, spent, goldXp, upgrades, skills);
             _goals.RestoreState(active, completed, blocks, goalGold, vein, caves, artifacts, depth, crystal, heart, shipped);
             _shippedGoldDg = Math.Max(0L, shipped);
-            _backpackCount = Mathf.Clamp(backpackCount, 0, Mathf.Max(1, BackpackCapacity));
-            _backpackGoldDg = Math.Max(0L, backpackGold);
-            _godRestored = p.Length > 47 && p[47] == "1";
-            _finaleSeen = p.Length > 48 && p[48] == "1";
-            _crushActive = p.Length > 49 && p[49] == "1";
+            // Co-op backpacks are per player: the backpack/crush state is local to each client and is NOT overwritten
+            // by the host's STATE snapshot (previously every player shared the host's single backpack).
+            _godRestored = p[flagsStart] == "1";
+            _finaleSeen = p[flagsStart + 1] == "1";
             ApplyBonuses();
             GoldChanged?.Invoke(_ledger.TotalGoldDg, _ledger.Coins);
             BackpackChanged?.Invoke();
@@ -1920,6 +1965,29 @@ namespace GoldTon
 
         // Host handlers for client requests (called by NetworkSession on the main thread).
         public void NetHostHandleBuy(int upgradeIndex) => _progression.TryBuyUpgrade(upgradeIndex);
+
+        /// <summary>Host: a co-op client crushed its own backpack at the crusher; credit the shared gold and wallet.</summary>
+        public void NetHostHandleCrush(int pieces, long goldDg)
+        {
+            if (pieces < 0 || pieces > 2000 || goldDg < 0L || goldDg > 100000000L)
+            {
+                return;
+            }
+
+            if (goldDg > 0L)
+            {
+                CreditGoldInternal(goldDg);
+                _shippedGoldDg += goldDg;
+                _goals.RegisterShippedGold(_shippedGoldDg);
+                if (!_finaleCutsceneActive)
+                {
+                    _yard?.DispatchTruck(1f);
+                }
+
+                ToastRequested?.Invoke($"Напарник переработал руду: +{HudFormatting.FormatGoldKg(goldDg)} → +{HudFormatting.FormatMoney(EconomyRules.GoldToMoney(goldDg))} мон.", ToastKind.Gold);
+                SaveNow(false);
+            }
+        }
 
         public void NetHostHandleInvest(int skillIndex) => _progression.TryInvestSkill(skillIndex);
 

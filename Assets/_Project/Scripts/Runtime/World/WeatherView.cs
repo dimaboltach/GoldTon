@@ -35,6 +35,7 @@ namespace GoldTon.World
         [SerializeField] private BackdropView _backdrop;
         [SerializeField] private Material _particleMaterial;
         [SerializeField] private Material[] _snowMaterials = Array.Empty<Material>();
+        [SerializeField] private Material[] _mountainSnowMaterials = Array.Empty<Material>();
 
         // Snow cover: while it snows the exposed world palette gradually whitens (full white after ~12 s of snowfall)
         // and melts back after the snow stops. The materials are flat-colour URP/Lit assets wired by the scene builder;
@@ -43,8 +44,11 @@ namespace GoldTon.World
         public const float SnowMeltSeconds = 24f;
         private static readonly Color SnowTint = new Color(0.93f, 0.95f, 0.98f, 1f);
         private Color[] _snowOriginalColors = Array.Empty<Color>();
+        private Color[] _mountainOriginalColors = Array.Empty<Color>();
         private float _snowCover;
         private float _appliedSnowCover = -1f;
+        private bool _mountainSheltered;
+        private bool _appliedMountainSheltered;
 
         private GameSession _session;
         private Camera _camera;
@@ -90,6 +94,12 @@ namespace GoldTon.World
         /// <summary>0..1 accumulated snow on the world surfaces (grows while it snows, melts afterwards).</summary>
         public float SnowCover => _snowCover;
 
+        /// <summary>Incremented on every thunderstorm lightning flash; StageAudio plays a thunder clip when it changes.</summary>
+        public int LightningCount { get; private set; }
+
+        /// <summary>True while the player stands under the mountain (in a cave): the mountain's inner walls stay snow-free.</summary>
+        public bool IsMountainSheltered => _mountainSheltered;
+
         /// <summary>Clock shown in the HUD: whole hours only (the chip ticks once per game hour, not every minute).</summary>
         public string TimeLabel
         {
@@ -100,12 +110,13 @@ namespace GoldTon.World
             }
         }
 
-        public void Configure(Light sun, BackdropView backdrop, Material particleMaterial, Material[] snowMaterials = null)
+        public void Configure(Light sun, BackdropView backdrop, Material particleMaterial, Material[] snowMaterials = null, Material[] mountainSnowMaterials = null)
         {
             _sun = sun;
             _backdrop = backdrop;
             _particleMaterial = particleMaterial;
             _snowMaterials = snowMaterials ?? Array.Empty<Material>();
+            _mountainSnowMaterials = mountainSnowMaterials ?? Array.Empty<Material>();
         }
 
         private void Awake()
@@ -127,43 +138,64 @@ namespace GoldTon.World
         {
             // Shared material assets are edited in place while it snows; restore their authoring colours when the
             // scene unloads so editor PlayMode tests and a second scene load start from clean values.
-            if (_snowMaterials == null || _snowOriginalColors == null || _snowOriginalColors.Length != _snowMaterials.Length)
+            RestoreMaterials(_snowMaterials, _snowOriginalColors);
+            RestoreMaterials(_mountainSnowMaterials, _mountainOriginalColors);
+        }
+
+        private static void RestoreMaterials(Material[] materials, Color[] originals)
+        {
+            if (materials == null || originals == null || originals.Length != materials.Length)
             {
                 return;
             }
 
-            for (int i = 0; i < _snowMaterials.Length; i++)
+            for (int i = 0; i < materials.Length; i++)
             {
-                Material material = _snowMaterials[i];
+                Material material = materials[i];
                 if (material == null)
                 {
                     continue;
                 }
 
-                material.SetColor("_BaseColor", _snowOriginalColors[i]);
-                material.SetColor("_Color", _snowOriginalColors[i]);
+                material.SetColor("_BaseColor", originals[i]);
+                material.SetColor("_Color", originals[i]);
             }
         }
 
         private void CacheSnowColors()
         {
             _snowMaterials = _snowMaterials ?? Array.Empty<Material>();
-            _snowOriginalColors = new Color[_snowMaterials.Length];
-            for (int i = 0; i < _snowMaterials.Length; i++)
+            _mountainSnowMaterials = _mountainSnowMaterials ?? Array.Empty<Material>();
+            _snowOriginalColors = CacheColors(_snowMaterials);
+            _mountainOriginalColors = CacheColors(_mountainSnowMaterials);
+        }
+
+        private static Color[] CacheColors(Material[] materials)
+        {
+            var colors = new Color[materials.Length];
+            for (int i = 0; i < materials.Length; i++)
             {
-                Material material = _snowMaterials[i];
+                Material material = materials[i];
                 if (material == null)
                 {
                     continue;
                 }
 
-                _snowOriginalColors[i] = material.HasProperty("_BaseColor") ? material.GetColor("_BaseColor")
+                colors[i] = material.HasProperty("_BaseColor") ? material.GetColor("_BaseColor")
                     : material.HasProperty("_Color") ? material.GetColor("_Color") : Color.white;
             }
+
+            return colors;
         }
 
         private void UpdateSnowCover(float dt)
         {
+            if (_session == null)
+            {
+                _session = UnityEngine.Object.FindAnyObjectByType<GameSession>();
+            }
+
+            _mountainSheltered = IsShelteredByMountain();
             if (_snow > 0.2f)
             {
                 _snowCover = Mathf.MoveTowards(_snowCover, 1f, dt * Mathf.Max(0.25f, _snow) / SnowFillSeconds);
@@ -175,30 +207,59 @@ namespace GoldTon.World
                 _snowCover = Mathf.MoveTowards(_snowCover, 0f, dt / meltSeconds);
             }
 
-            if (Mathf.Abs(_snowCover - _appliedSnowCover) > 0.0004f)
+            if (Mathf.Abs(_snowCover - _appliedSnowCover) > 0.0004f || _mountainSheltered != _appliedMountainSheltered)
             {
                 ApplySnowVisuals();
             }
         }
 
+        /// <summary>
+        /// Snow only covers the open mountain surface: when the player is inside a cave (a mountain collider overhead),
+        /// the mountain's inner walls/ceiling must not whiten. Open-air ground/meadow/trees stay snowy.
+        /// </summary>
+        private bool IsShelteredByMountain()
+        {
+            Camera cam = _session != null ? _session.PlayerCamera : null;
+            if (cam == null)
+            {
+                return false;
+            }
+
+            Vector3 origin = cam.transform.position + (Vector3.up * 0.12f);
+            if (!Physics.Raycast(origin, Vector3.up, out RaycastHit hit, 64f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            {
+                return false;
+            }
+
+            return hit.collider != null && hit.collider.GetComponentInParent<MountainView>() != null;
+        }
+
         private void ApplySnowVisuals()
         {
             _appliedSnowCover = _snowCover;
-            if (_snowMaterials == null || _snowOriginalColors == null || _snowOriginalColors.Length != _snowMaterials.Length)
+            _appliedMountainSheltered = _mountainSheltered;
+            float blend = Smooth01(_snowCover) * 36f / 40f; // 0.90: close to snow white while keeping a hint of the hue
+            ApplySnowToMaterials(_snowMaterials, _snowOriginalColors, blend);
+            // Inside a cave the mountain's rock/turf keeps its natural colours; outside it gets the same snow cover.
+            ApplySnowToMaterials(_mountainSnowMaterials, _mountainOriginalColors, _mountainSheltered ? 0f : blend);
+        }
+
+        private static void ApplySnowToMaterials(Material[] materials, Color[] originals, float blend)
+        {
+            if (materials == null || originals == null || originals.Length != materials.Length)
             {
                 return;
             }
 
-            float blend = Smooth01(_snowCover) * 0.92f;
-            for (int i = 0; i < _snowMaterials.Length; i++)
+            for (int i = 0; i < materials.Length; i++)
             {
-                Material material = _snowMaterials[i];
+                Material material = materials[i];
                 if (material == null)
                 {
                     continue;
                 }
 
-                Color original = _snowOriginalColors[i];
+                Color original = originals[i];
                 Color color = Color.Lerp(original, new Color(SnowTint.r, SnowTint.g, SnowTint.b, original.a), blend);
                 material.SetColor("_BaseColor", color);
                 material.SetColor("_Color", color);
@@ -491,6 +552,7 @@ namespace GoldTon.World
                 if (_lightningTimer <= 0f)
                 {
                     _flash = 0.30f;
+                    LightningCount++;
                     _lightningTimer = 2.6f + ((float)_rng.NextDouble() * 4.2f);
                 }
             }

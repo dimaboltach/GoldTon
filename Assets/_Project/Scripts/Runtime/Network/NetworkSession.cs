@@ -482,14 +482,25 @@ namespace GoldTon.Network
                     {
                         // Host is authoritative: apply the client's strike to its own grid; GameSession.Strike then
                         // broadcasts the applied DIG event to every client through OnLocalStrikeApplied.
-                        _session.Strike(req.Center, req.Radius, req.Power, (ToolId)req.Tool, req.Heavy, req.Explosion);
+                        _session.Strike(req.Center, req.Radius, req.Power, (ToolId)req.Tool, req.Heavy, req.Explosion, sender);
                     }
 
                     break;
                 case "DIG":
                     if (_isClient && _joined && _session != null && parts.Length >= 10 && TryParseDig(parts, 2, out DigRequest applied))
                     {
-                        _session.ApplyNetworkDig(applied.Center, applied.Radius, applied.Power, (ToolId)applied.Tool, applied.Heavy, applied.Explosion);
+                        int ownerId = int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedOwner) ? parsedOwner : 0;
+                        _session.ApplyNetworkDig(applied.Center, applied.Radius, applied.Power, (ToolId)applied.Tool, applied.Heavy, applied.Explosion, ownerId);
+                    }
+
+                    break;
+                case "CRUSH":
+                    if (_isHost && _session != null && parts.Length >= 3
+                        && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int crushedPieces)
+                        && long.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out long crushedGoldDg))
+                    {
+                        _session.NetHostHandleCrush(crushedPieces, crushedGoldDg);
+                        SendHostStateIfChanged(true);
                     }
 
                     break;
@@ -676,7 +687,7 @@ namespace GoldTon.Network
         }
 
         /// <summary>Called by GameSession after the host applied any strike (its own or a client request).</summary>
-        public void OnLocalStrikeApplied(Vector3 center, float radius, float power, ToolId tool, bool heavy, bool explosion)
+        public void OnLocalStrikeApplied(Vector3 center, float radius, float power, ToolId tool, bool heavy, bool explosion, int ownerId = 0)
         {
             if (!_isHost || _peers.Count == 0)
             {
@@ -684,7 +695,7 @@ namespace GoldTon.Network
             }
 
             var culture = CultureInfo.InvariantCulture;
-            string line = "DIG|0|" + center.x.ToString("0.000", culture) + "|" + center.y.ToString("0.000", culture) + "|" + center.z.ToString("0.000", culture)
+            string line = "DIG|" + Mathf.Max(0, ownerId).ToString(culture) + "|" + center.x.ToString("0.000", culture) + "|" + center.y.ToString("0.000", culture) + "|" + center.z.ToString("0.000", culture)
                 + "|" + radius.ToString("0.000", culture) + "|" + power.ToString("0.000", culture) + "|" + ((int)tool).ToString(culture)
                 + "|" + (heavy ? "1" : "0") + "|" + (explosion ? "1" : "0");
             BroadcastFromHost(-1, line);
@@ -718,6 +729,17 @@ namespace GoldTon.Network
         public void SendResetSkillsRequest()
         {
             SendToHost("RESET");
+        }
+
+        /// <summary>Client: tells the host how much gold was just crushed from this client's own backpack.</summary>
+        public void SendCrushContribution(int pieces, long goldDg)
+        {
+            if (goldDg <= 0L)
+            {
+                return;
+            }
+
+            SendToHost("CRUSH|" + Mathf.Max(0, pieces).ToString(CultureInfo.InvariantCulture) + "|" + goldDg.ToString(CultureInfo.InvariantCulture));
         }
 
         public void NotifyLocalStateChanged()

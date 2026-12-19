@@ -876,6 +876,101 @@ namespace GoldTon.Tests.PlayMode
         }
 
         [UnityTest]
+        public IEnumerator Snowfall_DoesNotWhitenMountainInterior_WhenStandingInCave()
+        {
+            yield return null;
+            WeatherView weather = _session.Weather;
+            NuggetView nugget = _session.Nuggets[0];
+            Vector3 p = nugget.transform.position;
+            PlacePlayerInCaveForTest(new Vector3(p.x, p.y - 0.3f, p.z - 1.6f));
+            yield return null;
+            yield return null;
+
+            Material rock = null;
+            foreach (Renderer renderer in _session.Mountain.GetComponentsInChildren<Renderer>(true))
+            {
+                foreach (Material material in renderer.sharedMaterials)
+                {
+                    if (material != null && material.name.StartsWith("RockSoil"))
+                    {
+                        rock = material;
+                        break;
+                    }
+                }
+
+                if (rock != null) break;
+            }
+
+            Assert.That(rock, Is.Not.Null, "The mountain rock material must exist.");
+            Color rockBefore = rock.GetColor("_BaseColor");
+            Material grass = GameObject.Find("PlayGround").GetComponent<Renderer>().sharedMaterial;
+            Color grassBefore = grass.GetColor("_BaseColor");
+
+            weather.SetWeather(WeatherKind.Snow);
+            float deadline = Time.realtimeSinceStartup + 4.2f;
+            while (Time.realtimeSinceStartup < deadline)
+            {
+                yield return null;
+            }
+
+            Assert.That(weather.IsMountainSheltered, Is.True, "Standing in a cave under the mountain is detected as sheltered.");
+            Assert.That(weather.SnowCover, Is.GreaterThan(0.08f), "Snow still accumulates outside while the player is in the cave.");
+            Color rockAfter = rock.GetColor("_BaseColor");
+            Color grassAfter = grass.GetColor("_BaseColor");
+            Assert.That(rockAfter.r, Is.EqualTo(rockBefore.r).Within(0.001f), "Mountain rock inside the cave must not be whitened by snow.");
+            Assert.That(rockAfter.g, Is.EqualTo(rockBefore.g).Within(0.001f));
+            Assert.That(grassAfter.g, Is.GreaterThan(grassBefore.g + 0.01f), "Open-air ground still gets snowy white.");
+        }
+
+        private void PlacePlayerInCaveForTest(Vector3 feet)
+        {
+            _walker.RestorePose(feet, 0f, 0f);
+            Physics.SyncTransforms();
+        }
+
+        [UnityTest]
+        public IEnumerator WeatherAudio_PlaysDistinctSounds_ForSnowClearHailRainAndThunderstorm()
+        {
+            yield return null;
+            var audio = Object.FindAnyObjectByType<GoldTon.Audio.StageAudio>();
+            WeatherView weather = _session.Weather;
+            Assert.That(audio, Is.Not.Null);
+            Assert.That(audio.RainClip, Is.Not.Null, "New rain loop must be wired.");
+            Assert.That(audio.RainClip.length, Is.GreaterThan(30f));
+            Assert.That(audio.HailClip, Is.Not.Null, "Hail loop must be wired.");
+            Assert.That(audio.BirdsClip, Is.Not.Null, "Birds loop must be wired.");
+            Assert.That(audio.WindClip, Is.Not.Null, "Snow/wind loop must be wired.");
+            Assert.That(audio.ThunderClipCount, Is.EqualTo(3), "Three thunder one-shots for thunderstorms.");
+
+            // Start from the default Clear weather: birds chirp, no rain and no wind bed.
+            float deadline = Time.realtimeSinceStartup + 1.8f;
+            while (Time.realtimeSinceStartup < deadline) yield return null;
+            Assert.That(audio.BirdsLoopVolume, Is.GreaterThan(0.2f), "Clear weather plays birds.");
+            Assert.That(audio.WindLoopVolume, Is.LessThan(0.02f), "No wind bed in clear weather.");
+            Assert.That(audio.RainLoopVolume, Is.LessThan(0.01f), "No rain loop in clear weather.");
+
+            weather.SetWeather(WeatherKind.Snow);
+            deadline = Time.realtimeSinceStartup + 3.4f;
+            while (Time.realtimeSinceStartup < deadline) yield return null;
+            Assert.That(audio.WindLoopVolume, Is.GreaterThan(0.15f), "Snow plays cold wind, not rain.");
+            Assert.That(audio.RainLoopVolume, Is.LessThan(0.01f), "The rain loop must stay silent while it snows.");
+            Assert.That(audio.BirdsLoopVolume, Is.LessThan(0.03f), "Birds fade out when snow starts.");
+
+            weather.SetWeather(WeatherKind.Hail);
+            deadline = Time.realtimeSinceStartup + 2.2f;
+            while (Time.realtimeSinceStartup < deadline) yield return null;
+            Assert.That(audio.HailLoopVolume, Is.GreaterThan(0.08f), "Hail weather plays its own hail-pellet loop.");
+            Assert.That(audio.RainLoopVolume, Is.LessThan(0.02f), "Hail has no rain loop.");
+
+            weather.SetWeather(WeatherKind.Storm);
+            int thunderBefore = audio.ThunderPlayedCount;
+            deadline = Time.realtimeSinceStartup + 8f;
+            while (Time.realtimeSinceStartup < deadline && audio.ThunderPlayedCount == thunderBefore) yield return null;
+            Assert.That(audio.ThunderPlayedCount, Is.GreaterThan(thunderBefore), "Thunderstorm lightning triggers a thunder clip.");
+            Assert.That(audio.RainLoopVolume, Is.GreaterThan(0.10f), "Thunderstorm also plays the rain loop.");
+        }
+
+        [UnityTest]
         public IEnumerator FirstPersonTools_UseDepthClearedViewModelCamera_AndCastNoShadows()
         {
             yield return null;

@@ -16,6 +16,8 @@ namespace GoldTon.World
 
         public bool IsCollected { get; private set; }
 
+        public bool IsHighlighted => _isHighlighted;
+
         public void Configure(int index, Material highlightMaterial)
         {
             _index = index;

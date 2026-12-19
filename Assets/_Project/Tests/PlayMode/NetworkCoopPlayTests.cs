@@ -174,6 +174,7 @@ namespace GoldTon.Tests.PlayMode
             float surface = grid.GetSurfaceY(2.5f, 3.0f);
             Vector3 target = new Vector3(2.5f, surface - 0.25f, 3.0f);
             int blocksBefore = grid.BlocksBroken;
+            int hostBackpackBefore = _session.BackpackCount;
             string request = "DIGREQ|" + F(target.x) + "|" + F(target.y) + "|" + F(target.z) + "|0.500|4.000|1|0|0";
             _writer.WriteLine(request);
             string digLine = null;
@@ -195,6 +196,7 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(digLine, Is.Not.Null, "The host broadcasts the applied DIG event back to clients.");
             string[] digParts = digLine.Split('|');
             Assert.That(digParts.Length, Is.GreaterThanOrEqualTo(10));
+            Assert.That(digParts[1], Is.EqualTo("1"), "The DIG event is addressed to client #1 (its own backpack receives the ore).");
             Assert.That(float.Parse(digParts[3], CultureInfo.InvariantCulture), Is.EqualTo(target.y).Within(0.01f));
 
             // The shared backpack/progress changed on the host and the updated STATE is streamed to the client.
@@ -213,8 +215,23 @@ namespace GoldTon.Tests.PlayMode
                 yield return null;
             }
 
-            Assert.That(gotUpdatedState, Is.True, "Host keeps streaming the updated shared state (gold kg, money, backpack).");
-            Assert.That(_session.BackpackCount, Is.GreaterThan(0), "Dug ore went into the host's shared backpack.");
+            Assert.That(gotUpdatedState, Is.True, "Host keeps streaming the updated shared state (gold kg, money, upgrades).");
+            Assert.That(_session.BackpackCount, Is.EqualTo(hostBackpackBefore), "Ore from the client's strike goes to the client's own backpack, not the host's.");
+
+            // The client crushes its own backpack locally and reports the result (CRUSH): the host credits shared gold/coins.
+            long goldBeforeCrush = _session.TotalGoldDg;
+            long coinsBeforeCrush = _session.Coins;
+            long shippedBeforeCrush = _session.ShippedGoldDg;
+            _writer.WriteLine("CRUSH|12|2000");
+            deadline = Time.realtimeSinceStartup + 4f;
+            while (Time.realtimeSinceStartup < deadline && _session.ShippedGoldDg < shippedBeforeCrush + 2000L)
+            {
+                yield return null;
+            }
+
+            Assert.That(_session.ShippedGoldDg, Is.GreaterThanOrEqualTo(shippedBeforeCrush + 2000L), "A client's crushed gold is credited to the shared shipped total.");
+            Assert.That(_session.TotalGoldDg, Is.GreaterThanOrEqualTo(goldBeforeCrush + 2000L));
+            Assert.That(_session.Coins, Is.GreaterThanOrEqualTo(coinsBeforeCrush + 200L), "Crushing 2 000 dg pays 200 shared coins.");
 
             // The client leaves: host removes the peer and its avatar, and can host again later.
             _writer.Dispose();
@@ -246,21 +263,27 @@ namespace GoldTon.Tests.PlayMode
                 "123450", "6789", "450000", "37", "1234", "2600", "7", "6", "2", "1000", "3", "7",
                 "42", "12345", "3", "1", "2", "25", "6", "0"
             };
-            // 12 upgrade cards: pick = 2, shovel = 1, sense = 1 (card 10).
-            fields.AddRange(new[] { "2", "1", "0", "0", "0", "0", "0", "0", "0", "0", "1", "0" });
+            // 14 upgrade cards: pick = 2, shovel = 1, sense = 1 (card 10), jump = 0, run = 0.
+            fields.AddRange(new[] { "2", "1", "0", "0", "0", "0", "0", "0", "0", "0", "1", "0", "0", "0" });
             // 15 skill ranks: Хват = 1, crown of the «Руки» branch (index 4) = 1.
             fields.AddRange(new[] { "1", "0", "0", "0", "1", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0" });
             fields.AddRange(new[] { "1", "0", "0" }); // godRestored, finaleSeen, crushing
             string payload = string.Join("|", fields);
+            // Client's own backpack must stay local (the host's STATE backpack fields 37/1234 are ignored).
+            _session.QaAddOre(4, 500L);
             _session.NetApplyState(payload);
             Assert.That(_session.TotalGoldDg, Is.EqualTo(123450L), "Gold total is mirrored in dg (12,345 kg).");
             Assert.That(_session.Coins, Is.EqualTo(6789L), "Money is mirrored separately from gold.");
             Assert.That(_session.ShippedGoldDg, Is.EqualTo(450000L));
-            Assert.That(_session.BackpackCount, Is.EqualTo(37));
+            Assert.That(_session.BackpackCount, Is.EqualTo(4), "The client's own backpack is local and is not overwritten by the host's STATE.");
+            Assert.That(_session.BackpackGoldDg, Is.EqualTo(500L), "The client's own backpack ore value stays local.");
             Assert.That(_session.Progression.Level, Is.EqualTo(7));
             Assert.That(_session.Progression.GetUpgradeLevel(0), Is.EqualTo(2));
             Assert.That(_session.Progression.GetUpgradeLevel(10), Is.EqualTo(1));
-            Assert.That(_session.Progression.GetSkillRank(4), Is.EqualTo(1), "Crown learned on the host is mirrored on the client.");
+            Assert.That(_session.Progression.GetUpgradeLevel(13), Is.EqualTo(0), "14-card layout: the run card index stays aligned.");
+            Assert.That(_session.Progression.GetSkillRank(4), Is.EqualTo(1), "Crown learned on the host is mirrored on the client (skills parsed after 14 upgrade cards).");
+            Assert.That(_session.GodRestored, Is.True, "Flags are parsed after 14 upgrade cards and 15 skills.");
+            Assert.That(_session.FinaleSeen, Is.False);
             Assert.That(_session.Goals.ActiveIndex, Is.EqualTo(3));
             Assert.That(_session.Goals.IsCompleted(0) && _session.Goals.IsCompleted(1) && _session.Goals.IsCompleted(2), Is.True);
             Assert.That(_session.Goals.IsCompleted(3), Is.False);

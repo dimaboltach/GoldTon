@@ -1,0 +1,5 @@
+Thunder one-shots (Freesound, all CC0 1.0 Universal - https://creativecommons.org/publicdomain/zero/1.0/):
+- thunder_1.ogg: saha213131 - "thunder11" (sound 696550) - https://freesound.org/people/saha213131/sounds/696550/
+- thunder_2.ogg: loganzsound - "Closeup Thunder Strike 01" (sound 840628) - https://freesound.org/people/loganzsound/sounds/840628/
+- thunder_3.ogg: Littlebrojay - "long thunder edited.wav" (sound 195436) - https://freesound.org/people/Littlebrojay/sounds/195436/
+Each is the hq OGG preview, level-matched and soft-limited for in-game thunder during a thunderstorm (no rain added).

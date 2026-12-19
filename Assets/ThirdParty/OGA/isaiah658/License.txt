@@ -1,0 +1,6 @@
+isaiah658 - "Ambient Bird Sounds" (OpenGameArt)
+Source: https://opengameart.org/content/ambient-bird-sounds
+License: CC0 1.0 Universal (Public Domain Dedication) - https://creativecommons.org/publicdomain/zero/1.0/
+
+Original: birds-isaiah658.ogg (30.7 s), renamed to birds_ambient.ogg, unchanged.
+Used for clear / partly cloudy weather ambience.

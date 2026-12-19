@@ -1,0 +1,6 @@
+heklei - "Hail_2" (Freesound, sound 842650)
+Source: https://freesound.org/people/heklei/sounds/842650/
+License: CC0 1.0 Universal (Public Domain Dedication) - https://creativecommons.org/publicdomain/zero/1.0/
+
+Original: 38.47 s hail recording (hq OGG preview). Used here: hail_loop.ogg - 34 s loop with 2-second crossfade,
+soft-limited and level-matched for the hail weather ambience.

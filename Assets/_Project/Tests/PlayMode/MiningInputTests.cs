@@ -232,6 +232,34 @@ namespace GoldTon.Tests.PlayMode
         }
 
         [UnityTest]
+        public IEnumerator ToolAimedAtPickup_ShowsTakeHandsHint_AndHighlightsThePickup()
+        {
+            yield return PressKey(Key.Digit2);
+            Assert.That(_session.SelectedTool, Is.EqualTo(ToolId.Pick), "Digit 2 selects the pick.");
+
+            NuggetView nugget = _session.Nuggets[0];
+            Vector3 nuggetPosition = nugget.transform.position;
+            PlacePlayerLookingAt(new Vector3(nuggetPosition.x, nuggetPosition.y - 0.3f, nuggetPosition.z - 1.6f), nuggetPosition);
+            yield return null;
+            yield return null;
+
+            HudState aim = _session.CurrentHudState;
+            Assert.That(aim.HintRows.Count, Is.GreaterThan(0), "Aiming at a pickup with a tool shows a hint instead of silence.");
+            Assert.That(aim.HintRows[0].Segments[0].Key, Is.EqualTo("1"), "The hint points at the hands slot (key 1).");
+            Assert.That(aim.HintRows[0].Segments[0].Text, Does.Contain("взять руки"), "The player is told to use bare hands to pick the item up.");
+            Assert.That(nugget.IsHighlighted, Is.True, "The aimed pickup itself is highlighted even while a tool is selected.");
+
+            yield return PressKey(Key.Digit1);
+            Assert.That(_session.SelectedTool, Is.EqualTo(ToolId.Hands));
+            yield return null;
+            yield return null;
+            aim = _session.CurrentHudState;
+            Assert.That(aim.IsHandCursorVisible, Is.True);
+            Assert.That(aim.HintRows[0].Segments[0].Text, Is.EqualTo("Подобрать самородок"));
+            Assert.That(nugget.IsHighlighted, Is.True, "The pickup stays highlighted when switching to bare hands.");
+        }
+
+        [UnityTest]
         public IEnumerator Dynamite_PlacesCharge_Explodes_AndEntersCooldown()
         {
             // Buy the dynamite card (1200 dg): tools after the pick unlock through the upgrade menu.

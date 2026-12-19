@@ -1,7 +1,0 @@
-Ylmir - "Rain (loopable)" (OpenGameArt)
-Source: https://opengameart.org/content/rain-loopable
-License: CC0 1.0 Universal (Public Domain Dedication) - https://creativecommons.org/publicdomain/zero/1.0/
-
-The download contains four loopable rain recordings (1.ogg, 2.ogg, 3.ogg, 4.ogg).
-This project uses 3.ogg (45.00 s, 44.1 kHz stereo Vorbis), renamed to rain_loop.ogg.
-No attribution is required under CC0; the author and source are credited in Docs/CREDITS.md.

@@ -18,6 +18,8 @@ namespace GoldTon.World
 
         public bool IsCollected { get; private set; }
 
+        public bool IsHighlighted => _isHighlighted;
+
         public void Configure(long goldDg)
         {
             _goldDg = goldDg;
