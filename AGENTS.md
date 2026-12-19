@@ -332,6 +332,14 @@ project-specific instruction wins; call out the override when it matters.
   при входе; `T` → `GameSession.RequestCycleWeather` (клиент `WEATHERCYCLE` → `NetHostHandleWeatherCycle` → `NotifyHostWeatherChanged`),
   `CycleWeather` на клиенте заблокирован, автосмена только на хосте. EditMode 25/25, PlayMode 34/34; Release/Pilot v2.19.0; архив
   `Builds/GoldTon-v2.19.0-win64.zip`.
+- **«Сердце горы» v2.20 (20.12.2026):** удаление факелов/лестниц при наводке. `PlayerTools.FindPlaceableAim` (луч против отрезка
+  факела ≤0,30 м / плоскости лестницы в пределах направляющих; `RayToSegmentDistance`), подсвеченная кнопка `HudHintKind.Warning`
+  «E — Удалить факел/лестницу» (`HudDraft.SetRemoveRow`), E → `GameSession.TryRemoveTorch/TryRemoveLadder`; клиент шлёт
+  `DELTORCH|px|py|pz` / `DELLADDER|…` → хост `NetHostHandleTorchRemove/NetHostHandleLadderRemove` (поиск ближайшего в радиусе
+  0,45/0,60 м) → broadcast `TORCHGONE|`/`LADDERGONE|` (`OnLocalTorchRemoved/OnLocalLadderRemoved`) → клиенты
+  `ApplyNetworkTorchRemoved/ApplyNetworkLadderRemoved`; при цели E не открывает магазин/дробилку. Тесты:
+  `PlaceableAim_ShowsHighlightedRemoveButton_AndERemovesTorchAndLadder`, loopback `DELTORCH/DELLADDER` → `TORCHGONE/LADDERGONE`.
+  EditMode 25/25, PlayMode 35/35; Release/Pilot v2.20.0; архив `Builds/GoldTon-v2.20.0-win64.zip`.
 - **Открытые вопросы к человеку:** принять пивот и допущения (размеры горы и
   баланс ≈160 кг, 10 целей, 11 карточек, формулировки «Фонарь»/«Крепкая
   обувь», езда по пещерам, звуки прежние); что дальше — визуальный/звуковой

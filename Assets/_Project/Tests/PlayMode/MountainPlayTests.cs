@@ -1166,6 +1166,47 @@ namespace GoldTon.Tests.PlayMode
         }
 
         [UnityTest]
+        public IEnumerator PlaceableAim_ShowsHighlightedRemoveButton_AndERemovesTorchAndLadder()
+        {
+            yield return null;
+            Vector3 feet = new Vector3(0.5f, 0.06f, -21.5f);
+            Vector3 torchPosition = new Vector3(0.5f, 0.02f, -19.5f);
+            Assert.That(_session.TryPlaceTorch(torchPosition, Vector3.up), Is.True);
+            Vector3 cameraPosition = feet + new Vector3(0f, _session.Balance.EyeHeight, 0f);
+            Vector3 torchTarget = torchPosition + (Vector3.up * 0.45f);
+            Vector3 direction = (torchTarget - cameraPosition).normalized;
+            float yaw = Mathf.Atan2(direction.x, direction.z) * Mathf.Rad2Deg;
+            float pitchDown = -Mathf.Asin(Mathf.Clamp(direction.y, -1f, 1f)) * Mathf.Rad2Deg;
+            _walker.RestorePose(feet, yaw, pitchDown);
+            Physics.SyncTransforms();
+            yield return null;
+            yield return null;
+
+            HudState aim = _session.CurrentHudState;
+            Assert.That(aim.HintKind, Is.EqualTo(HudHintKind.Warning), "The remove button is highlighted while aiming at a torch.");
+            Assert.That(aim.HintRows.Count, Is.GreaterThan(0));
+            Assert.That(aim.HintRows[0].Segments[0].Key, Is.EqualTo("E"));
+            Assert.That(aim.HintRows[0].Segments[0].Text, Is.EqualTo("Удалить факел"));
+            yield return PressKey(Key.E);
+            yield return null;
+            Assert.That(_session.TorchCount, Is.EqualTo(0), "Pressing E while aiming at a torch removes it.");
+
+            Assert.That(_session.TryPlaceLadder(torchPosition, Vector3.back), Is.True);
+            _walker.RestorePose(feet, 0f, 0f);
+            Physics.SyncTransforms();
+            yield return null;
+            yield return null;
+            aim = _session.CurrentHudState;
+            Assert.That(aim.HintKind, Is.EqualTo(HudHintKind.Warning), "The remove button is highlighted while aiming at a ladder.");
+            Assert.That(aim.HintRows.Count, Is.GreaterThan(0));
+            Assert.That(aim.HintRows[0].Segments[0].Key, Is.EqualTo("E"));
+            Assert.That(aim.HintRows[0].Segments[0].Text, Is.EqualTo("Удалить лестницу"));
+            yield return PressKey(Key.E);
+            yield return null;
+            Assert.That(_session.LadderCount, Is.EqualTo(0), "Pressing E while aiming at a ladder removes it.");
+        }
+
+        [UnityTest]
         public IEnumerator Placeables_SurviveSaveAndReload()
         {
             yield return null;

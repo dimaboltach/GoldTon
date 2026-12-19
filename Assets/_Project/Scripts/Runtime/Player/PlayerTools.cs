@@ -65,6 +65,14 @@ namespace GoldTon.Player
                 Rows.Add(new HudHintRow(HudHintSegment.PlainText(text)));
             }
 
+            /// <summary>Highlighted action button (warning/accent colour) with a keycap, e.g. «E — Удалить факел».</summary>
+            public void SetRemoveRow(HudHintRow row)
+            {
+                ClearHint();
+                HintKind = HudHintKind.Warning;
+                Rows.Add(row);
+            }
+
             public HudState ToState()
             {
                 return new HudState(IsHand, IsRing, RingProgress, false, HintKind, null, null, null, -1f, Rows.ToArray());
@@ -237,12 +245,47 @@ namespace GoldTon.Player
             }
 
             HandleHotkeys(deltaTime);
-            TickCrusher();
-            TickMerchant();
             TickMagnet();
 
             AimInfo aim = ResolveAim();
             UpdateAimHighlight(aim);
+
+            // Feedback 20.12.2026: aiming at a placed torch/ladder highlights the «E — Удалить факел/лестницу» button;
+            // pressing E removes that object (shared for everyone in co-op via the host).
+            FindPlaceableAim(out TorchLight aimTorch, out LadderView aimLadder);
+            if (aimTorch != null || aimLadder != null)
+            {
+                _nearCrusher = false;
+                _nearMerchant = false;
+                _pickupTarget = null;
+                _pickupProgressSeconds = 0f;
+                _cycleTimer = 0f;
+                CancelPickCharge();
+                if (_viewTools != null)
+                {
+                    _viewTools.ChargeProgress = 0f;
+                }
+
+                _draft.Reset();
+                _draft.SetRemoveRow(new HudHintRow(HudHintSegment.KeyText("E", aimTorch != null ? "Удалить факел" : "Удалить лестницу")));
+                if (_interactAction != null && _interactAction.WasPressedThisFrame())
+                {
+                    if (aimTorch != null)
+                    {
+                        _session.TryRemoveTorch(aimTorch);
+                    }
+                    else if (aimLadder != null)
+                    {
+                        _session.TryRemoveLadder(aimLadder);
+                    }
+                }
+
+                Report();
+                return;
+            }
+
+            TickCrusher();
+            TickMerchant();
             if (_session.SelectedTool != ToolId.Hands && (aim.Nugget != null || aim.Artifact != null))
             {
                 // Feedback 20.12.2026: finding/nugget aimed at with a tool was silent ("выберите 2–7") — tell the
@@ -426,6 +469,117 @@ namespace GoldTon.Player
             {
                 _session.TryStartCrushing();
             }
+        }
+
+        /// <summary>
+        /// Geometric aim test against placed torches and ladders (they have no colliders, so they never block movement
+        /// or digging). A torch is hit when the crosshair ray passes within 0.30 m of its handle/flame; a ladder when the
+        /// ray crosses the ladder plane inside its rails/rungs, within 4 m.
+        /// </summary>
+        private void FindPlaceableAim(out TorchLight targetTorch, out LadderView targetLadder)
+        {
+            targetTorch = null;
+            targetLadder = null;
+            if (_camera == null || _session == null)
+            {
+                return;
+            }
+
+            const float maxRange = 4.0f;
+            Ray ray = new Ray(_camera.transform.position, _camera.transform.forward);
+            float best = float.MaxValue;
+
+            var torches = _session.Torches;
+            for (int i = 0; i < torches.Count; i++)
+            {
+                TorchLight torch = torches[i];
+                if (torch == null)
+                {
+                    continue;
+                }
+
+                Vector3 basePoint = torch.transform.position + (torch.transform.up * 0.06f);
+                Vector3 tipPoint = torch.transform.position + (torch.transform.up * 0.78f);
+                float distance = RayToSegmentDistance(ray, basePoint, tipPoint, maxRange, out float along);
+                if (along < 0.20f || along > maxRange || distance > 0.30f)
+                {
+                    continue;
+                }
+
+                if (along < best)
+                {
+                    best = along;
+                    targetTorch = torch;
+                    targetLadder = null;
+                }
+            }
+
+            var ladders = _session.Ladders;
+            for (int i = 0; i < ladders.Count; i++)
+            {
+                LadderView ladder = ladders[i];
+                if (ladder == null)
+                {
+                    continue;
+                }
+
+                Vector3 localOrigin = ladder.ToLocal(ray.origin);
+                Vector3 localDir = ladder.transform.InverseTransformDirection(ray.direction);
+                if (Mathf.Abs(localDir.z) < 0.0005f)
+                {
+                    continue;
+                }
+
+                float t = (0.10f - localOrigin.z) / localDir.z;
+                if (t < 0.25f || t > maxRange)
+                {
+                    continue;
+                }
+
+                Vector3 hit = localOrigin + (localDir * t);
+                if (Mathf.Abs(hit.x) > 0.42f || hit.y < -0.10f || hit.y > ladder.Height + 0.15f)
+                {
+                    continue;
+                }
+
+                if (t < best)
+                {
+                    best = t;
+                    targetLadder = ladder;
+                    targetTorch = null;
+                }
+            }
+        }
+
+        private static float RayToSegmentDistance(Ray ray, Vector3 a, Vector3 b, float maxRayDistance, out float rayAlong)
+        {
+            Vector3 u = ray.direction.normalized;
+            Vector3 v = b - a;
+            Vector3 w = ray.origin - a;
+            float aa = Vector3.Dot(u, u);
+            float bb = Vector3.Dot(u, v);
+            float cc = Vector3.Dot(v, v);
+            float dd = Vector3.Dot(u, w);
+            float ee = Vector3.Dot(v, w);
+            float denom = (aa * cc) - (bb * bb);
+            float s;
+            float t;
+            if (Mathf.Abs(denom) < 1e-6f)
+            {
+                s = 0f;
+                t = Mathf.Clamp01(ee / Mathf.Max(1e-6f, cc));
+                s = Mathf.Clamp(((bb * t) - dd) / aa, 0f, maxRayDistance);
+            }
+            else
+            {
+                s = Mathf.Clamp(((bb * ee) - (cc * dd)) / denom, 0f, maxRayDistance);
+                t = Mathf.Clamp01(((aa * ee) - (bb * dd)) / denom);
+            }
+
+            rayAlong = s;
+            Vector3 pRay = ray.origin + (u * s);
+            Vector3 pSeg = a + (v * t);
+            return Vector3.Distance(pRay, pSeg);
         }
 
         private void ApplyCrusherHint()

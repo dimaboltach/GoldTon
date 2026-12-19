@@ -526,6 +526,34 @@ namespace GoldTon.Network
                     }
 
                     break;
+                case "DELTORCH":
+                    if (_isHost && _session != null && sender >= 0 && TryParseVec3(parts, 1, out Vector3 delTorchPos))
+                    {
+                        _session.NetHostHandleTorchRemove(delTorchPos);
+                    }
+
+                    break;
+                case "DELLADDER":
+                    if (_isHost && _session != null && sender >= 0 && TryParseVec3(parts, 1, out Vector3 delLadderPos))
+                    {
+                        _session.NetHostHandleLadderRemove(delLadderPos);
+                    }
+
+                    break;
+                case "TORCHGONE":
+                    if (_isClient && _joined && _session != null && TryParseVec3(parts, 1, out Vector3 goneTorchPos))
+                    {
+                        _session.ApplyNetworkTorchRemoved(goneTorchPos);
+                    }
+
+                    break;
+                case "LADDERGONE":
+                    if (_isClient && _joined && _session != null && TryParseVec3(parts, 1, out Vector3 goneLadderPos))
+                    {
+                        _session.ApplyNetworkLadderRemoved(goneLadderPos);
+                    }
+
+                    break;
                 case "TORCHREQ":
                     if (_isHost && _session != null && sender >= 0 && TryParsePlaceable(parts, 1, out Vector3 torchReqPos, out Vector3 torchReqNormal))
                     {
@@ -707,8 +735,29 @@ namespace GoldTon.Network
         private static string FormatPlaceable(Vector3 position, Vector3 normal)
         {
             var culture = CultureInfo.InvariantCulture;
-            return position.x.ToString("0.000", culture) + "|" + position.y.ToString("0.000", culture) + "|" + position.z.ToString("0.000", culture)
-                + "|" + normal.x.ToString("0.000", culture) + "|" + normal.y.ToString("0.000", culture) + "|" + normal.z.ToString("0.000", culture);
+            return FormatVec3(position) + "|" + normal.x.ToString("0.000", culture) + "|" + normal.y.ToString("0.000", culture) + "|" + normal.z.ToString("0.000", culture);
+        }
+
+        private static string FormatVec3(Vector3 position)
+        {
+            var culture = CultureInfo.InvariantCulture;
+            return position.x.ToString("0.000", culture) + "|" + position.y.ToString("0.000", culture) + "|" + position.z.ToString("0.000", culture);
+        }
+
+        private static bool TryParseVec3(string[] parts, int offset, out Vector3 position)
+        {
+            position = Vector3.zero;
+            var culture = CultureInfo.InvariantCulture;
+            if (parts.Length < offset + 3
+                || !float.TryParse(parts[offset], NumberStyles.Float, culture, out float x)
+                || !float.TryParse(parts[offset + 1], NumberStyles.Float, culture, out float y)
+                || !float.TryParse(parts[offset + 2], NumberStyles.Float, culture, out float z))
+            {
+                return false;
+            }
+
+            position = new Vector3(x, y, z);
+            return true;
         }
 
         // ------------------------------------------------------------------ Sending
@@ -913,6 +962,36 @@ namespace GoldTon.Network
             if (_isHost && _peers.Count > 0)
             {
                 BroadcastFromHost(-1, "LADDER|" + FormatPlaceable(basePosition, outwardNormal));
+            }
+        }
+
+        /// <summary>Client: asks the host to remove the torch at this position (shared world).</summary>
+        public void SendTorchRemoveRequest(Vector3 position)
+        {
+            SendToHost("DELTORCH|" + FormatVec3(position));
+        }
+
+        /// <summary>Client: asks the host to remove the ladder at this base position (shared world).</summary>
+        public void SendLadderRemoveRequest(Vector3 position)
+        {
+            SendToHost("DELLADDER|" + FormatVec3(position));
+        }
+
+        /// <summary>Host: broadcasts a removed torch so every client removes the same object.</summary>
+        public void OnLocalTorchRemoved(Vector3 position)
+        {
+            if (_isHost && _peers.Count > 0)
+            {
+                BroadcastFromHost(-1, "TORCHGONE|" + FormatVec3(position));
+            }
+        }
+
+        /// <summary>Host: broadcasts a removed ladder so every client removes the same object.</summary>
+        public void OnLocalLadderRemoved(Vector3 position)
+        {
+            if (_isHost && _peers.Count > 0)
+            {
+                BroadcastFromHost(-1, "LADDERGONE|" + FormatVec3(position));
             }
         }
 

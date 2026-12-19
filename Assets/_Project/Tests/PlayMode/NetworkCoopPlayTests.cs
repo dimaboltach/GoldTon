@@ -315,6 +315,29 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(ladderLine, Is.Not.Null, "The host broadcasts LADDER so every player sees the ladder.");
             Assert.That(weatherClearLine, Is.Not.Null, "The host streams the global weather, time of day and snow cover.");
 
+            // Removal is shared too: a client asks the host to delete the aimed torch/ladder, the host removes it and
+            // broadcasts TORCHGONE / LADDERGONE so every player removes the same object.
+            _writer.WriteLine("DELTORCH|6.000|0.050|20.000");
+            _writer.WriteLine("DELLADDER|0.940|0.020|-21.500");
+            bool gotTorchGone = false;
+            bool gotLadderGone = false;
+            deadline = Time.realtimeSinceStartup + 4f;
+            while (Time.realtimeSinceStartup < deadline && (!gotTorchGone || !gotLadderGone || _session.TorchCount > 0 || _session.LadderCount > 0))
+            {
+                while (_lines.TryDequeue(out string line))
+                {
+                    if (line.StartsWith("TORCHGONE|")) gotTorchGone = true;
+                    else if (line.StartsWith("LADDERGONE|")) gotLadderGone = true;
+                }
+
+                yield return null;
+            }
+
+            Assert.That(_session.TorchCount, Is.EqualTo(0), "A client's DELTORCH request removes the shared torch on the host.");
+            Assert.That(_session.LadderCount, Is.EqualTo(0), "A client's DELLADDER request removes the shared ladder on the host.");
+            Assert.That(gotTorchGone, Is.True, "The host broadcasts TORCHGONE so every player removes the torch.");
+            Assert.That(gotLadderGone, Is.True, "The host broadcasts LADDERGONE so every player removes the ladder.");
+
             // Global weather: a client's WEATHERCYCLE request changes the host's weather and is broadcast to everyone.
             _writer.WriteLine("WEATHERCYCLE");
             deadline = Time.realtimeSinceStartup + 4f;

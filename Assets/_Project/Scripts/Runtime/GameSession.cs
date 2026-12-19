@@ -571,6 +571,204 @@ namespace GoldTon
             ClearPlaceables();
         }
 
+        /// <summary>Removes a placed torch (aim + E). Host/single-player removes immediately and broadcasts; a client asks the host.</summary>
+        public bool TryRemoveTorch(TorchLight torch)
+        {
+            if (torch == null)
+            {
+                return false;
+            }
+
+            Vector3 position = torch.transform.position;
+            if (_network != null && _network.IsConnectedClient)
+            {
+                _network.SendTorchRemoveRequest(position);
+                return true;
+            }
+
+            int index = _torches.IndexOf(torch);
+            if (index < 0)
+            {
+                return false;
+            }
+
+            _torches.RemoveAt(index);
+            if (torch != null)
+            {
+                Destroy(torch.gameObject);
+            }
+
+            ToastRequested?.Invoke("Факел убран", ToastKind.Default);
+            _network?.OnLocalTorchRemoved(position);
+            SaveNow(false);
+            return true;
+        }
+
+        /// <summary>Host: a client asked to remove the torch at this position.</summary>
+        public void NetHostHandleTorchRemove(Vector3 position)
+        {
+            TorchLight best = null;
+            float bestSq = 0.45f * 0.45f;
+            for (int i = 0; i < _torches.Count; i++)
+            {
+                TorchLight torch = _torches[i];
+                if (torch == null)
+                {
+                    continue;
+                }
+
+                float sq = (torch.transform.position - position).sqrMagnitude;
+                if (sq <= bestSq)
+                {
+                    bestSq = sq;
+                    best = torch;
+                }
+            }
+
+            if (best != null)
+            {
+                TryRemoveTorch(best);
+            }
+        }
+
+        /// <summary>Client: host removed the torch at this position — remove it locally too.</summary>
+        public void ApplyNetworkTorchRemoved(Vector3 position)
+        {
+            if (_network == null || !_network.IsConnectedClient)
+            {
+                return;
+            }
+
+            int bestIndex = -1;
+            float bestSq = 0.45f * 0.45f;
+            for (int i = 0; i < _torches.Count; i++)
+            {
+                TorchLight torch = _torches[i];
+                if (torch == null)
+                {
+                    continue;
+                }
+
+                float sq = (torch.transform.position - position).sqrMagnitude;
+                if (sq <= bestSq)
+                {
+                    bestSq = sq;
+                    bestIndex = i;
+                }
+            }
+
+            if (bestIndex >= 0)
+            {
+                TorchLight torch = _torches[bestIndex];
+                _torches.RemoveAt(bestIndex);
+                if (torch != null)
+                {
+                    Destroy(torch.gameObject);
+                }
+
+                ToastRequested?.Invoke("Факел убран", ToastKind.Default);
+            }
+        }
+
+        /// <summary>Removes a placed ladder (aim + E). Host/single-player removes immediately and broadcasts; a client asks the host.</summary>
+        public bool TryRemoveLadder(LadderView ladder)
+        {
+            if (ladder == null)
+            {
+                return false;
+            }
+
+            Vector3 position = ladder.BasePosition;
+            if (_network != null && _network.IsConnectedClient)
+            {
+                _network.SendLadderRemoveRequest(position);
+                return true;
+            }
+
+            int index = _ladders.IndexOf(ladder);
+            if (index < 0)
+            {
+                return false;
+            }
+
+            _ladders.RemoveAt(index);
+            if (ladder != null)
+            {
+                Destroy(ladder.gameObject);
+            }
+
+            ToastRequested?.Invoke("Лестница убрана", ToastKind.Default);
+            _network?.OnLocalLadderRemoved(position);
+            SaveNow(false);
+            return true;
+        }
+
+        /// <summary>Host: a client asked to remove the ladder at this base position.</summary>
+        public void NetHostHandleLadderRemove(Vector3 position)
+        {
+            LadderView best = null;
+            float bestSq = 0.6f * 0.6f;
+            for (int i = 0; i < _ladders.Count; i++)
+            {
+                LadderView ladder = _ladders[i];
+                if (ladder == null)
+                {
+                    continue;
+                }
+
+                float sq = (ladder.BasePosition - position).sqrMagnitude;
+                if (sq <= bestSq)
+                {
+                    bestSq = sq;
+                    best = ladder;
+                }
+            }
+
+            if (best != null)
+            {
+                TryRemoveLadder(best);
+            }
+        }
+
+        /// <summary>Client: host removed the ladder at this base position — remove it locally too.</summary>
+        public void ApplyNetworkLadderRemoved(Vector3 position)
+        {
+            if (_network == null || !_network.IsConnectedClient)
+            {
+                return;
+            }
+
+            int bestIndex = -1;
+            float bestSq = 0.6f * 0.6f;
+            for (int i = 0; i < _ladders.Count; i++)
+            {
+                LadderView ladder = _ladders[i];
+                if (ladder == null)
+                {
+                    continue;
+                }
+
+                float sq = (ladder.BasePosition - position).sqrMagnitude;
+                if (sq <= bestSq)
+                {
+                    bestSq = sq;
+                    bestIndex = i;
+                }
+            }
+
+            if (bestIndex >= 0)
+            {
+                LadderView ladder = _ladders[bestIndex];
+                _ladders.RemoveAt(bestIndex);
+                if (ladder != null)
+                {
+                    Destroy(ladder.gameObject);
+                }
+
+                ToastRequested?.Invoke("Лестница убрана", ToastKind.Default);
+            }
+        }
+
         // ------------------------------------------------------------------ Co-op weather control
 
         /// <summary>Player pressed T: host/single-player cycles the global weather; a co-op client asks the host.</summary>
