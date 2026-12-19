@@ -27,9 +27,17 @@ namespace GoldTon.Save
 
         private readonly string _directory;
 
+        /// <summary>
+        /// Optional directory override for automated tests (null in the game). Lets PlayMode tests use their own clean
+        /// save slot without colliding with a running build that writes to the real persistentDataPath at the same time.
+        /// </summary>
+        public static string DirectoryOverride { get; set; }
+
         public SaveStore(string directory = null)
         {
-            _directory = string.IsNullOrEmpty(directory) ? Application.persistentDataPath : directory;
+            _directory = !string.IsNullOrEmpty(directory)
+                ? directory
+                : (!string.IsNullOrEmpty(DirectoryOverride) ? DirectoryOverride : Application.persistentDataPath);
         }
 
         public string DirectoryPath => _directory;

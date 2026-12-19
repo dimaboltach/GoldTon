@@ -161,6 +161,10 @@ namespace GoldTon.Tests.PlayMode
             GameObject remote = GameObject.Find("RemotePlayer_1");
             Assert.That(remote, Is.Not.Null, "Remote avatar object RemotePlayer_1 exists in the world.");
             Assert.That(remote.GetComponentsInChildren<Collider>(true).Length, Is.EqualTo(0), "Remote miners never block digging raycasts.");
+            Assert.That(remote.transform.Find("Neck"), Is.Not.Null, "Remote players use the detailed merchant-style model (neck, head, ears).");
+            Assert.That(remote.transform.Find("HeadWrap"), Is.Not.Null, "Remote players use the merchant-style bright head wrap.");
+            Assert.That(remote.transform.Find("Tunic"), Is.Not.Null);
+            Assert.That(remote.transform.Find("Nose"), Is.Not.Null, "The detailed face (nose, brows, pupils, mouth) matches the merchant/villagers.");
             Vector3 before = remote.transform.position;
             yield return new WaitForSeconds(0.35f);
             Assert.That(Vector3.Distance(remote.transform.position, new Vector3(-2f, 0.06f, -20f)), Is.LessThan(0.6f), "The remote avatar moves toward the position sent by the client.");
@@ -232,6 +236,59 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.ShippedGoldDg, Is.GreaterThanOrEqualTo(shippedBeforeCrush + 2000L), "A client's crushed gold is credited to the shared shipped total.");
             Assert.That(_session.TotalGoldDg, Is.GreaterThanOrEqualTo(goldBeforeCrush + 2000L));
             Assert.That(_session.Coins, Is.GreaterThanOrEqualTo(coinsBeforeCrush + 200L), "Crushing 2 000 dg pays 200 shared coins.");
+
+            // A nugget collected by the client credits the SHARED wallet and XP for everyone (not only the host/client).
+            long coinsBeforePickup = _session.Coins;
+            long goldBeforePickup = _session.TotalGoldDg;
+            int xpBeforePickup = _session.Progression.Xp;
+            _writer.WriteLine("PICKUP|0|0");
+            deadline = Time.realtimeSinceStartup + 4f;
+            while (Time.realtimeSinceStartup < deadline && !_session.Nuggets[0].IsCollected)
+            {
+                yield return null;
+            }
+
+            Assert.That(_session.Nuggets[0].IsCollected, Is.True, "The host applies a client's nugget pickup.");
+            Assert.That(_session.Coins, Is.GreaterThan(coinsBeforePickup), "A partner's nugget adds coins to the shared wallet.");
+            Assert.That(_session.TotalGoldDg, Is.GreaterThan(goldBeforePickup), "A partner's nugget adds gold to the shared total.");
+            Assert.That(_session.Progression.Xp, Is.GreaterThan(xpBeforePickup), "A partner's pickup grants shared XP.");
+
+            // Purchases and skills are shared too: requests sent by a client are applied on the host and broadcast via STATE.
+            int pickLevelBefore = _session.Progression.GetUpgradeLevel(0);
+            _writer.WriteLine("BUY|0");
+            deadline = Time.realtimeSinceStartup + 4f;
+            while (Time.realtimeSinceStartup < deadline && _session.Progression.GetUpgradeLevel(0) == pickLevelBefore)
+            {
+                yield return null;
+            }
+
+            Assert.That(_session.Progression.GetUpgradeLevel(0), Is.EqualTo(pickLevelBefore + 1), "A client's BUY request upgrades the shared card on the host.");
+
+            _session.Progression.AddXp(3000);
+            yield return null;
+            Assert.That(_session.Progression.FreePoints, Is.GreaterThan(0), "The host has a shared skill point to invest.");
+            int skillRankBefore = _session.Progression.GetSkillRank(0);
+            int freeBefore = _session.Progression.FreePoints;
+            _writer.WriteLine("INVEST|0");
+            deadline = Time.realtimeSinceStartup + 4f;
+            while (Time.realtimeSinceStartup < deadline && _session.Progression.GetSkillRank(0) == skillRankBefore)
+            {
+                yield return null;
+            }
+
+            Assert.That(_session.Progression.GetSkillRank(0), Is.EqualTo(skillRankBefore + 1), "A client's INVEST request upgrades a shared skill on the host.");
+            Assert.That(_session.Progression.FreePoints, Is.EqualTo(freeBefore - 1), "The shared skill point is spent for everyone.");
+
+            // First tool use by a client grants its +30 XP to the shared progression once.
+            int xpBeforeFirstUse = _session.Progression.Xp;
+            _writer.WriteLine("FIRSTUSE|0");
+            deadline = Time.realtimeSinceStartup + 4f;
+            while (Time.realtimeSinceStartup < deadline && _session.Progression.Xp == xpBeforeFirstUse)
+            {
+                yield return null;
+            }
+
+            Assert.That(_session.Progression.Xp, Is.GreaterThan(xpBeforeFirstUse), "A client's first tool use grants shared XP.");
 
             // The client leaves: host removes the peer and its avatar, and can host again later.
             _writer.Dispose();

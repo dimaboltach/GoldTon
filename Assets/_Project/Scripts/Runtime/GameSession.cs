@@ -728,7 +728,15 @@ namespace GoldTon
             }
 
             _toolUsed[index] = true;
+            if (_network != null && _network.IsConnectedClient)
+            {
+                // Co-op client: the shared first-use XP must be granted by the host so every player gets it.
+                _network.SendToolFirstUse(index);
+                return false;
+            }
+
             GrantXp(_balance.XpFirstToolUse);
+            _network?.NotifyLocalStateChanged();
             return true;
         }
 
@@ -1330,7 +1338,30 @@ namespace GoldTon
 
         public bool TryCollectNugget(NuggetView nugget)
         {
-            if (nugget == null || nugget.IsCollected || !nugget.TryCollect())
+            if (nugget == null || nugget.IsCollected)
+            {
+                return false;
+            }
+
+            if (_network != null && _network.IsConnectedClient)
+            {
+                // Co-op client: hide the nugget locally, show the toast, and ask the host to credit the SHARED gold/coins/XP
+                // (the host then broadcasts PICKUP + STATE, so every player gets the money and sees the nugget gone).
+                int clientIndex = Array.IndexOf(_nuggets, nugget);
+                if (clientIndex < 0 || !nugget.TryCollect())
+                {
+                    return false;
+                }
+
+                long predicted = EconomyRules.CalculateCreditedDg(nugget.GoldDg, _progression.NuggetCrystalGoldBp, false);
+                ToastRequested?.Invoke($"Самородок +{HudFormatting.FormatGoldKg(predicted)} → +{HudFormatting.FormatMoney(EconomyRules.GoldToMoney(predicted))} мон.", ToastKind.Gold);
+                _fx?.PlayGold(nugget.transform.position);
+                _network.SendPickupRequest(0, clientIndex);
+                return true;
+            }
+
+            int index = Array.IndexOf(_nuggets, nugget);
+            if (!nugget.TryCollect())
             {
                 return false;
             }
@@ -1340,12 +1371,38 @@ namespace GoldTon
             GrantXp(_balance.XpPerNugget);
             ToastRequested?.Invoke($"Самородок +{HudFormatting.FormatGoldKg(credited)} → +{HudFormatting.FormatMoney(EconomyRules.GoldToMoney(credited))} мон.", ToastKind.Gold);
             _fx?.PlayGold(nugget.transform.position);
+            if (index >= 0)
+            {
+                _network?.OnLocalPickupApplied(0, index);
+            }
+
+            _network?.NotifyLocalStateChanged();
             return true;
         }
 
         public bool TryCollectArtifact(ArtifactView artifact)
         {
-            if (artifact == null || artifact.IsCollected || !artifact.TryCollect())
+            if (artifact == null || artifact.IsCollected)
+            {
+                return false;
+            }
+
+            if (_network != null && _network.IsConnectedClient)
+            {
+                if (!artifact.TryCollect())
+                {
+                    return false;
+                }
+
+                int clientFound = CountArtifactsFound();
+                ToastRequested?.Invoke($"Находка {clientFound} из {MountainLayout.ArtifactCount} · старательский жетон +{_balance.XpArtifact} XP", ToastKind.Default);
+                ArtifactCollected?.Invoke(artifact.Index);
+                _fx?.PlayGold(artifact.transform.position);
+                _network.SendPickupRequest(1, artifact.Index);
+                return true;
+            }
+
+            if (!artifact.TryCollect())
             {
                 return false;
             }
@@ -1357,7 +1414,47 @@ namespace GoldTon
             ArtifactCollected?.Invoke(artifact.Index);
             _fx?.PlayGold(artifact.transform.position);
             SaveNow(true);
+            _network?.OnLocalPickupApplied(1, artifact.Index);
+            _network?.NotifyLocalStateChanged();
             return true;
+        }
+
+        /// <summary>Host: a client asked to collect a nugget (kind 0) or finding (kind 1) by index; apply on the shared world.</summary>
+        public void NetHostHandlePickup(int kind, int index)
+        {
+            if (kind == 0 && index >= 0 && index < _nuggets.Length)
+            {
+                TryCollectNugget(_nuggets[index]);
+            }
+            else if (kind == 1 && index >= 0 && index < _artifacts.Length)
+            {
+                TryCollectArtifact(_artifacts[index]);
+            }
+        }
+
+        /// <summary>Client: the host collected a nugget/finding — hide it locally (money/XP arrive via STATE).</summary>
+        public void ApplyNetworkPickup(int kind, int index)
+        {
+            if (kind == 0 && index >= 0 && index < _nuggets.Length && _nuggets[index] != null && !_nuggets[index].IsCollected)
+            {
+                _nuggets[index].RestoreCollected(true);
+            }
+            else if (kind == 1 && index >= 0 && index < _artifacts.Length && _artifacts[index] != null && !_artifacts[index].IsCollected)
+            {
+                _artifacts[index].RestoreCollected(true);
+            }
+        }
+
+        /// <summary>Host: a client used a tool for the first time; grant the shared first-use XP once.</summary>
+        public void NetHostHandleToolFirstUse(int toolIndex)
+        {
+            if (toolIndex < 0 || toolIndex >= _toolUsed.Length || _toolUsed[toolIndex])
+            {
+                return;
+            }
+
+            _toolUsed[toolIndex] = true;
+            GrantXp(_balance.XpFirstToolUse);
         }
 
         public int CountArtifactsFound()
@@ -1410,6 +1507,8 @@ namespace GoldTon
             _progression.AddGoldXp(_ledger.TotalGoldDg);
             _goals.RegisterTotalGold(_ledger.TotalGoldDg);
             GoldChanged?.Invoke(_ledger.TotalGoldDg, _ledger.Coins);
+            // Co-op host: push the new shared wallet/XP to every client immediately (partner's earnings reach everyone).
+            _network?.NotifyLocalStateChanged();
         }
 
         public void GrantXp(int amount)
@@ -1417,6 +1516,7 @@ namespace GoldTon
             if (amount > 0)
             {
                 _progression.AddXp(amount);
+                _network?.NotifyLocalStateChanged();
             }
         }
 
@@ -1852,8 +1952,19 @@ namespace GoldTon
             var skills = new int[PlayerProgression.SkillCount];
             for (int i = 0; i < skills.Length && skillsStart + i < p.Length; i++) skills[i] = Int(skillsStart + i);
 
+            int[] upgradesBefore = _progression.GetUpgradeLevelsSnapshot();
             _ledger.Restore(totalGold, coins);
             _progression.RestoreState(xp, level, earned, spent, goldXp, upgrades, skills);
+            bool upgradesChanged = false;
+            for (int i = 0; i < upgradesBefore.Length && i < upgrades.Length; i++)
+            {
+                if (upgradesBefore[i] != upgrades[i])
+                {
+                    upgradesChanged = true;
+                    break;
+                }
+            }
+
             _goals.RestoreState(active, completed, blocks, goalGold, vein, caves, artifacts, depth, crystal, heart, shipped);
             _shippedGoldDg = Math.Max(0L, shipped);
             // Co-op backpacks are per player: the backpack/crush state is local to each client and is NOT overwritten
@@ -1864,6 +1975,11 @@ namespace GoldTon
             GoldChanged?.Invoke(_ledger.TotalGoldDg, _ledger.Coins);
             BackpackChanged?.Invoke();
             ProgressChanged?.Invoke();
+            if (upgradesChanged)
+            {
+                ToolUnlockChanged?.Invoke();
+            }
+
             CoopStateChanged?.Invoke();
         }
 

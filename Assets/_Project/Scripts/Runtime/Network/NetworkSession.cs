@@ -477,6 +477,33 @@ namespace GoldTon.Network
                 case "P":
                     HandlePlayerState(sender, parts);
                     break;
+                case "PICKUP":
+                    if (parts.Length >= 3
+                        && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int pickupKind)
+                        && int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int pickupIndex)
+                        && _session != null)
+                    {
+                        if (_isHost && sender >= 0)
+                        {
+                            // Client collected a nugget/finding: the host credits shared money/XP and broadcasts PICKUP.
+                            _session.NetHostHandlePickup(pickupKind, pickupIndex);
+                        }
+                        else if (_isClient && _joined)
+                        {
+                            _session.ApplyNetworkPickup(pickupKind, pickupIndex);
+                        }
+                    }
+
+                    break;
+                case "FIRSTUSE":
+                    if (_isHost && _session != null && parts.Length >= 2
+                        && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int firstUseTool))
+                    {
+                        _session.NetHostHandleToolFirstUse(firstUseTool);
+                        SendHostStateIfChanged(true);
+                    }
+
+                    break;
                 case "DIGREQ":
                     if (_isHost && _session != null && parts.Length >= 9 && TryParseDig(parts, 1, out DigRequest req))
                     {
@@ -731,6 +758,29 @@ namespace GoldTon.Network
             SendToHost("RESET");
         }
 
+        /// <summary>Client: asks the host to credit a nugget (kind 0) / finding (kind 1) collected by this client.</summary>
+        public void SendPickupRequest(int kind, int index)
+        {
+            SendToHost("PICKUP|" + kind.ToString(CultureInfo.InvariantCulture) + "|" + index.ToString(CultureInfo.InvariantCulture));
+        }
+
+        /// <summary>Host: broadcasts a collected nugget/finding so every client hides the same object.</summary>
+        public void OnLocalPickupApplied(int kind, int index)
+        {
+            if (!_isHost || _peers.Count == 0)
+            {
+                return;
+            }
+
+            BroadcastFromHost(-1, "PICKUP|" + kind.ToString(CultureInfo.InvariantCulture) + "|" + index.ToString(CultureInfo.InvariantCulture));
+        }
+
+        /// <summary>Client: tells the host that this client used a tool for the first time (shared +30 XP).</summary>
+        public void SendToolFirstUse(int toolIndex)
+        {
+            SendToHost("FIRSTUSE|" + toolIndex.ToString(CultureInfo.InvariantCulture));
+        }
+
         /// <summary>Client: tells the host how much gold was just crushed from this client's own backpack.</summary>
         public void SendCrushContribution(int pieces, long goldDg)
         {
@@ -912,7 +962,7 @@ namespace GoldTon.Network
             return material;
         }
 
-        private static Transform AddPart(Transform parent, string name, PrimitiveType type, Vector3 localPosition, Vector3 localScale, Material material)
+        private static Transform AddPart(Transform parent, string name, PrimitiveType type, Vector3 localPosition, Vector3 localScale, Material material, Quaternion? localRotation = null)
         {
             GameObject part = GameObject.CreatePrimitive(type);
             part.name = name;
@@ -927,6 +977,7 @@ namespace GoldTon.Network
             part.layer = LayerMask.NameToLayer("Ignore Raycast");
             part.transform.SetParent(parent, false);
             part.transform.localPosition = localPosition;
+            part.transform.localRotation = localRotation ?? Quaternion.identity;
             part.transform.localScale = localScale;
             Renderer renderer = part.GetComponent<Renderer>();
             if (renderer != null)
@@ -938,19 +989,33 @@ namespace GoldTon.Network
             return part.transform;
         }
 
-        /// <summary>Low-poly miner avatar for a remote player (same look as the hero: dark skin, yellow helmet, pick).</summary>
+        /// <summary>
+        /// Detailed low-poly remote miner modeled after the camp merchant (feedback 20.12.2026: «надо модельку сделать
+        /// такую же, как торговец стоит, и такую же у людей»): the same proportions, neck, ears, bright eyes with pupils,
+        /// brows, nose, mouth, tunic, yellow sash, apron, head wrap and separate arm/leg pivots for walking and swinging.
+        /// The tunic color varies per player id so friends are easy to tell apart.
+        /// </summary>
         private RemoteAvatar BuildAvatar(int id)
         {
-            Color[] jackets =
+            Color[] tunics =
             {
-                new Color(0.18f, 0.31f, 0.38f), new Color(0.72f, 0.25f, 0.21f), new Color(0.25f, 0.45f, 0.25f), new Color(0.45f, 0.32f, 0.62f), new Color(0.72f, 0.55f, 0.18f)
+                new Color(0.18f, 0.42f, 0.47f), // teal
+                new Color(0.70f, 0.28f, 0.22f), // terracotta
+                new Color(0.25f, 0.48f, 0.29f), // forest green
+                new Color(0.48f, 0.34f, 0.62f), // plum
+                new Color(0.72f, 0.55f, 0.18f)  // ochre
             };
-            Color jacketColor = jackets[Mathf.Abs(id) % jackets.Length];
+            Color tunicColor = tunics[Mathf.Abs(id) % tunics.Length];
             Material skin = MakeAvatarMaterial(new Color(0.42f, 0.27f, 0.19f));
-            Material jacket = MakeAvatarMaterial(jacketColor);
+            Material tunic = MakeAvatarMaterial(tunicColor);
             Material trousers = MakeAvatarMaterial(new Color(0.29f, 0.25f, 0.2f));
             Material boots = MakeAvatarMaterial(new Color(0.17f, 0.14f, 0.11f));
-            Material helmet = MakeAvatarMaterial(new Color(0.95f, 0.71f, 0.2f));
+            Material sash = MakeAvatarMaterial(new Color(0.95f, 0.78f, 0.24f));
+            Material apron = MakeAvatarMaterial(new Color(0.79f, 0.65f, 0.48f));
+            Material accentRed = MakeAvatarMaterial(new Color(0.72f, 0.25f, 0.21f));
+            Material eyeWhite = MakeAvatarMaterial(new Color(0.96f, 0.94f, 0.90f));
+            Material mouth = MakeAvatarMaterial(new Color(0.64f, 0.23f, 0.21f));
+            Material hair = MakeAvatarMaterial(new Color(0.12f, 0.09f, 0.07f));
             Material steel = MakeAvatarMaterial(new Color(0.62f, 0.64f, 0.66f));
             Material wood = MakeAvatarMaterial(new Color(0.54f, 0.35f, 0.21f));
 
@@ -960,36 +1025,50 @@ namespace GoldTon.Network
             var avatar = new RemoteAvatar { Root = root };
             Transform r = root.transform;
 
-            avatar.LeftLeg = AddPart(r, "LeftLegPivot", PrimitiveType.Cube, new Vector3(-0.115f, 0.86f, 0f), new Vector3(0.01f, 0.01f, 0.01f), trousers);
-            AddPart(avatar.LeftLeg, "Pants", PrimitiveType.Cube, new Vector3(0f, -0.42f, 0f), new Vector3(0.165f, 0.86f, 0.19f), trousers);
-            AddPart(avatar.LeftLeg, "Boot", PrimitiveType.Cube, new Vector3(0f, -0.8f, 0.045f), new Vector3(0.175f, 0.13f, 0.28f), boots);
-            avatar.RightLeg = AddPart(r, "RightLegPivot", PrimitiveType.Cube, new Vector3(0.115f, 0.86f, 0f), new Vector3(0.01f, 0.01f, 0.01f), trousers);
-            AddPart(avatar.RightLeg, "Pants", PrimitiveType.Cube, new Vector3(0f, -0.42f, 0f), new Vector3(0.165f, 0.86f, 0.19f), trousers);
-            AddPart(avatar.RightLeg, "Boot", PrimitiveType.Cube, new Vector3(0f, -0.8f, 0.045f), new Vector3(0.175f, 0.13f, 0.28f), boots);
+            // Legs + feet on hip pivots (same proportions as the merchant/villagers).
+            avatar.LeftLeg = AddPart(r, "LeftLegPivot", PrimitiveType.Cube, new Vector3(-0.11f, 0.84f, 0f), new Vector3(0.01f, 0.01f, 0.01f), trousers);
+            AddPart(avatar.LeftLeg, "Pants", PrimitiveType.Cube, new Vector3(0f, -0.42f, 0f), new Vector3(0.15f, 0.84f, 0.17f), trousers);
+            AddPart(avatar.LeftLeg, "Foot", PrimitiveType.Cube, new Vector3(0f, -0.79f, 0.05f), new Vector3(0.17f, 0.1f, 0.27f), boots);
+            avatar.RightLeg = AddPart(r, "RightLegPivot", PrimitiveType.Cube, new Vector3(0.11f, 0.84f, 0f), new Vector3(0.01f, 0.01f, 0.01f), trousers);
+            AddPart(avatar.RightLeg, "Pants", PrimitiveType.Cube, new Vector3(0f, -0.42f, 0f), new Vector3(0.15f, 0.84f, 0.17f), trousers);
+            AddPart(avatar.RightLeg, "Foot", PrimitiveType.Cube, new Vector3(0f, -0.79f, 0.05f), new Vector3(0.17f, 0.1f, 0.27f), boots);
 
-            AddPart(r, "Torso", PrimitiveType.Cube, new Vector3(0f, 1.09f, -0.03f), new Vector3(0.46f, 0.56f, 0.26f), jacket);
-            AddPart(r, "Belt", PrimitiveType.Cube, new Vector3(0f, 0.83f, -0.03f), new Vector3(0.47f, 0.07f, 0.27f), boots);
-            AddPart(r, "StripeHigh", PrimitiveType.Cube, new Vector3(0f, 1.23f, 0.105f), new Vector3(0.44f, 0.045f, 0.012f), helmet);
-            AddPart(r, "StripeLow", PrimitiveType.Cube, new Vector3(0f, 1.07f, 0.105f), new Vector3(0.44f, 0.045f, 0.012f), helmet);
-            AddPart(r, "Backpack", PrimitiveType.Cube, new Vector3(0f, 1.12f, -0.235f), new Vector3(0.33f, 0.38f, 0.15f), MakeAvatarMaterial(new Color(0.72f, 0.6f, 0.44f)));
-            AddPart(r, "Head", PrimitiveType.Cube, new Vector3(0f, 1.58f, 0.01f), new Vector3(0.235f, 0.25f, 0.235f), skin);
-            Material eyeWhite = MakeAvatarMaterial(new Color(0.78f, 0.76f, 0.7f));
-            AddPart(r, "EyeL", PrimitiveType.Cube, new Vector3(-0.055f, 1.61f, 0.13f), new Vector3(0.045f, 0.032f, 0.02f), eyeWhite);
-            AddPart(r, "EyeR", PrimitiveType.Cube, new Vector3(0.055f, 1.61f, 0.13f), new Vector3(0.045f, 0.032f, 0.02f), eyeWhite);
-            AddPart(r, "PupilL", PrimitiveType.Cube, new Vector3(-0.055f, 1.61f, 0.142f), new Vector3(0.025f, 0.03f, 0.012f), boots);
-            AddPart(r, "PupilR", PrimitiveType.Cube, new Vector3(0.055f, 1.61f, 0.142f), new Vector3(0.025f, 0.03f, 0.012f), boots);
-            AddPart(r, "Helmet", PrimitiveType.Cube, new Vector3(0f, 1.76f, -0.01f), new Vector3(0.3f, 0.1f, 0.28f), helmet);
-            AddPart(r, "HelmetBrim", PrimitiveType.Cube, new Vector3(0f, 1.72f, 0.1f), new Vector3(0.32f, 0.035f, 0.14f), helmet);
+            // Tunic, yellow sash, apron and necklace — the merchant's recognizable silhouette.
+            AddPart(r, "Tunic", PrimitiveType.Cube, new Vector3(0f, 1.08f, 0f), new Vector3(0.5f, 0.62f, 0.3f), tunic);
+            AddPart(r, "Sash", PrimitiveType.Cube, new Vector3(0f, 1.33f, 0.01f), new Vector3(0.52f, 0.1f, 0.32f), sash);
+            AddPart(r, "Apron", PrimitiveType.Cube, new Vector3(0f, 0.97f, 0.166f), new Vector3(0.36f, 0.6f, 0.03f), apron);
+            AddPart(r, "Necklace", PrimitiveType.Cube, new Vector3(0f, 1.4f, 0.155f), new Vector3(0.3f, 0.05f, 0.04f), sash);
+            AddPart(r, "Neck", PrimitiveType.Cube, new Vector3(0f, 1.43f, 0f), new Vector3(0.16f, 0.16f, 0.16f), skin);
 
-            avatar.LeftArm = AddPart(r, "LeftArmPivot", PrimitiveType.Cube, new Vector3(-0.3f, 1.33f, -0.02f), new Vector3(0.01f, 0.01f, 0.01f), jacket);
-            AddPart(avatar.LeftArm, "Sleeve", PrimitiveType.Cube, new Vector3(0f, -0.26f, 0.01f), new Vector3(0.13f, 0.54f, 0.15f), jacket);
-            AddPart(avatar.LeftArm, "Hand", PrimitiveType.Cube, new Vector3(0f, -0.56f, 0.025f), new Vector3(0.1f, 0.11f, 0.11f), skin);
-            avatar.RightArm = AddPart(r, "RightArmPivot", PrimitiveType.Cube, new Vector3(0.3f, 1.33f, -0.02f), new Vector3(0.01f, 0.01f, 0.01f), jacket);
-            AddPart(avatar.RightArm, "Sleeve", PrimitiveType.Cube, new Vector3(0f, -0.26f, 0.01f), new Vector3(0.13f, 0.54f, 0.15f), jacket);
-            AddPart(avatar.RightArm, "Hand", PrimitiveType.Cube, new Vector3(0f, -0.56f, 0.03f), new Vector3(0.1f, 0.11f, 0.11f), skin);
+            // Arms + hands on shoulder pivots (left arm swings while walking, right arm swings the pick).
+            avatar.LeftArm = AddPart(r, "LeftArmPivot", PrimitiveType.Cube, new Vector3(-0.32f, 1.34f, 0f), new Vector3(0.01f, 0.01f, 0.01f), skin);
+            AddPart(avatar.LeftArm, "Arm", PrimitiveType.Cube, new Vector3(0f, -0.22f, 0f), new Vector3(0.13f, 0.46f, 0.15f), skin, Quaternion.Euler(0f, 0f, -7f));
+            AddPart(avatar.LeftArm, "Hand", PrimitiveType.Cube, new Vector3(-0.035f, -0.49f, 0.02f), new Vector3(0.11f, 0.12f, 0.13f), skin);
+            avatar.RightArm = AddPart(r, "RightArmPivot", PrimitiveType.Cube, new Vector3(0.32f, 1.34f, 0f), new Vector3(0.01f, 0.01f, 0.01f), skin);
+            AddPart(avatar.RightArm, "Arm", PrimitiveType.Cube, new Vector3(0f, -0.22f, 0f), new Vector3(0.13f, 0.46f, 0.15f), skin, Quaternion.Euler(0f, 0f, 7f));
+            AddPart(avatar.RightArm, "Hand", PrimitiveType.Cube, new Vector3(0.035f, -0.49f, 0.02f), new Vector3(0.11f, 0.12f, 0.13f), skin);
+
+            // Head with ears, hair, eyes + pupils, brows, nose and mouth — the merchant's face, not a bare cube.
+            AddPart(r, "Head", PrimitiveType.Cube, new Vector3(0f, 1.66f, 0f), new Vector3(0.36f, 0.38f, 0.34f), skin);
+            AddPart(r, "EarL", PrimitiveType.Cube, new Vector3(-0.195f, 1.66f, 0f), new Vector3(0.05f, 0.11f, 0.08f), skin);
+            AddPart(r, "EarR", PrimitiveType.Cube, new Vector3(0.195f, 1.66f, 0f), new Vector3(0.05f, 0.11f, 0.08f), skin);
+            AddPart(r, "Hair", PrimitiveType.Cube, new Vector3(0f, 1.855f, -0.01f), new Vector3(0.38f, 0.1f, 0.36f), hair);
+            AddPart(r, "EyeWhiteL", PrimitiveType.Cube, new Vector3(-0.085f, 1.69f, 0.172f), new Vector3(0.094f, 0.07f, 0.02f), eyeWhite);
+            AddPart(r, "EyeWhiteR", PrimitiveType.Cube, new Vector3(0.085f, 1.69f, 0.172f), new Vector3(0.094f, 0.07f, 0.02f), eyeWhite);
+            AddPart(r, "PupilL", PrimitiveType.Cube, new Vector3(-0.08f, 1.69f, 0.184f), new Vector3(0.046f, 0.06f, 0.015f), boots);
+            AddPart(r, "PupilR", PrimitiveType.Cube, new Vector3(0.08f, 1.69f, 0.184f), new Vector3(0.046f, 0.06f, 0.015f), boots);
+            AddPart(r, "BrowL", PrimitiveType.Cube, new Vector3(-0.085f, 1.75f, 0.172f), new Vector3(0.1f, 0.028f, 0.02f), hair, Quaternion.Euler(0f, 0f, 6f));
+            AddPart(r, "BrowR", PrimitiveType.Cube, new Vector3(0.085f, 1.75f, 0.172f), new Vector3(0.1f, 0.028f, 0.02f), hair, Quaternion.Euler(0f, 0f, -6f));
+            AddPart(r, "Nose", PrimitiveType.Cube, new Vector3(0f, 1.635f, 0.185f), new Vector3(0.07f, 0.09f, 0.06f), skin);
+            AddPart(r, "Mouth", PrimitiveType.Cube, new Vector3(0f, 1.545f, 0.172f), new Vector3(0.16f, 0.045f, 0.02f), mouth);
+
+            // Bright turban-style head wrap (same as the merchant's) so remote players read as people of the camp.
+            AddPart(r, "HeadWrap", PrimitiveType.Cube, new Vector3(0f, 1.9f, 0f), new Vector3(0.4f, 0.11f, 0.4f), sash);
+            AddPart(r, "HeadWrapBand", PrimitiveType.Cube, new Vector3(0f, 1.86f, 0.01f), new Vector3(0.41f, 0.045f, 0.41f), accentRed);
+            AddPart(r, "HeadWrapKnot", PrimitiveType.Cube, new Vector3(0.2f, 1.88f, -0.08f), new Vector3(0.1f, 0.14f, 0.1f), sash, Quaternion.Euler(0f, 0f, -20f));
 
             // Pickaxe in the right hand (visible when the remote player has a tool selected): shaft + double head.
-            avatar.ToolRoot = AddPart(avatar.RightArm, "Tool", PrimitiveType.Cube, new Vector3(0f, -0.5f, 0.22f), new Vector3(0.01f, 0.01f, 0.01f), steel);
+            avatar.ToolRoot = AddPart(avatar.RightArm, "Tool", PrimitiveType.Cube, new Vector3(0.035f, -0.48f, 0.16f), new Vector3(0.01f, 0.01f, 0.01f), steel);
             AddPart(avatar.ToolRoot, "Shaft", PrimitiveType.Cube, new Vector3(0f, 0.05f, 0.12f), new Vector3(0.055f, 0.72f, 0.055f), wood);
             AddPart(avatar.ToolRoot, "Head", PrimitiveType.Cube, new Vector3(0f, 0.4f, 0.16f), new Vector3(0.62f, 0.11f, 0.1f), steel);
             AddPart(avatar.ToolRoot, "HornL", PrimitiveType.Cube, new Vector3(-0.34f, 0.34f, 0.16f), new Vector3(0.16f, 0.09f, 0.09f), steel);

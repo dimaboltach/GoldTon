@@ -315,6 +315,15 @@ project-specific instruction wins; call out the override when it matters.
   `ConfigureWeatherClips`, `RainLoopVolume/HailLoopVolume/BirdsLoopVolume/WindLoopVolume/ThunderPlayedCount`, снег = ветер без
   дождя, гроза = дождь + гром по `WeatherView.LightningCount`; Ylmir удалён. EditMode 25/25, PlayMode 34/34 (+3 теста);
   Release/Pilot v2.17.0; архив `Builds/GoldTon-v2.17.0-win64.zip`.
+- **«Сердце горы» v2.18 (20.12.2026):** `NetworkSession.BuildAvatar` — детализированная модель удалённых игроков в стиле торговца
+  (туника по цвету id, кушак, фартук, ожерелье, шея, голова с ушами/волосами/глазами/зрачками/бровями/носом/ртом, чалма с лентой
+  и узлом, пивоты рук/ног, кирка; `AddPart` с `localRotation`). Общие прокачка/навыки/деньги: `NetApplyState` вызывает
+  `ToolUnlockChanged` при изменении карточек; клиентские `TryCollectNugget/TryCollectArtifact` → `PICKUP|kind|index` → хост
+  `NetHostHandlePickup` → общие золото/монеты/XP/цели + `OnLocalPickupApplied` (клиенты скрывают объект через
+  `ApplyNetworkPickup`) + `NotifyLocalStateChanged`; `FIRSTUSE|tool` → `NetHostHandleToolFirstUse` (+30 XP общего уровня);
+  `CreditGoldInternal`/`GrantXp` пушат `STATE` сразу; `BUY/INVEST/RESET` от клиентов применяются хостом и рассылаются всем.
+  Тесты: `SaveStore.DirectoryOverride` изолирует сейв PlayMode-тестов от параллельно запущенного билда. EditMode 25/25,
+  PlayMode 34/34; Release/Pilot v2.18.0; архив `Builds/GoldTon-v2.18.0-win64.zip`.
 - **Открытые вопросы к человеку:** принять пивот и допущения (размеры горы и
   баланс ≈160 кг, 10 целей, 11 карточек, формулировки «Фонарь»/«Крепкая
   обувь», езда по пещерам, звуки прежние); что дальше — визуальный/звуковой

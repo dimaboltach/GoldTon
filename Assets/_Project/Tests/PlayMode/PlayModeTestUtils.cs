@@ -1,3 +1,4 @@
+using System.IO;
 using GoldTon.Save;
 using UnityEngine;
 
@@ -13,6 +14,9 @@ namespace GoldTon.Tests.PlayMode
 
         public static void CleanPersistentState()
         {
+            // Isolated test save slot: a running standalone build may keep writing to the real persistentDataPath
+            // during the PlayMode run, which used to leak its save (coins, ladders, torches...) into test scenes.
+            SaveStore.DirectoryOverride = Path.Combine(Application.persistentDataPath, "PlayModeTestsSave");
             new SaveStore().Delete();
             for (int i = 0; i < SettingKeys.Length; i++)
             {
