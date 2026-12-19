@@ -80,9 +80,9 @@
 - Только целые числа: золото и монеты в `dg` (`long`, 1 г = 10 dg = 10 монет),
   бонусы в `bp`, опыт в `int`. Формулы — `EconomyRules`.
 - `BalanceConfig` (ScriptableObject) — пороги уровней 1–20 (100 … 70 000 XP),
-  цены 11 карточек апгрейдов {240, 210, 840, 1200, 2100, 3600, 135, 330, 240, 330,
-  450} dg с ростом ×2,0 (55 покупок ≈ 299 925 dg ≈ 30 кг золота при ≈312 кг в
-  горе), награды за цели. `ToolCatalog`/`ToolId` — 7 слотов (`Hands, Pick,
+  цены 14 карточек апгрейдов в монетах (рост ×2,0 за уровень, «Рюкзак» ×1,5;
+  75 покупок = 33 816 монет ≈ 33,8 кг золота при ≈312 кг в горе), награды за
+  цели. `ToolCatalog`/`ToolId` — 7 слотов (`Hands, Pick,
   Shovel, Jackhammer, Dynamite, Drill, Cutter`), базовые скорость/радиус/мощь,
   штраф тяжёлого инструмента, таблица эффективности по породам (10000 bp = 100 %:
   кирка-универсал, лопата-рыхлое, отбойник-гранит/базальт, бур-жилы/кристаллы,
@@ -91,15 +91,17 @@
   соответствие слот ↔ карточка улучшения. Инструменты после кирки открываются
   покупкой карточки (уровень 1): `GameSession.IsToolUnlocked` смотрит уровень
   карточки, `OnUpgradePurchased` шлёт тост и `ToolUnlockChanged`.
-- `PlayerProgression` — уровни 1–20 (19 очков), 12 карточек × 5 = 60 покупок
-  (7 инструментов, «Снаряжение»: Фонарь, Крепкая обувь, Рюкзак; «Удача»; у
-  карточек есть строка роли `Role`), 15 навыков (пассивные — 5 рангов с ценой
-  1,1,2,2,3 очка, `PassiveRankCosts` / `GetNextSkillCost`) и 3 венца Q/F/R +
-  венец ветки, бонусные очки за вехи (цели 2, 6, 9, 10).
+- `PlayerProgression` — уровни 1–20 (19 очков), 14 карточек (13 × 5 + «Рюкзак»
+  × 10 = 75 покупок; 7 инструментов, «Снаряжение»: Фонарь, Крепкая обувь,
+  Рюкзак, Прыжок, Бег; «Удача»; у карточек есть строка роли `Role`), 15 навыков
+  (пассивные — 5 рангов с ценой 1,1,2,2,3 очка, `PassiveRankCosts` /
+  `GetNextSkillCost`) и 3 венца Q/F/R + венец ветки, бонусные очки за вехи
+  (цели 2, 6, 9, 10).
 - **Рюкзак, дробилка и двор (`YardView`, шаг «а» цикла добычи):** копание кладёт
   руду в рюкзак (`GameSession.BackpackCount/BackpackGoldDg`, вместимость
-  `PlayerProgression.BackpackCapacity` = 80 + 40 за уровень карточки «Рюкзак», до 280)
-  вместо мгновенного зачисления золота; при полном рюкзаке инструменты не бьют.
+  `PlayerProgression.BackpackCapacity` = 80 + 40 за уровень карточки «Рюкзак», до 480)
+  вместо мгновенного зачисления золота; при полном рюкзаке инструменты не бьют, а
+  большой урон (динамит) обрезается по свободному месту.
   На дворе у лагеря — дробилка (E в радиусе 3,4 м: `TryStartCrushing`, барабан
   крутится, корпус дрожит, длительность 1,2–6 с, по окончании золото
   зачисляется, фура `DispatchTruck` уезжает с золотом и возвращается пустой).
@@ -175,6 +177,7 @@
 - **v2.19:** `NetworkSession` — `TORCHREQ/LADDERREQ/TORCH/LADDER/WEATHER/WEATHERCYCLE`, `TryParsePlaceable/FormatPlaceable`, `SendPlaceablesToPeer`, `BuildWeatherLine`, `SendWeatherToPeers/ToPeer`, `NotifyHostWeatherChanged`, `SendTorchRequest/SendLadderRequest`, `OnLocalTorchPlaced/OnLocalLadderPlaced`, `SendWeatherCycleRequest`; `GameSession` — `ApplyNetworkTorch/ApplyNetworkLadder`, `ResetPlaceablesForJoin`, `RequestCycleWeather`, `NetHostHandleWeatherCycle`; `WeatherView` — `NetworkFollowHost`, `SetNetworkFollower`, `ApplyNetworkWeather` (kind/time/snow cover), snap on first host packet.
 - **v2.20:** `PlayerTools.FindPlaceableAim`/`RayToSegmentDistance`, `HudDraft.SetRemoveRow` (Warning-подсказка «E — Удалить факел/лестницу»); `GameSession.TryRemoveTorch/TryRemoveLadder`, `NetHostHandleTorchRemove/NetHostHandleLadderRemove`, `ApplyNetworkTorchRemoved/ApplyNetworkLadderRemoved`; `NetworkSession` — `DELTORCH/DELLADDER/TORCHGONE/LADDERGONE`, `SendTorchRemoveRequest/SendLadderRemoveRequest`, `OnLocalTorchRemoved/OnLocalLadderRemoved`, `FormatVec3/TryParseVec3`.
 - **v2.21:** `GameSession.ValidateTorchSupport` (опора факела, `_torchSupportTimer` 0,25 с; вызов из `ProcessDigResult` и `Update`), `SpawnDynamiteCharge` + `SpawnRemoteDynamiteCharge`; `DynamiteVisual`; `NetworkSession` — `DYNAMITEREQ/DYNAMITE` (`OnLocalDynamitePlaced`, `SendDynamitePlaced`), `RemoteAvatar.ToolModels`, `BuildRemoteToolModels`/`NewToolRoot`, активация модели по `avatar.Tool` в `UpdateAvatars`.
+- **v2.22:** `SurfaceNetsMesher` — снежный оверлей `SectionMeshData.SnowVertices/SnowTriangles` + `IsOpenToSky`; `MountainView` — `ConfigureSnowMaterial`, `_snowMaterial`, `TotalSnowTriangles`, `GetSectionSnowTriangleCount`, дочерний меш `Snow`; `WeatherView` — только `_mountainSnowMaterial` (альфа по `SnowCover`), удалены `MountainSnowMaterials/IsShelteredByMountain/IsMountainSheltered`; `StageAudio` — `BlizzardClip/BlizzardLoopVolume`, `_blizzardSource`, `ConfigureWeatherClips(..., blizzardClip = null)`, `Act01SceneBuilder.BlizzardClipPath = Assets/_Project/Audio/blizzard_loop.wav`; `GameSession` — `TorchLimitPerPlayer = 10`, `LadderLimitPerPlayer = 5`, `_torchOwners/_ladderOwners`, `LocalOwnerId`, `TorchRemaining/LadderRemaining`, `CountOwnedTorches/Ladders`, `GetTorchOwner/GetLadderOwner`, `NetHostHandleTorchRequest/NetHostHandleLadderRequest`, `ApplyNetworkTorch/Ladder(..., ownerId)`, `OnLocalTorchPlaced/LadderPlaced(..., ownerId)`, `CRUSHFX`/`TRUCK` (`SendCrushVisualRequest`, `OnLocalCrushStarted`, `ApplyNetworkCrushFx`, `OnLocalTruckDispatched`, `ApplyNetworkTruckDispatch`, `DispatchTruckGlobally`), `AddOreToLocalBackpack` clamp + `FlushBackpackOverflowToast`; `NetworkSession` — `TORCH|ownerId|…`/`LADDER|ownerId|…`, `CRUSHFXREQ/CRUSHFX/TRUCK`; `PlayerProgression` — `BackpackMaxLevel = 10`, `GetUpgradeMaxLevel`, `BackpackPriceGrowth = 1.5`, `TotalUpgradePurchases = 75`; `MenuView` — полосы уровней на всю ширину (`Hud.uss .pips/.pip`); `HudView.RefreshPlaceableChip` + `gear-chip` (`torch-count`/`ladder-count`).
 - **Что хранится:** экономика (`totalGoldDg`, `coins`), прогрессия (`xp`,
   `level`, `earnedPoints`, `spentPoints`, `goldXpApplied`, 11 уровней
   апгрейдов, 15 рангов навыков), цели (индекс, 10 флагов, счётчики), гора

@@ -24,6 +24,7 @@ namespace GoldTon.Audio
         [SerializeField] private AudioClip _hailClip;
         [SerializeField] private AudioClip _birdsClip;
         [SerializeField] private AudioClip _windClip;
+        [SerializeField] private AudioClip _blizzardClip;
         [SerializeField] private AudioClip[] _thunderClips = Array.Empty<AudioClip>();
         [SerializeField] private float _stepDistance = 1.55f;
         [SerializeField] private float _stepVolume = 0.32f;
@@ -43,11 +44,13 @@ namespace GoldTon.Audio
         private AudioSource _hailSource;
         private AudioSource _birdsSource;
         private AudioSource _windSource;
+        private AudioSource _blizzardSource;
         private static AudioClip _rainClipCache;
         private float _rainVolume;
         private float _hailVolume;
         private float _birdsVolume;
         private float _windVolume;
+        private float _blizzardVolume;
         private int _lastLightningCount = -1;
         private int _thunderPlayedCount;
 
@@ -56,11 +59,14 @@ namespace GoldTon.Audio
         public AudioClip HailClip => _hailClip;
         public AudioClip BirdsClip => _birdsClip;
         public AudioClip WindClip => _windClip;
+        /// <summary>Procedural howling blizzard loop (v2.22) played only while it snows.</summary>
+        public AudioClip BlizzardClip => _blizzardClip;
         public int ThunderClipCount => _thunderClips != null ? _thunderClips.Length : 0;
         public float RainLoopVolume => _rainVolume;
         public float HailLoopVolume => _hailVolume;
         public float BirdsLoopVolume => _birdsVolume;
         public float WindLoopVolume => _windVolume;
+        public float BlizzardLoopVolume => _blizzardVolume;
         public int ThunderPlayedCount => _thunderPlayedCount;
 
         /// <summary>How many footstep sounds have been played (used by tests to verify silence while airborne).</summary>
@@ -77,13 +83,14 @@ namespace GoldTon.Audio
             }
         }
 
-        /// <summary>Weather ambience clips wired by the scene builder: rain loop, hail loop, birds, wind and thunder one-shots.</summary>
-        public void ConfigureWeatherClips(AudioClip rainClip, AudioClip hailClip, AudioClip birdsClip, AudioClip windClip, AudioClip[] thunderClips)
+        /// <summary>Weather ambience clips wired by the scene builder: rain, hail, birds, wind, blizzard loop and thunder one-shots.</summary>
+        public void ConfigureWeatherClips(AudioClip rainClip, AudioClip hailClip, AudioClip birdsClip, AudioClip windClip, AudioClip[] thunderClips, AudioClip blizzardClip = null)
         {
             _rainClip = rainClip;
             _hailClip = hailClip;
             _birdsClip = birdsClip;
             _windClip = windClip;
+            _blizzardClip = blizzardClip;
             _thunderClips = thunderClips ?? Array.Empty<AudioClip>();
         }
 
@@ -294,10 +301,11 @@ namespace GoldTon.Audio
         }
 
         /// <summary>
-        /// Weather ambience (feedback 20.12.2026: «идёт снег, а звук дождя… дождь с громом… ясная погода — птички»):
-        /// each weather has its own CC0 sound set — rain loop for Rain, the same rain plus thunder one-shots for Storm
-        /// (played when WeatherView lightning strikes), hail pellets for Hail, cold wind for Snow (no rain hiss!),
-        /// birds for Clear (quiet birds + wind for Cloudy). Volumes fade smoothly and follow the ambience volume.
+        /// Weather ambience (feedback 20.12.2026 + v2.22: «звук снега не нравится — должна быть вьюга»):
+        /// each weather has its own sound set — rain loop for Rain, the same rain plus thunder one-shots for Storm
+        /// (played when WeatherView lightning strikes), hail pellets for Hail, a howling blizzard loop for Snow
+        /// (no rain hiss, no plain wind bed), birds for Clear (quiet birds + soft wind for Cloudy). Volumes fade
+        /// smoothly and follow the ambience volume.
         /// </summary>
         private void UpdateWeatherAudio(float dt)
         {
@@ -307,6 +315,7 @@ namespace GoldTon.Audio
             float hailTarget = 0f;
             float birdsTarget = 0f;
             float windTarget = 0f;
+            float blizzardTarget = 0f;
             if (weather != null)
             {
                 float scale = Mathf.Clamp01(Mathf.Max(_ambienceScale, _sfxScale * 0.8f));
@@ -317,15 +326,17 @@ namespace GoldTon.Audio
                 hailTarget = weather.HailIntensity * 0.26f;
                 // Clear: birds chirping; Cloudy: a few birds + soft wind; other weather has no birds.
                 birdsTarget = (kind == WeatherKind.Clear ? 0.58f : kind == WeatherKind.Cloudy ? 0.20f : 0f) * (1f - (0.30f * weather.Cloudiness));
-                // Snow: cold wind only (never the rain clip!). Cloudy / storm get a quiet wind bed too.
-                windTarget = (weather.SnowIntensity * 0.50f)
-                    + (kind == WeatherKind.Cloudy ? 0.14f * weather.Cloudiness : 0f)
+                // Snow (v2.22): its own howling blizzard loop — never the rain clip, never the old plain wind bed.
+                blizzardTarget = weather.SnowIntensity * 0.44f;
+                // Cloudy / storm keep a quiet wind bed; clear has none.
+                windTarget = (kind == WeatherKind.Cloudy ? 0.14f * weather.Cloudiness : 0f)
                     + (weather.StormIntensity * 0.10f);
 
                 rainTarget *= scale;
                 hailTarget *= scale;
                 birdsTarget *= scale;
                 windTarget *= scale;
+                blizzardTarget *= scale;
 
                 if (_lastLightningCount < 0)
                 {
@@ -375,6 +386,9 @@ namespace GoldTon.Audio
 
             _windSource = EnsureWeatherLoop(_windSource, "WindLoop", _windClip);
             UpdateWeatherLoop(_windSource, ref _windVolume, windTarget, step, 0.55f);
+
+            _blizzardSource = EnsureWeatherLoop(_blizzardSource, "BlizzardLoop", _blizzardClip);
+            UpdateWeatherLoop(_blizzardSource, ref _blizzardVolume, blizzardTarget, step, 0.50f);
         }
 
         private AudioSource EnsureWeatherLoop(AudioSource source, string name, AudioClip clip)

@@ -43,6 +43,7 @@ namespace GoldTon.Editor
         private const string HailClipPath = "Assets/ThirdParty/Freesound/Heklei/hail_loop.ogg";
         private const string BirdsClipPath = "Assets/ThirdParty/OGA/isaiah658/birds_ambient.ogg";
         private const string WindClipPath = "Assets/ThirdParty/Freesound/Qvantor/wind_loop.ogg";
+        private const string BlizzardClipPath = "Assets/_Project/Audio/blizzard_loop.wav";
         private const string ThunderClipFolder = "Assets/ThirdParty/Freesound/Thunder/";
 
         private const float UpgradePriceGrowth = 2.0f;
@@ -94,7 +95,7 @@ namespace GoldTon.Editor
 
             PlayerSettings.productName = "Сердце горы";
             PlayerSettings.companyName = "GoldTon";
-            PlayerSettings.bundleVersion = "2.21.0";
+            PlayerSettings.bundleVersion = "2.22.0";
 
             BalanceConfig balance = EnsureBalanceConfig();
             Dictionary<string, Material> materials = EnsureMaterials();
@@ -126,6 +127,7 @@ namespace GoldTon.Editor
                 materials["RockGrass"]
             };
             mountain.Configure(rockPalette, MountainGrid.DefaultSeed);
+            mountain.ConfigureSnowMaterial(materials["MountainSnow"]);
 
             // Pickups: 8 findings and 8 nuggets, all hidden inside the caves and the Heart chamber (never outside).
             var layoutGrid = new MountainGrid(MountainGrid.DefaultSeed);
@@ -274,7 +276,7 @@ namespace GoldTon.Editor
             var weatherObject = new GameObject("Weather");
             weatherObject.transform.SetParent(parent, false);
             WeatherView weather = weatherObject.AddComponent<WeatherView>();
-            weather.Configure(sun, backdrop, materials["WeatherParticle"], SnowMaterials(materials), MountainSnowMaterials(materials));
+            weather.Configure(sun, backdrop, materials["WeatherParticle"], SnowMaterials(materials), materials["MountainSnow"]);
             return weather;
         }
 
@@ -1720,6 +1722,7 @@ namespace GoldTon.Editor
             AudioClip hailClip = LoadClipOrWarn(HailClipPath);
             AudioClip birdsClip = LoadClipOrWarn(BirdsClipPath);
             AudioClip windClip = LoadClipOrWarn(WindClipPath);
+            AudioClip blizzardClip = LoadClipOrWarn(BlizzardClipPath);
             AudioClip[] thunderClips = LoadClips(
                 ThunderClipFolder + "thunder_1.ogg",
                 ThunderClipFolder + "thunder_2.ogg",
@@ -1728,7 +1731,7 @@ namespace GoldTon.Editor
             StageAudio stageAudio = audioObject.AddComponent<StageAudio>();
             stageAudio.Configure(session, walker, ambience, music, sfx, digClips, coinClips, stepClips, uiClips, boomClips);
             stageAudio.ConfigureExtraClips(crushClips, truckClips);
-            stageAudio.ConfigureWeatherClips(rainClip, hailClip, birdsClip, windClip, thunderClips);
+            stageAudio.ConfigureWeatherClips(rainClip, hailClip, birdsClip, windClip, thunderClips, blizzardClip);
             return stageAudio;
         }
 
@@ -1915,6 +1918,9 @@ namespace GoldTon.Editor
             materials["BackdropRock"] = CreateLitFlat("BackdropRock", "#8B949E", 0f, 0.05f);
             materials["BackdropRockDark"] = CreateLitFlat("BackdropRockDark", "#6D7887", 0f, 0.05f);
             materials["BackdropSnow"] = CreateLitFlat("BackdropSnow", "#F1F5F8", 0f, 0.1f, 1f, new Color(0.10f, 0.12f, 0.15f));
+            // Transparent white overlay laid on the mountain's outer surface triangles while it snows (alpha driven by
+            // WeatherView.SnowCover; cave interiors/tunnels get no overlay geometry at all).
+            materials["MountainSnow"] = CreateLitFlat("MountainSnow", "#F2F5F8", 0f, 0.12f, 0.01f);
             materials["BackdropTrunk"] = CreateLitFlat("BackdropTrunk", "#6E4B36", 0f, 0.04f);
             materials["BackdropFoliageDark"] = CreateLitFlat("BackdropFoliageDark", "#3F6D4A", 0f, 0.04f);
             materials["BackdropFoliageLight"] = CreateLitFlat("BackdropFoliageLight", "#5E9150", 0f, 0.04f);
@@ -2040,25 +2046,6 @@ namespace GoldTon.Editor
                 "LeafGreen", "LeafDark", "LeafFall", "LeafLight", "LeafGold", "Bark", "Birch", "BarkDark",
                 "Stone", "StoneDark", "Dirt", "TentGreen", "TentLight", "Thatch", "ThatchDark"
             };
-            var list = new List<Material>(names.Length);
-            for (int i = 0; i < names.Length; i++)
-            {
-                if (materials.TryGetValue(names[i], out Material material) && material != null)
-                {
-                    list.Add(material);
-                }
-            }
-
-            return list.ToArray();
-        }
-
-        /// <summary>
-        /// Mountain rock/turf materials: whitened by snow only while the player is outside; inside a cave they keep
-        /// their natural colours so snow never covers the cave walls/ceiling.
-        /// </summary>
-        private static Material[] MountainSnowMaterials(Dictionary<string, Material> materials)
-        {
-            string[] names = { "RockSoil", "RockSandstone", "RockClay", "RockShale", "RockGranite", "RockBasalt", "RockGrass" };
             var list = new List<Material>(names.Length);
             for (int i = 0; i < names.Length; i++)
             {

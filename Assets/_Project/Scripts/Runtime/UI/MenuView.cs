@@ -1346,7 +1346,7 @@ namespace GoldTon.UI
                 int visibleIndex = v;
                 UpgradeDef def = PlayerProgression.GetUpgradeDef(upgradeIndex);
                 int level = progression.GetUpgradeLevel(upgradeIndex);
-                int maxLevel = progression.UpgradeMaxLevel;
+                int maxLevel = progression.GetUpgradeMaxLevel(upgradeIndex);
                 int price = progression.GetUpgradePrice(upgradeIndex);
                 bool isMax = price < 0;
                 long missing = isMax ? 0L : price - _session.Coins;
@@ -1376,11 +1376,17 @@ namespace GoldTon.UI
                 cardHead.Add(nameCol);
                 card.Add(cardHead);
 
+                // Wide full-width level bars (v2.22): one flexible segment per level, no tiny squares.
                 VisualElement pips = Decor("pips");
                 for (int p = 0; p < maxLevel; p++)
                 {
                     VisualElement pip = Decor("pip");
                     pip.EnableInClassList("on", p < level);
+                    if (p == maxLevel - 1)
+                    {
+                        pip.style.marginRight = 0f;
+                    }
+
                     pips.Add(pip);
                 }
 
@@ -1885,7 +1891,7 @@ namespace GoldTon.UI
             Button continueButton = MakeButton("Продолжить", "btn-primary btn-lg", CloseScreen);
             continueButton.AddToClassList("menu-continue");
             top.Add(continueButton);
-            top.Add(Lbl("Сердце горы · v2.21", "menu-version"));
+            top.Add(Lbl("Сердце горы · v2.22", "menu-version"));
             window.Add(top);
 
             window.Add(Lbl("ЗВУК", "menu-section-title"));

@@ -60,6 +60,8 @@ namespace GoldTon.UI
         private Label _skyTime;
         private Label _skyWeather;
         private string _skySignature;
+        private Label _torchCount;
+        private Label _ladderCount;
         private string _coachPlacementClass;
         private int _orePopupPieces;
         private long _orePopupGoldDg;
@@ -119,6 +121,48 @@ namespace GoldTon.UI
             RefreshAllFromSession();
         }
 
+        private void RefreshAllFromSession()
+        {
+            if (_session == null || !_isBound)
+            {
+                return;
+            }
+
+            RefreshTotalBlock();
+            OnGoldChanged(_session.TotalGoldDg, _session.Coins);
+            RefreshSlots(_session.SelectedTool);
+            RefreshBackpack();
+            RefreshPlaceableChip();
+            RefreshHudVisibility();
+            RefreshCinemaOverlay();
+            RefreshTutorialTip();
+            OnHudStateChanged(_session.CurrentHudState ?? HudState.Idle);
+            OnProgressChanged();
+        }
+
+        /// <summary>Left-side chips: remaining torches / ladders this player may still place (v2.22: 10 / 5).</summary>
+        private void RefreshPlaceableChip()
+        {
+            if (_session == null)
+            {
+                return;
+            }
+
+            if (_torchCount != null)
+            {
+                int torches = _session.TorchRemaining;
+                _torchCount.text = $"Факелы (G): {torches} из {GameSession.TorchLimitPerPlayer}";
+                _torchCount.EnableInClassList("is-empty", torches <= 0);
+            }
+
+            if (_ladderCount != null)
+            {
+                int ladders = _session.LadderRemaining;
+                _ladderCount.text = $"Лестницы (L): {ladders} из {GameSession.LadderLimitPerPlayer}";
+                _ladderCount.EnableInClassList("is-empty", ladders <= 0);
+            }
+        }
+
         private void OnDisable()
         {
             Unsubscribe();
@@ -151,6 +195,8 @@ namespace GoldTon.UI
             _skyChip = _root.Q<VisualElement>("sky-chip");
             _skyTime = _root.Q<Label>("sky-time");
             _skyWeather = _root.Q<Label>("sky-weather");
+            _torchCount = _root.Q<Label>("torch-count");
+            _ladderCount = _root.Q<Label>("ladder-count");
             _merchantBubble = _root.Q<VisualElement>("merchant-bubble");
             _merchantBubbleText = _root.Q<Label>("merchant-bubble-text");
             if (_merchantBubble != null)
@@ -189,6 +235,7 @@ namespace GoldTon.UI
             {
                 RefreshCinemaOverlay();
                 RefreshSkyChip();
+                RefreshPlaceableChip();
             }).Every(100);
             _root.schedule.Execute(RefreshMerchantBubble).Every(16);
 
@@ -373,24 +420,6 @@ namespace GoldTon.UI
             }
 
             RefreshSlots(_session.SelectedTool);
-        }
-
-        private void RefreshAllFromSession()
-        {
-            if (_session == null || !_isBound)
-            {
-                return;
-            }
-
-            RefreshTotalBlock();
-            OnGoldChanged(_session.TotalGoldDg, _session.Coins);
-            RefreshSlots(_session.SelectedTool);
-            RefreshBackpack();
-            RefreshHudVisibility();
-            RefreshCinemaOverlay();
-            RefreshTutorialTip();
-            OnHudStateChanged(_session.CurrentHudState ?? HudState.Idle);
-            OnProgressChanged();
         }
 
         private void OnTutorialChanged()

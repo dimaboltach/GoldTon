@@ -17,6 +17,11 @@ namespace GoldTon.World
             public MeshRenderer Renderer;
             public MeshCollider Collider;
             public Mesh Mesh;
+            public GameObject SnowObject;
+            public MeshFilter SnowFilter;
+            public MeshRenderer SnowRenderer;
+            public Mesh SnowMesh;
+            public int SnowTriangleCount;
             public bool Built;
         }
 
@@ -36,6 +41,7 @@ namespace GoldTon.World
         // 9 rock materials for ids 1..9 (Soil, Sandstone, Clay, Shale, Granite, Basalt, GoldVein, Crystal, HeartGold)
         // plus index 9 = turf skin for upward faces of the topmost soft layer (submesh RockCatalog.Count - 1).
         [SerializeField] private Material[] _rockMaterials = new Material[RockCatalog.Count];
+        [SerializeField] private Material _snowMaterial;
 
         private readonly Section[] _sections = new Section[MountainGrid.SectionsX * MountainGrid.SectionsY * MountainGrid.SectionsZ];
         private readonly List<Debris> _debris = new List<Debris>();
@@ -55,6 +61,29 @@ namespace GoldTon.World
 
         /// <summary>How many section meshes have been rebuilt so far (diagnostics and tests).</summary>
         public int SectionRebuildCount { get; private set; }
+
+        /// <summary>Total outer-surface snow overlay triangles across all sections (diagnostics and tests).</summary>
+        public int TotalSnowTriangles { get; private set; }
+
+        public Material SnowMaterial => _snowMaterial;
+
+        public void ConfigureSnowMaterial(Material snowMaterial)
+        {
+            _snowMaterial = snowMaterial;
+        }
+
+        public int GetSectionSnowTriangleCount(int sx, int sy, int sz)
+        {
+            if (sx < 0 || sx >= MountainGrid.SectionsX || sy < 0 || sy >= MountainGrid.SectionsY || sz < 0 || sz >= MountainGrid.SectionsZ)
+            {
+                return 0;
+            }
+
+            Section section = _sections[SectionIndex(sx, sy, sz)];
+            return section != null && section.SnowObject != null && section.SnowObject.activeSelf && section.SnowMesh != null
+                ? section.SnowMesh.triangles.Length / 3
+                : 0;
+        }
 
         /// <summary>Mesh of a section (null when the section is empty / inactive). Used by tests and tools.</summary>
         public Mesh GetSectionMesh(int sx, int sy, int sz)
@@ -138,6 +167,15 @@ namespace GoldTon.World
         private void BuildAllSections()
         {
             NonEmptySectionCount = 0;
+            TotalSnowTriangles = 0;
+            for (int i = 0; i < _sections.Length; i++)
+            {
+                if (_sections[i] != null)
+                {
+                    _sections[i].SnowTriangleCount = 0;
+                }
+            }
+
             for (int sy = 0; sy < MountainGrid.SectionsY; sy++)
             {
                 for (int sz = 0; sz < MountainGrid.SectionsZ; sz++)
@@ -158,9 +196,19 @@ namespace GoldTon.World
             SectionMeshData data = SurfaceNetsMesher.Build(Grid, sx, sy, sz);
             if (data.IsEmpty)
             {
-                if (section != null && section.Object != null)
+                if (section != null)
                 {
-                    section.Object.SetActive(false);
+                    TotalSnowTriangles -= section.SnowTriangleCount;
+                    section.SnowTriangleCount = 0;
+                    if (section.SnowObject != null)
+                    {
+                        section.SnowObject.SetActive(false);
+                    }
+
+                    if (section.Object != null)
+                    {
+                        section.Object.SetActive(false);
+                    }
                 }
 
                 return;
@@ -213,6 +261,48 @@ namespace GoldTon.World
             section.Renderer.sharedMaterials = _rockMaterials;
             section.Collider.sharedMesh = null;
             section.Collider.sharedMesh = mesh;
+
+            // Outer-surface snow overlay: only faces open to the sky (cave interior walls never have snow).
+            int newSnowTriangles = data.SnowTriangles.Count / 3;
+            TotalSnowTriangles += newSnowTriangles - section.SnowTriangleCount;
+            section.SnowTriangleCount = newSnowTriangles;
+            if (data.HasSnow && _snowMaterial != null)
+            {
+                if (section.SnowObject == null)
+                {
+                    var snowGo = new GameObject("Snow");
+                    snowGo.transform.SetParent(section.Object.transform, false);
+                    snowGo.transform.localPosition = Vector3.zero;
+                    snowGo.transform.localRotation = Quaternion.identity;
+                    snowGo.layer = 0;
+                    section.SnowObject = snowGo;
+                    section.SnowFilter = snowGo.AddComponent<MeshFilter>();
+                    section.SnowRenderer = snowGo.AddComponent<MeshRenderer>();
+                    section.SnowMesh = new Mesh { name = "MountainSnow_" + sx + "_" + sy + "_" + sz };
+                    section.SnowMesh.MarkDynamic();
+                    section.SnowFilter.sharedMesh = section.SnowMesh;
+                    var snowShadows = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    section.SnowRenderer.shadowCastingMode = snowShadows;
+                    section.SnowRenderer.receiveShadows = true;
+                }
+
+                if (!section.SnowObject.activeSelf)
+                {
+                    section.SnowObject.SetActive(true);
+                }
+
+                Mesh snowMesh = section.SnowMesh;
+                snowMesh.Clear();
+                snowMesh.SetVertices(data.SnowVertices);
+                snowMesh.SetTriangles(data.SnowTriangles, 0);
+                snowMesh.RecalculateNormals();
+                snowMesh.RecalculateBounds();
+                section.SnowRenderer.sharedMaterial = _snowMaterial;
+            }
+            else if (section.SnowObject != null && section.SnowObject.activeSelf)
+            {
+                section.SnowObject.SetActive(false);
+            }
         }
 
         private void RebuildRegion(Vector3Int minVoxel, Vector3Int maxVoxel)

@@ -35,7 +35,7 @@ namespace GoldTon.World
         [SerializeField] private BackdropView _backdrop;
         [SerializeField] private Material _particleMaterial;
         [SerializeField] private Material[] _snowMaterials = Array.Empty<Material>();
-        [SerializeField] private Material[] _mountainSnowMaterials = Array.Empty<Material>();
+        [SerializeField] private Material _mountainSnowMaterial;
 
         // Snow cover: while it snows the exposed world palette gradually whitens (full white after ~12 s of snowfall)
         // and melts back after the snow stops. The materials are flat-colour URP/Lit assets wired by the scene builder;
@@ -44,11 +44,9 @@ namespace GoldTon.World
         public const float SnowMeltSeconds = 24f;
         private static readonly Color SnowTint = new Color(0.93f, 0.95f, 0.98f, 1f);
         private Color[] _snowOriginalColors = Array.Empty<Color>();
-        private Color[] _mountainOriginalColors = Array.Empty<Color>();
+        private Color _mountainSnowOriginalColor = Color.white;
         private float _snowCover;
         private float _appliedSnowCover = -1f;
-        private bool _mountainSheltered;
-        private bool _appliedMountainSheltered;
         private bool _weatherSyncedFromHost;
 
         /// <summary>True on a connected co-op client: weather, time of day and snow cover follow the host's snapshots.</summary>
@@ -101,9 +99,6 @@ namespace GoldTon.World
         /// <summary>Incremented on every thunderstorm lightning flash; StageAudio plays a thunder clip when it changes.</summary>
         public int LightningCount { get; private set; }
 
-        /// <summary>True while the player stands under the mountain (in a cave): the mountain's inner walls stay snow-free.</summary>
-        public bool IsMountainSheltered => _mountainSheltered;
-
         /// <summary>Clock shown in the HUD: whole hours only (the chip ticks once per game hour, not every minute).</summary>
         public string TimeLabel
         {
@@ -114,13 +109,13 @@ namespace GoldTon.World
             }
         }
 
-        public void Configure(Light sun, BackdropView backdrop, Material particleMaterial, Material[] snowMaterials = null, Material[] mountainSnowMaterials = null)
+        public void Configure(Light sun, BackdropView backdrop, Material particleMaterial, Material[] snowMaterials = null, Material mountainSnowMaterial = null)
         {
             _sun = sun;
             _backdrop = backdrop;
             _particleMaterial = particleMaterial;
             _snowMaterials = snowMaterials ?? Array.Empty<Material>();
-            _mountainSnowMaterials = mountainSnowMaterials ?? Array.Empty<Material>();
+            _mountainSnowMaterial = mountainSnowMaterial;
         }
 
         private void Awake()
@@ -143,7 +138,11 @@ namespace GoldTon.World
             // Shared material assets are edited in place while it snows; restore their authoring colours when the
             // scene unloads so editor PlayMode tests and a second scene load start from clean values.
             RestoreMaterials(_snowMaterials, _snowOriginalColors);
-            RestoreMaterials(_mountainSnowMaterials, _mountainOriginalColors);
+            if (_mountainSnowMaterial != null)
+            {
+                _mountainSnowMaterial.SetColor("_BaseColor", _mountainSnowOriginalColor);
+                _mountainSnowMaterial.SetColor("_Color", _mountainSnowOriginalColor);
+            }
         }
 
         private static void RestoreMaterials(Material[] materials, Color[] originals)
@@ -169,9 +168,13 @@ namespace GoldTon.World
         private void CacheSnowColors()
         {
             _snowMaterials = _snowMaterials ?? Array.Empty<Material>();
-            _mountainSnowMaterials = _mountainSnowMaterials ?? Array.Empty<Material>();
             _snowOriginalColors = CacheColors(_snowMaterials);
-            _mountainOriginalColors = CacheColors(_mountainSnowMaterials);
+            if (_mountainSnowMaterial != null)
+            {
+                _mountainSnowOriginalColor = _mountainSnowMaterial.HasProperty("_BaseColor")
+                    ? _mountainSnowMaterial.GetColor("_BaseColor")
+                    : _mountainSnowMaterial.color;
+            }
         }
 
         private static Color[] CacheColors(Material[] materials)
@@ -199,7 +202,6 @@ namespace GoldTon.World
                 _session = UnityEngine.Object.FindAnyObjectByType<GameSession>();
             }
 
-            _mountainSheltered = IsShelteredByMountain();
             if (_snow > 0.2f)
             {
                 _snowCover = Mathf.MoveTowards(_snowCover, 1f, dt * Mathf.Max(0.25f, _snow) / SnowFillSeconds);
@@ -211,41 +213,25 @@ namespace GoldTon.World
                 _snowCover = Mathf.MoveTowards(_snowCover, 0f, dt / meltSeconds);
             }
 
-            if (Mathf.Abs(_snowCover - _appliedSnowCover) > 0.0004f || _mountainSheltered != _appliedMountainSheltered)
+            if (Mathf.Abs(_snowCover - _appliedSnowCover) > 0.0004f)
             {
                 ApplySnowVisuals();
             }
         }
 
-        /// <summary>
-        /// Snow only covers the open mountain surface: when the player is inside a cave (a mountain collider overhead),
-        /// the mountain's inner walls/ceiling must not whiten. Open-air ground/meadow/trees stay snowy.
-        /// </summary>
-        private bool IsShelteredByMountain()
-        {
-            Camera cam = _session != null ? _session.PlayerCamera : null;
-            if (cam == null)
-            {
-                return false;
-            }
-
-            Vector3 origin = cam.transform.position + (Vector3.up * 0.12f);
-            if (!Physics.Raycast(origin, Vector3.up, out RaycastHit hit, 64f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
-            {
-                return false;
-            }
-
-            return hit.collider != null && hit.collider.GetComponentInParent<MountainView>() != null;
-        }
-
         private void ApplySnowVisuals()
         {
             _appliedSnowCover = _snowCover;
-            _appliedMountainSheltered = _mountainSheltered;
             float blend = Smooth01(_snowCover) * 36f / 40f; // 0.90: close to snow white while keeping a hint of the hue
             ApplySnowToMaterials(_snowMaterials, _snowOriginalColors, blend);
-            // Inside a cave the mountain's rock/turf keeps its natural colours; outside it gets the same snow cover.
-            ApplySnowToMaterials(_mountainSnowMaterials, _mountainOriginalColors, _mountainSheltered ? 0f : blend);
+            // The mountain itself is covered by its outer-surface snow overlay mesh (MountainView/Snow): only faces open
+            // to the sky whiten, so cave interiors and tunnel walls stay snow-free even when viewed from outside.
+            if (_mountainSnowMaterial != null)
+            {
+                Color snow = new Color(SnowTint.r, SnowTint.g, SnowTint.b, Smooth01(_snowCover) * 0.94f);
+                _mountainSnowMaterial.SetColor("_BaseColor", snow);
+                _mountainSnowMaterial.SetColor("_Color", snow);
+            }
         }
 
         private static void ApplySnowToMaterials(Material[] materials, Color[] originals, float blend)

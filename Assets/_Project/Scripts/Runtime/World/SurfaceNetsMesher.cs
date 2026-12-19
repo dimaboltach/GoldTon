@@ -10,6 +10,13 @@ namespace GoldTon.World
         public readonly List<Vector2> Uvs = new List<Vector2>(512);
         public readonly List<int>[] Submeshes = CreateSubmeshes();
 
+        // Snow overlay geometry: only faces whose air side is open to the sky (outer mountain surface, never cave
+        // interiors/tunnel walls). Separate vertices slightly offset along the face normal to avoid z-fighting.
+        public readonly List<Vector3> SnowVertices = new List<Vector3>(256);
+        public readonly List<int> SnowTriangles = new List<int>(384);
+
+        public bool HasSnow => SnowTriangles.Count > 0;
+
         private static List<int>[] CreateSubmeshes()
         {
             // Submeshes 0..8 = rock materials 1..9, submesh 9 = surface turf skin (grass on top of the outer shell).
@@ -120,7 +127,8 @@ namespace GoldTon.World
                         Vector3 p2 = CubeAt(positions, ci, cjLow + 1, ckLow + 1);
                         Vector3 p3 = CubeAt(positions, ci, cjLow, ckLow + 1);
                         int effMat = FaceMaterial(grid, s0 ? i : i + 1, j, k, material, s0 ? Vector3.right : Vector3.left);
-                        AddQuad(data, p0, p1, p2, p3, s0 ? Vector3.right : Vector3.left, effMat);
+                        bool snow = IsOpenToSky(grid, s0 ? i + 1 : i, j, k);
+                        AddQuad(data, p0, p1, p2, p3, s0 ? Vector3.right : Vector3.left, effMat, snow);
                     }
                 }
             }
@@ -150,7 +158,8 @@ namespace GoldTon.World
                         Vector3 p2 = CubeAt(positions, i - (x0 - 1), cj, k - (z0 - 1));
                         Vector3 p3 = CubeAt(positions, i - 1 - (x0 - 1), cj, k - (z0 - 1));
                         int effMat = FaceMaterial(grid, i, s0 ? j : j + 1, k, material, s0 ? Vector3.up : Vector3.down);
-                        AddQuad(data, p0, p1, p2, p3, s0 ? Vector3.up : Vector3.down, effMat);
+                        bool snow = IsOpenToSky(grid, i, s0 ? j + 1 : j, k);
+                        AddQuad(data, p0, p1, p2, p3, s0 ? Vector3.up : Vector3.down, effMat, snow);
                     }
                 }
             }
@@ -184,7 +193,8 @@ namespace GoldTon.World
                         Vector3 p2 = CubeAt(positions, iHigh, jHigh, ck);
                         Vector3 p3 = CubeAt(positions, iLow, jHigh, ck);
                         int effMat = FaceMaterial(grid, i, j, s0 ? k : k + 1, material, s0 ? Vector3.forward : Vector3.back);
-                        AddQuad(data, p0, p1, p2, p3, s0 ? Vector3.forward : Vector3.back, effMat);
+                        bool snow = IsOpenToSky(grid, i, j, s0 ? k + 1 : k);
+                        AddQuad(data, p0, p1, p2, p3, s0 ? Vector3.forward : Vector3.back, effMat, snow);
                     }
                 }
             }
@@ -323,7 +333,24 @@ namespace GoldTon.World
             return true;
         }
 
-        private static void AddQuad(SectionMeshData data, Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, Vector3 desiredNormal, int material)
+        /// <summary>
+        /// True when the air voxel has no solid voxel above it in its column (open to the sky). Outer mountain faces
+        /// qualify; cave/tunnel air has mountain rock overhead, so interior walls never receive snow.
+        /// </summary>
+        private static bool IsOpenToSky(MountainGrid grid, int x, int y, int z)
+        {
+            for (int yy = y + 1; yy < MountainGrid.NY; yy++)
+            {
+                if (grid.IsSolid(x, yy, z))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static void AddQuad(SectionMeshData data, Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, Vector3 desiredNormal, int material, bool snow = false)
         {
             Vector3 normal = Vector3.Cross(p1 - p0, p2 - p0);
             int baseIndex = data.Vertices.Count;
@@ -339,8 +366,9 @@ namespace GoldTon.World
             data.Uvs.Add(ProjectUv(p1, ax, ay, az));
             data.Uvs.Add(ProjectUv(p2, ax, ay, az));
             data.Uvs.Add(ProjectUv(p3, ax, ay, az));
+            bool flip = Vector3.Dot(normal, desiredNormal) < 0f;
             List<int> triangles = data.Submeshes[material - 1];
-            if (Vector3.Dot(normal, desiredNormal) < 0f)
+            if (flip)
             {
                 triangles.Add(baseIndex);
                 triangles.Add(baseIndex + 2);
@@ -357,6 +385,34 @@ namespace GoldTon.World
                 triangles.Add(baseIndex);
                 triangles.Add(baseIndex + 2);
                 triangles.Add(baseIndex + 3);
+            }
+
+            if (snow)
+            {
+                Vector3 offset = desiredNormal.normalized * 0.045f;
+                int snowBase = data.SnowVertices.Count;
+                data.SnowVertices.Add(p0 + offset);
+                data.SnowVertices.Add(p1 + offset);
+                data.SnowVertices.Add(p2 + offset);
+                data.SnowVertices.Add(p3 + offset);
+                if (flip)
+                {
+                    data.SnowTriangles.Add(snowBase);
+                    data.SnowTriangles.Add(snowBase + 2);
+                    data.SnowTriangles.Add(snowBase + 1);
+                    data.SnowTriangles.Add(snowBase);
+                    data.SnowTriangles.Add(snowBase + 3);
+                    data.SnowTriangles.Add(snowBase + 2);
+                }
+                else
+                {
+                    data.SnowTriangles.Add(snowBase);
+                    data.SnowTriangles.Add(snowBase + 1);
+                    data.SnowTriangles.Add(snowBase + 2);
+                    data.SnowTriangles.Add(snowBase);
+                    data.SnowTriangles.Add(snowBase + 2);
+                    data.SnowTriangles.Add(snowBase + 3);
+                }
             }
         }
 

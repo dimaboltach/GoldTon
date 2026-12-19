@@ -234,15 +234,63 @@ namespace GoldTon.Tests.PlayMode
             long coinsBeforeCrush = _session.Coins;
             long shippedBeforeCrush = _session.ShippedGoldDg;
             _writer.WriteLine("CRUSH|12|2000");
+            string truckAfterCrush = null;
             deadline = Time.realtimeSinceStartup + 4f;
-            while (Time.realtimeSinceStartup < deadline && _session.ShippedGoldDg < shippedBeforeCrush + 2000L)
+            while (Time.realtimeSinceStartup < deadline && (_session.ShippedGoldDg < shippedBeforeCrush + 2000L || truckAfterCrush == null))
             {
+                while (_lines.TryDequeue(out string line))
+                {
+                    if (line == "TRUCK")
+                    {
+                        truckAfterCrush = line;
+                    }
+                }
+
                 yield return null;
             }
 
             Assert.That(_session.ShippedGoldDg, Is.GreaterThanOrEqualTo(shippedBeforeCrush + 2000L), "A client's crushed gold is credited to the shared shipped total.");
             Assert.That(_session.TotalGoldDg, Is.GreaterThanOrEqualTo(goldBeforeCrush + 2000L));
             Assert.That(_session.Coins, Is.GreaterThanOrEqualTo(coinsBeforeCrush + 200L), "Crushing 2 000 dg pays 200 shared coins.");
+            Assert.That(truckAfterCrush, Is.EqualTo("TRUCK"), "The host dispatches the global truck (TRUCK) when a client crushes ore, so every player sees it leave.");
+
+            // Global crusher / truck animation (v2.22): the host's own crush broadcasts CRUSHFX, and finishing it broadcasts TRUCK.
+            _session.QaAddOre(8, 800L);
+            Assert.That(_session.TryStartCrushing(), Is.True, "The host starts crushing its own ore.");
+            string crushFxLine = null;
+            deadline = Time.realtimeSinceStartup + 4f;
+            while (Time.realtimeSinceStartup < deadline && crushFxLine == null)
+            {
+                while (_lines.TryDequeue(out string line))
+                {
+                    if (line.StartsWith("CRUSHFX|"))
+                    {
+                        crushFxLine = line;
+                    }
+                }
+
+                yield return null;
+            }
+
+            Assert.That(_session.Yard.IsCrushing, Is.True, "The host plays the crusher animation locally.");
+            Assert.That(crushFxLine, Is.Not.Null, "The host broadcasts CRUSHFX so every client sees the same crusher animation.");
+            _session.FinishCrushingImmediately();
+            string truckAfterHostCrush = null;
+            deadline = Time.realtimeSinceStartup + 4f;
+            while (Time.realtimeSinceStartup < deadline && truckAfterHostCrush == null)
+            {
+                while (_lines.TryDequeue(out string line))
+                {
+                    if (line == "TRUCK")
+                    {
+                        truckAfterHostCrush = line;
+                    }
+                }
+
+                yield return null;
+            }
+
+            Assert.That(truckAfterHostCrush, Is.EqualTo("TRUCK"), "The host broadcasts TRUCK when its own crushed gold is shipped.");
 
             // A nugget collected by the client credits the SHARED wallet and XP for everyone (not only the host/client).
             long coinsBeforePickup = _session.Coins;
@@ -338,7 +386,13 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.TorchCount, Is.EqualTo(1), "A client's TORCHREQ places the torch on the host.");
             Assert.That(_session.LadderCount, Is.EqualTo(1), "A client's LADDERREQ places the ladder on the host.");
             Assert.That(torchLine, Is.Not.Null, "The host broadcasts TORCH so every player sees the torch.");
+            Assert.That(torchLine.StartsWith("TORCH|1|"), Is.True, "TORCH carries the owner id (1) of the client that placed it.");
             Assert.That(ladderLine, Is.Not.Null, "The host broadcasts LADDER so every player sees the ladder.");
+            Assert.That(ladderLine.StartsWith("LADDER|1|"), Is.True, "LADDER carries the owner id (1) of the client that placed it.");
+            Assert.That(_session.CountOwnedTorches(1), Is.EqualTo(1), "The client's torch counts against the client's own quota.");
+            Assert.That(_session.CountOwnedLadders(1), Is.EqualTo(1), "The client's ladder counts against the client's own quota.");
+            Assert.That(_session.TorchRemaining, Is.EqualTo(10), "A client's torch does not consume the host's personal quota.");
+            Assert.That(_session.LadderRemaining, Is.EqualTo(5), "A client's ladder does not consume the host's personal quota.");
             Assert.That(weatherClearLine, Is.Not.Null, "The host streams the global weather, time of day and snow cover.");
 
             // Removal is shared too: a client asks the host to delete the aimed torch/ladder, the host removes it and
@@ -363,6 +417,22 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.LadderCount, Is.EqualTo(0), "A client's DELLADDER request removes the shared ladder on the host.");
             Assert.That(gotTorchGone, Is.True, "The host broadcasts TORCHGONE so every player removes the torch.");
             Assert.That(gotLadderGone, Is.True, "The host broadcasts LADDERGONE so every player removes the ladder.");
+            Assert.That(_session.CountOwnedTorches(1), Is.EqualTo(0), "Removing a client's torch frees its quota.");
+            Assert.That(_session.CountOwnedLadders(1), Is.EqualTo(0), "Removing a client's ladder frees its quota.");
+            Assert.That(_session.TorchRemaining, Is.EqualTo(10));
+
+            // Per-player torch quota on the host validator: client #1 may place 10 torches, the 11th is rejected.
+            for (int i = 0; i < 10; i++)
+            {
+                _session.NetHostHandleTorchRequest(1, new Vector3(9f + (i * 3f), 0.05f, 20f), Vector3.up);
+            }
+
+            Assert.That(_session.TorchCount, Is.EqualTo(10), "Client #1 can place 10 torches.");
+            Assert.That(_session.CountOwnedTorches(1), Is.EqualTo(10), "All 10 are owned by client #1.");
+            Assert.That(_session.CountOwnedTorches(0), Is.EqualTo(0), "The host's own quota is untouched.");
+            _session.NetHostHandleTorchRequest(1, new Vector3(40f, 0.05f, 20f), Vector3.up);
+            Assert.That(_session.TorchCount, Is.EqualTo(10), "An 11th torch for the same client is rejected even though it is far from the others.");
+            Assert.That(_session.TorchRemaining, Is.EqualTo(10), "The host still has its full personal quota of 10 torches.");
 
             // Global weather: a client's WEATHERCYCLE request changes the host's weather and is broadcast to everyone.
             _writer.WriteLine("WEATHERCYCLE");

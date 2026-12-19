@@ -79,7 +79,11 @@ namespace GoldTon.Progression
         public const int NodesPerBranch = 4;
         public const int SkillsPerBranch = 5;
         public const int SkillCount = SkillBranchCount * SkillsPerBranch;
-        public const int TotalUpgradePurchases = UpgradeCount * 5;
+        // v2.22: the backpack card goes up to level 10 (80 + 10 x 40 = 480 ore pieces); the other 13 cards keep 5 levels.
+        public const int BackpackUpgradeIndex = 11;
+        public const int DefaultUpgradeMaxLevel = 5;
+        public const int BackpackMaxLevel = 10;
+        public const int TotalUpgradePurchases = ((UpgradeCount - 1) * DefaultUpgradeMaxLevel) + BackpackMaxLevel;
 
         // Level 2..20 thresholds: ~70 000 XP at level 20 = ~7 kg of mined gold; full playthrough is 3-4 hours.
         private static readonly int[] DefaultThresholds =
@@ -87,14 +91,17 @@ namespace GoldTon.Progression
             100, 250, 500, 850, 1300, 1900, 2700, 3700, 5000, 6700, 8900, 11700, 15200, 19500, 25000, 32000, 41000, 53000, 70000
         };
         // Base prices of the 14 cards in MONEY coins (not gold): [pick, shovel, jackhammer, dynamite, drill, cutter,
-        // hands, lamp, boots, luck, sense, backpack, jump, run]. The company pays 1 000 coins per 1 kg of gold, so a
-        // full set of 70 purchases (x2.0 per level) costs 32 333 coins ≈ 32,3 kg of gold; the big mountain holds ~312 kg.
+        // hands, lamp, boots, luck, sense, backpack, jump, run]. The company pays 1 000 coins per 1 kg of gold: a
+        // full set of 75 purchases (13 cards x5 at x2.0 + backpack 10 levels at x1.5) costs 33 816 coins ≈ 33,8 kg of
+        // gold; the big mountain holds ~312 kg.
         private static readonly int[] DefaultBasePrices = { 24, 21, 84, 120, 210, 360, 14, 33, 24, 33, 45, 18, 27, 30 };
         // The starting backpack is deliberately small (feedback 16.12.2026: a 250-piece sack let the player dig on
         // the surface for five minutes and then haul everything at once). 80 pieces + 40 per backpack card level.
         public const int BaseBackpackCapacity = 80;
         public const int BackpackCapacityPerLevel = 40;
         public const float DefaultPriceGrowth = 2.0f;
+        // The backpack has twice as many levels (10), so its price grows x1.5 per level instead of x2.0.
+        public const float BackpackPriceGrowth = 1.5f;
 
         // Tool cards use the exact same icons as the HUD tool slots (card-icon--tool-* == icon-*.png),
         // so a tool looks the same in the hotbar and in the upgrade window.
@@ -180,8 +187,14 @@ namespace GoldTon.Progression
         public int FreePoints => _earnedPoints - _spentPoints;
         public int UpgradeMaxLevel => Math.Max(1, _balance.UpgradeMaxLevel);
 
-        /// <summary>How many ore pieces the backpack holds right now (base 80 + 40 per «Рюкзак» card level).</summary>
-        public int BackpackCapacity => BaseBackpackCapacity + (_upgradeLevels[11] * BackpackCapacityPerLevel);
+        /// <summary>Card level cap: the «Рюкзак» card has 10 levels, every other card uses the balance cap (5).</summary>
+        public int GetUpgradeMaxLevel(int index)
+        {
+            return index == BackpackUpgradeIndex ? Math.Max(BackpackMaxLevel, UpgradeMaxLevel) : UpgradeMaxLevel;
+        }
+
+        /// <summary>How many ore pieces the backpack holds right now (base 80 + 40 per «Рюкзак» card level, up to 480).</summary>
+        public int BackpackCapacity => BaseBackpackCapacity + (_upgradeLevels[BackpackUpgradeIndex] * BackpackCapacityPerLevel);
         public int XpToNextLevel => IsMaxLevel ? 0 : _thresholds[_level - 1] - _xp;
         public int XpNextThreshold => IsMaxLevel ? _xp : _thresholds[_level - 1];
 
@@ -376,12 +389,13 @@ namespace GoldTon.Progression
         public int GetUpgradePrice(int index)
         {
             int level = _upgradeLevels[index];
-            if (level >= UpgradeMaxLevel)
+            if (level >= GetUpgradeMaxLevel(index))
             {
                 return -1;
             }
 
-            double raw = _basePrices[index] * Math.Pow(_balance.UpgradePriceGrowth, level);
+            double growth = index == BackpackUpgradeIndex ? BackpackPriceGrowth : _balance.UpgradePriceGrowth;
+            double raw = _basePrices[index] * Math.Pow(growth, level);
             return Math.Max(1, (int)Math.Round(raw, MidpointRounding.AwayFromZero));
         }
 
@@ -638,7 +652,7 @@ namespace GoldTon.Progression
             for (int i = 0; i < UpgradeCount; i++)
             {
                 int value = upgradeLevels != null && i < upgradeLevels.Length ? upgradeLevels[i] : 0;
-                _upgradeLevels[i] = Math.Max(0, Math.Min(value, UpgradeMaxLevel));
+                _upgradeLevels[i] = Math.Max(0, Math.Min(value, GetUpgradeMaxLevel(i)));
             }
 
             int spent = 0;

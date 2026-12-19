@@ -856,17 +856,19 @@
 .card-name { font-size: 21px; -unity-font-style: bold; color: #f2e9d4; }
 .card-tab { margin-top: 3px; font-size: 12.5px; -unity-font-style: bold; letter-spacing: 0.6px; color: rgba(242, 233, 212, 0.62); }
 
-.pips { flex-direction: row; align-items: center; margin-top: 14px; }
+/* v2.22: level progress is a row of wide flexible bars across the whole card (no tiny squares). */
+.pips { width: 100%; align-self: stretch; flex-direction: row; align-items: center; margin-top: 14px; }
 
 .pip {
-    width: 9px;
-    height: 9px;
-    margin-right: 8px;
-    margin-left: 2px;
-    border-radius: 2px;
-    background-color: transparent;
-    border-width: 1.5px;
-    border-color: rgba(233, 193, 108, 0.55);
+    flex-grow: 1;
+    flex-basis: 0;
+    height: 7px;
+    margin-right: 5px;
+    margin-left: 0;
+    border-radius: 3px;
+    background-color: rgba(233, 193, 108, 0.10);
+    border-width: 1px;
+    border-color: rgba(233, 193, 108, 0.42);
 }
 
 .pip.on { background-color: #e9c16c; border-color: #e9c16c; }
@@ -1678,6 +1680,32 @@
 .sky-chip.is-night .sky-time {
     color: #a9c1f0;
 }
+
+/* Under the sky chip: remaining torches / ladders for this player (v2.22: 10 torches, 5 ladders). */
+.gear-chip {
+    position: absolute;
+    left: 36px;
+    top: 170px;
+    flex-direction: column;
+    padding-left: 12px;
+    padding-right: 12px;
+    padding-top: 5px;
+    padding-bottom: 6px;
+    border-radius: 14px;
+    background-color: rgba(20, 24, 19, 0.56);
+    border-width: 1px;
+    border-color: rgba(243, 233, 211, 0.12);
+}
+
+.gear-chip-label {
+    font-size: 13.5px;
+    -unity-font-style: bold;
+    color: rgba(242, 233, 212, 0.88);
+    margin-top: 1px;
+    margin-bottom: 1px;
+}
+
+.gear-chip-label.is-empty { color: #e58f7b; }
 
 /* ------------------------------ Merchant speech bubble (world-anchored above his head) ------------------------------ */
 

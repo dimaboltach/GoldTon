@@ -94,6 +94,7 @@ namespace GoldTon
         private const float FinaleCutsceneSeconds = FinaleVillageSwitchSeconds + FinaleVillageShotSeconds;
         private int _backpackCount;
         private long _backpackGoldDg;
+        private string _pendingBackpackOverflowToast;
         private bool _crushActive;
         private int _crushPendingCount;
         private long _crushPendingGoldDg;
@@ -116,13 +117,18 @@ namespace GoldTon
         private float _finaleCutsceneTotal;
 
         // Placed torches and ladders (persisted in the save; torches enforce a minimum spacing to prevent light spam).
+        // v2.22: each player has their own quota — 10 torches and 5 ladders; the left HUD chip shows what is left.
         public const float MinTorchSpacingMeters = 2.5f;
         public const float LadderHeightMeters = 4.0f;
         public const float LadderWidthMeters = 0.62f;
-        private const int MaxPlacedTorches = 80;
-        private const int MaxPlacedLadders = 64;
+        public const int TorchLimitPerPlayer = 10;
+        public const int LadderLimitPerPlayer = 5;
+        private const int MaxPlacedTorches = 400; // absolute safety cap for old saves / many-player lobbies
+        private const int MaxPlacedLadders = 200;
         private readonly List<TorchLight> _torches = new List<TorchLight>();
+        private readonly List<int> _torchOwners = new List<int>();
         private readonly List<LadderView> _ladders = new List<LadderView>();
+        private readonly List<int> _ladderOwners = new List<int>();
         private float _torchSupportTimer;
 
         // Assigned by Act01SceneBuilder and serialized in the scene: these references must survive the scene reload
@@ -184,10 +190,57 @@ namespace GoldTon
         public WeatherView Weather => _weather;
 
         public Vector3 StartPosition => _respawnPosition;
+        public YardView Yard => _yard;
         public int TorchCount => _torches.Count;
         public int LadderCount => _ladders.Count;
         public IReadOnlyList<TorchLight> Torches => _torches;
         public IReadOnlyList<LadderView> Ladders => _ladders;
+        /// <summary>Player id that owns this machine's local placements: host/single-player = 0, co-op clients = peer id.</summary>
+        public int LocalOwnerId => _network != null && _network.IsConnectedClient ? Mathf.Max(0, _network.LocalPlayerId) : 0;
+        public int LocalTorchCount => CountOwnedTorches(LocalOwnerId);
+        public int LocalLadderCount => CountOwnedLadders(LocalOwnerId);
+        /// <summary>How many more torches this player may still place (of <see cref="TorchLimitPerPlayer"/>).</summary>
+        public int TorchRemaining => Mathf.Max(0, TorchLimitPerPlayer - LocalTorchCount);
+        /// <summary>How many more ladders this player may still place (of <see cref="LadderLimitPerPlayer"/>).</summary>
+        public int LadderRemaining => Mathf.Max(0, LadderLimitPerPlayer - LocalLadderCount);
+
+        public int CountOwnedTorches(int ownerId)
+        {
+            int count = 0;
+            for (int i = 0; i < _torchOwners.Count; i++)
+            {
+                if (_torchOwners[i] == ownerId)
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+
+        public int CountOwnedLadders(int ownerId)
+        {
+            int count = 0;
+            for (int i = 0; i < _ladderOwners.Count; i++)
+            {
+                if (_ladderOwners[i] == ownerId)
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+
+        public int GetTorchOwner(int index)
+        {
+            return index >= 0 && index < _torchOwners.Count ? _torchOwners[index] : 0;
+        }
+
+        public int GetLadderOwner(int index)
+        {
+            return index >= 0 && index < _ladderOwners.Count ? _ladderOwners[index] : 0;
+        }
 
         public bool HasMerchant => _merchant != null;
 
@@ -429,8 +482,19 @@ namespace GoldTon
             return false;
         }
 
-        /// <summary>Places a torch at a world point (oriented along the surface normal). Enforces spacing and a soft cap.</summary>
+        /// <summary>Places a torch at a world point (oriented along the surface normal). Enforces spacing and this player's quota (10).</summary>
         public bool TryPlaceTorch(Vector3 position, Vector3 normal)
+        {
+            return TryPlaceTorchForOwner(position, normal, LocalOwnerId);
+        }
+
+        /// <summary>Host: a co-op client asked to place a torch — validate against that client's own quota (10) and broadcast it.</summary>
+        public void NetHostHandleTorchRequest(int requesterId, Vector3 position, Vector3 normal)
+        {
+            TryPlaceTorchForOwner(position, normal, Mathf.Max(0, requesterId));
+        }
+
+        private bool TryPlaceTorchForOwner(Vector3 position, Vector3 normal, int ownerId)
         {
             if (_torchTemplate == null)
             {
@@ -449,6 +513,12 @@ namespace GoldTon
                 return false;
             }
 
+            if (CountOwnedTorches(ownerId) >= TorchLimitPerPlayer)
+            {
+                ToastRequested?.Invoke($"Лимит факелов: {TorchLimitPerPlayer} на игрока — уберите лишний факел (E)", ToastKind.Default);
+                return false;
+            }
+
             if (_torches.Count >= MaxPlacedTorches)
             {
                 ToastRequested?.Invoke("Достигнут предел факелов на этой карте", ToastKind.Default);
@@ -457,37 +527,37 @@ namespace GoldTon
 
             if (_network != null && _network.IsConnectedClient)
             {
-                // Co-op client: the host validates and broadcasts TORCH to all players (shared torches).
+                // Co-op client: the host validates and broadcasts TORCH|ownerId to all players (shared torches).
                 _network.SendTorchRequest(position, normal);
                 return true;
             }
 
-            if (!SpawnTorchObject(position, normal))
+            if (!SpawnTorchObject(position, normal, ownerId))
             {
                 return false;
             }
 
             ToastRequested?.Invoke("Факел установлен", ToastKind.Default);
-            _network?.OnLocalTorchPlaced(position, normal);
+            _network?.OnLocalTorchPlaced(position, normal, ownerId);
             SaveNow(false);
             return true;
         }
 
-        /// <summary>Client: host placed a torch (or confirmed ours) — spawn it locally and show the toast.</summary>
-        public void ApplyNetworkTorch(Vector3 position, Vector3 normal)
+        /// <summary>Client: host placed a torch (or confirmed ours) — spawn it locally with its owner id and show the toast.</summary>
+        public void ApplyNetworkTorch(Vector3 position, Vector3 normal, int ownerId = 0)
         {
             if (_network == null || !_network.IsConnectedClient || IsTooCloseToTorch(position))
             {
                 return;
             }
 
-            if (SpawnTorchObject(position, normal))
+            if (SpawnTorchObject(position, normal, ownerId))
             {
                 ToastRequested?.Invoke("Факел установлен", ToastKind.Default);
             }
         }
 
-        private bool SpawnTorchObject(Vector3 position, Vector3 normal)
+        private bool SpawnTorchObject(Vector3 position, Vector3 normal, int ownerId)
         {
             if (_torchTemplate == null)
             {
@@ -511,11 +581,23 @@ namespace GoldTon
             }
 
             _torches.Add(torch);
+            _torchOwners.Add(ownerId);
             return true;
         }
 
-        /// <summary>Places a 4 m ladder with its base at basePosition, leaning on a wall whose outward normal is horizontal.</summary>
+        /// <summary>Places a 4 m ladder with its base at basePosition, leaning on a wall whose outward normal is horizontal (5 per player).</summary>
         public bool TryPlaceLadder(Vector3 basePosition, Vector3 outwardNormal)
+        {
+            return TryPlaceLadderForOwner(basePosition, outwardNormal, LocalOwnerId);
+        }
+
+        /// <summary>Host: a co-op client asked to place a ladder — validate against that client's own quota (5) and broadcast it.</summary>
+        public void NetHostHandleLadderRequest(int requesterId, Vector3 basePosition, Vector3 outwardNormal)
+        {
+            TryPlaceLadderForOwner(basePosition, outwardNormal, Mathf.Max(0, requesterId));
+        }
+
+        private bool TryPlaceLadderForOwner(Vector3 basePosition, Vector3 outwardNormal, int ownerId)
         {
             if (_ladderTemplate == null)
             {
@@ -539,6 +621,12 @@ namespace GoldTon
                 }
             }
 
+            if (CountOwnedLadders(ownerId) >= LadderLimitPerPlayer)
+            {
+                ToastRequested?.Invoke($"Лимит лестниц: {LadderLimitPerPlayer} на игрока — уберите лишнюю лестницу (E)", ToastKind.Default);
+                return false;
+            }
+
             if (_ladders.Count >= MaxPlacedLadders)
             {
                 ToastRequested?.Invoke("Достигнут предел лестниц на этой карте", ToastKind.Default);
@@ -547,24 +635,24 @@ namespace GoldTon
 
             if (_network != null && _network.IsConnectedClient)
             {
-                // Co-op client: the host validates and broadcasts LADDER to all players (shared ladders).
+                // Co-op client: the host validates and broadcasts LADDER|ownerId to all players (shared ladders).
                 _network.SendLadderRequest(basePosition, outwardNormal);
                 return true;
             }
 
-            if (!SpawnLadderObject(basePosition, outwardNormal))
+            if (!SpawnLadderObject(basePosition, outwardNormal, ownerId))
             {
                 return false;
             }
 
             ToastRequested?.Invoke("Лестница установлена — идите к ней и нажмите W, чтобы забраться", ToastKind.Default);
-            _network?.OnLocalLadderPlaced(basePosition, outwardNormal);
+            _network?.OnLocalLadderPlaced(basePosition, outwardNormal, ownerId);
             SaveNow(false);
             return true;
         }
 
-        /// <summary>Client: host placed a ladder (or confirmed ours) — spawn it locally so everyone can see and climb it.</summary>
-        public void ApplyNetworkLadder(Vector3 basePosition, Vector3 outwardNormal)
+        /// <summary>Client: host placed a ladder (or confirmed ours) — spawn it locally with its owner id so everyone can see and climb it.</summary>
+        public void ApplyNetworkLadder(Vector3 basePosition, Vector3 outwardNormal, int ownerId = 0)
         {
             if (_network == null || !_network.IsConnectedClient)
             {
@@ -587,7 +675,7 @@ namespace GoldTon
                 }
             }
 
-            if (SpawnLadderObject(basePosition, outwardNormal))
+            if (SpawnLadderObject(basePosition, outwardNormal, ownerId))
             {
                 ToastRequested?.Invoke("Лестница установлена — идите к ней и нажмите W, чтобы забраться", ToastKind.Default);
             }
@@ -621,6 +709,11 @@ namespace GoldTon
             }
 
             _torches.RemoveAt(index);
+            if (index < _torchOwners.Count)
+            {
+                _torchOwners.RemoveAt(index);
+            }
+
             if (torch != null)
             {
                 Destroy(torch.gameObject);
@@ -689,6 +782,11 @@ namespace GoldTon
             {
                 TorchLight torch = _torches[bestIndex];
                 _torches.RemoveAt(bestIndex);
+                if (bestIndex < _torchOwners.Count)
+                {
+                    _torchOwners.RemoveAt(bestIndex);
+                }
+
                 if (torch != null)
                 {
                     Destroy(torch.gameObject);
@@ -720,6 +818,11 @@ namespace GoldTon
             }
 
             _ladders.RemoveAt(index);
+            if (index < _ladderOwners.Count)
+            {
+                _ladderOwners.RemoveAt(index);
+            }
+
             if (ladder != null)
             {
                 Destroy(ladder.gameObject);
@@ -788,6 +891,11 @@ namespace GoldTon
             {
                 LadderView ladder = _ladders[bestIndex];
                 _ladders.RemoveAt(bestIndex);
+                if (bestIndex < _ladderOwners.Count)
+                {
+                    _ladderOwners.RemoveAt(bestIndex);
+                }
+
                 if (ladder != null)
                 {
                     Destroy(ladder.gameObject);
@@ -832,7 +940,7 @@ namespace GoldTon
             _network?.NotifyHostWeatherChanged();
         }
 
-        private bool SpawnLadderObject(Vector3 basePosition, Vector3 outwardNormal)
+        private bool SpawnLadderObject(Vector3 basePosition, Vector3 outwardNormal, int ownerId)
         {
             if (_ladderTemplate == null)
             {
@@ -857,6 +965,7 @@ namespace GoldTon
             }
 
             _ladders.Add(ladder);
+            _ladderOwners.Add(ownerId);
             return true;
         }
 
@@ -879,7 +988,9 @@ namespace GoldTon
             }
 
             _torches.Clear();
+            _torchOwners.Clear();
             _ladders.Clear();
+            _ladderOwners.Clear();
         }
 
         private void RestorePlaceables(SaveData data)
@@ -891,7 +1002,8 @@ namespace GoldTon
                 {
                     SpawnTorchObject(
                         new Vector3(data.placedTorches[i], data.placedTorches[i + 1], data.placedTorches[i + 2]),
-                        new Vector3(data.placedTorches[i + 3], data.placedTorches[i + 4], data.placedTorches[i + 5]));
+                        new Vector3(data.placedTorches[i + 3], data.placedTorches[i + 4], data.placedTorches[i + 5]),
+                        0);
                 }
             }
 
@@ -901,7 +1013,8 @@ namespace GoldTon
                 {
                     SpawnLadderObject(
                         new Vector3(data.placedLadders[i], data.placedLadders[i + 1], data.placedLadders[i + 2]),
-                        new Vector3(data.placedLadders[i + 3], data.placedLadders[i + 4], data.placedLadders[i + 5]));
+                        new Vector3(data.placedLadders[i + 3], data.placedLadders[i + 4], data.placedLadders[i + 5]),
+                        0);
                 }
             }
         }
@@ -1210,9 +1323,21 @@ namespace GoldTon
             {
                 AddOreToLocalBackpack(result);
             }
+
+            FlushBackpackOverflowToast();
         }
 
-        /// <summary>Puts the ore produced by a strike into this player's own backpack (bonuses baked in).</summary>
+        private void FlushBackpackOverflowToast()
+        {
+            if (!string.IsNullOrEmpty(_pendingBackpackOverflowToast))
+            {
+                string message = _pendingBackpackOverflowToast;
+                _pendingBackpackOverflowToast = null;
+                ToastRequested?.Invoke(message, ToastKind.Default);
+            }
+        }
+
+        /// <summary>Puts the ore produced by a strike into this player's own backpack (bonuses baked in), never above capacity.</summary>
         private void AddOreToLocalBackpack(DigResult result)
         {
             bool oreStrike = result.VeinVoxels > 0 || result.CrystalVoxels > 0 || result.HeartVoxels > 0;
@@ -1222,13 +1347,39 @@ namespace GoldTon
                 return;
             }
 
+            _pendingBackpackOverflowToast = null;
+            // v2.22: a dynamite blast can remove hundreds of voxels in one strike; the backpack must never show more
+            // pieces than its capacity (80..480). Accept only what fits and scale the gold value proportionally.
+            int capacity = Mathf.Max(1, BackpackCapacity);
+            int freeSpace = Mathf.Max(0, capacity - _backpackCount);
+            if (freeSpace <= 0)
+            {
+                return;
+            }
+
+            int acceptedPieces = Mathf.Min(orePieces, freeSpace);
             int bonusBp = _progression.RockGoldBp + (oreStrike ? _progression.VeinGoldBp : 0);
             long oreValue = result.GoldDg > 0L ? EconomyRules.CalculateCreditedDg(result.GoldDg, bonusBp, false) : 0L;
-            _backpackCount += orePieces;
-            _backpackGoldDg += oreValue;
+            long acceptedValue = orePieces > 0 && acceptedPieces < orePieces
+                ? (long)Math.Round(oreValue * (acceptedPieces / (double)orePieces), MidpointRounding.AwayFromZero)
+                : oreValue;
+            if (acceptedPieces <= 0 && acceptedValue <= 0L)
+            {
+                return;
+            }
+
+            _backpackCount += acceptedPieces;
+            _backpackGoldDg += acceptedValue;
             BackpackChanged?.Invoke();
-            OreGained?.Invoke(orePieces, oreValue);
-            if (result.CollapsedVoxels > 0 && result.CollapsedGoldDg > 0L)
+            OreGained?.Invoke(acceptedPieces, acceptedValue);
+            if (acceptedPieces < orePieces)
+            {
+                // Shown at the very end of the strike (FlushBackpackOverflowToast) so it is not pushed out of the
+                // 5-toast column by the collapse/depth/stratum messages of a big dynamite blast.
+                _pendingBackpackOverflowToast = $"Рюкзак полон — поместилось {acceptedPieces} из {orePieces} руды";
+            }
+
+            if (result.CollapsedVoxels > 0 && result.CollapsedGoldDg > 0L && acceptedPieces >= result.CollapsedVoxels)
             {
                 ToastRequested?.Invoke($"Обвал! +{result.CollapsedVoxels} руды в рюкзак", ToastKind.Default);
             }
@@ -1344,6 +1495,7 @@ namespace GoldTon
 
             // Torches lose their support when the voxel/rock behind them is dug out — remove floating torches.
             ValidateTorchSupport();
+            FlushBackpackOverflowToast();
         }
 
         /// <summary>
@@ -1364,6 +1516,11 @@ namespace GoldTon
                 if (torch == null)
                 {
                     _torches.RemoveAt(i);
+                    if (i < _torchOwners.Count)
+                    {
+                        _torchOwners.RemoveAt(i);
+                    }
+
                     continue;
                 }
 
@@ -1392,8 +1549,41 @@ namespace GoldTon
             _crushRemaining = _crushTotal;
             _yard?.PlayCrush(_crushTotal);
             CrushStarted?.Invoke();
+            if (_network != null)
+            {
+                if (_network.IsConnectedClient)
+                {
+                    // Client: ask the host to play the crusher animation for everyone else (the host broadcasts CRUSHFX).
+                    _network.SendCrushVisualRequest(_crushTotal);
+                }
+                else
+                {
+                    _network.OnLocalCrushStarted(_crushTotal);
+                }
+            }
+
             BackpackChanged?.Invoke();
             return true;
+        }
+
+        /// <summary>Co-op: another player started crushing ore — play the same crusher animation and sound locally.</summary>
+        public void ApplyNetworkCrushFx(float seconds)
+        {
+            _yard?.PlayCrush(Mathf.Clamp(seconds, 0.2f, 6.5f));
+            CrushStarted?.Invoke();
+        }
+
+        /// <summary>Co-op: host dispatched the yard truck (gold was crushed by any player) — drive it away locally too.</summary>
+        public void ApplyNetworkTruckDispatch()
+        {
+            _yard?.DispatchTruck(1f);
+        }
+
+        /// <summary>Host: sends the truck away and broadcasts TRUCK so every player sees the same departure.</summary>
+        private void DispatchTruckGlobally()
+        {
+            _yard?.DispatchTruck(1f);
+            _network?.OnLocalTruckDispatched();
         }
 
         /// <summary>Completes the current load instantly (used by tests and QA).</summary>
@@ -1447,9 +1637,10 @@ namespace GoldTon
             }
 
             CrushCompleted?.Invoke(crushedPieces, crushedGold);
-            if (!_finaleCutsceneActive)
+            // Co-op client: the host receives CRUSH, credits the shared gold and broadcasts TRUCK (single global truck).
+            if (!_finaleCutsceneActive && !(_network != null && _network.IsConnectedClient))
             {
-                _yard?.DispatchTruck(1f);
+                DispatchTruckGlobally();
             }
 
             BackpackChanged?.Invoke();
@@ -2466,7 +2657,7 @@ namespace GoldTon
                 _goals.RegisterShippedGold(_shippedGoldDg);
                 if (!_finaleCutsceneActive)
                 {
-                    _yard?.DispatchTruck(1f);
+                    DispatchTruckGlobally();
                 }
 
                 ToastRequested?.Invoke($"Напарник переработал руду: +{HudFormatting.FormatGoldKg(goldDg)} → +{HudFormatting.FormatMoney(EconomyRules.GoldToMoney(goldDg))} мон.", ToastKind.Gold);

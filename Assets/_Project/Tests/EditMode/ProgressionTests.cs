@@ -59,13 +59,13 @@ namespace GoldTon.Tests.EditMode
         }
 
         [Test]
-        public void Upgrades_FourteenCards_SeventyLevels_WithBonuses()
+        public void Upgrades_FourteenCards_SeventyFiveLevels_WithBonuses()
         {
             BalanceConfig balance = CreateBalance();
             var ledger = new GoldLedger();
             var progression = new PlayerProgression(balance, ledger);
             Assert.That(PlayerProgression.UpgradeCount, Is.EqualTo(14));
-            Assert.That(PlayerProgression.TotalUpgradePurchases, Is.EqualTo(70));
+            Assert.That(PlayerProgression.TotalUpgradePurchases, Is.EqualTo(75), "13 cards x 5 levels + backpack x 10 levels.");
             Assert.That(PlayerProgression.GetUpgradeDef(12).Name, Is.EqualTo("Прыжок"));
             Assert.That(PlayerProgression.GetUpgradeDef(13).Name, Is.EqualTo("Бег"));
             Assert.That(PlayerProgression.GetUpgradeDef(12).TabName, Is.EqualTo("Снаряжение"));
@@ -112,7 +112,7 @@ namespace GoldTon.Tests.EditMode
             Assert.That(progression.TotalUpgradeLevels, Is.EqualTo(8));
             Assert.That(progression.TryBuyUpgrade(11), Is.True, "Backpack card.");
             Assert.That(progression.BackpackCapacity, Is.EqualTo(120), "Each backpack level adds 40 pieces.");
-            Assert.That(progression.GetUpgradePrice(11), Is.EqualTo(36), "Backpack card doubles in price like the others.");
+            Assert.That(progression.GetUpgradePrice(11), Is.EqualTo(27), "Backpack card grows x1.5 per level (it has 10 levels, not 5).");
             Assert.That(progression.TotalUpgradeLevels, Is.EqualTo(9));
             Assert.That(progression.TryBuyUpgrade(14), Is.False, "Unknown card index.");
 
@@ -134,6 +134,19 @@ namespace GoldTon.Tests.EditMode
             Assert.That(progression.HeavyToolMultiplier(ToolId.Cutter, 0.78f), Is.EqualTo(1f - (0.22f * 0.85f)).Within(0.001f));
             Assert.That(progression.WalkSpeedBp, Is.EqualTo(1100), "Boots (+6 %) and Run (+5 %) stack.");
             Assert.That(progression.WalkSpeedMultiplier, Is.EqualTo(1.11f).Within(0.0001f));
+
+            // v2.22: the backpack card can be upgraded to level 10: 80 + 10 x 40 = 480 ore pieces.
+            Assert.That(progression.GetUpgradeMaxLevel(11), Is.EqualTo(10));
+            Assert.That(progression.GetUpgradeMaxLevel(0), Is.EqualTo(5), "All other cards keep 5 levels.");
+            for (int i = 0; i < 9; i++)
+            {
+                Assert.That(progression.TryBuyUpgrade(11), Is.True, "Backpack level " + (i + 2) + " must be buyable.");
+            }
+
+            Assert.That(progression.GetUpgradeLevel(11), Is.EqualTo(10));
+            Assert.That(progression.BackpackCapacity, Is.EqualTo(480), "Max backpack holds 480 ore pieces.");
+            Assert.That(progression.GetUpgradePrice(11), Is.EqualTo(-1), "Backpack card is maxed at level 10.");
+            Assert.That(progression.TryBuyUpgrade(11), Is.False);
         }
 
         [Test]
@@ -336,9 +349,10 @@ namespace GoldTon.Tests.EditMode
                 }
             }
 
-            Assert.That(purchases, Is.EqualTo(PlayerProgression.TotalUpgradePurchases), "All 70 upgrades (14 cards x 5) can be bought.");
-            Assert.That(total, Is.EqualTo(32333L), "Full upgrade set costs 32 333 coins with x2.0 price growth.");
-            Assert.That(progression.TotalUpgradeLevels, Is.EqualTo(70));
+            Assert.That(purchases, Is.EqualTo(PlayerProgression.TotalUpgradePurchases), "All 75 upgrades (13 cards x 5 + backpack x 10) can be bought.");
+            Assert.That(total, Is.EqualTo(33816L), "Full upgrade set costs 33 816 coins (x2.0 growth, backpack x1.5).");
+            Assert.That(progression.TotalUpgradeLevels, Is.EqualTo(75));
+            Assert.That(progression.BackpackCapacity, Is.EqualTo(480), "Fully upgraded backpack holds 480 ore pieces.");
 
             var grid = new GoldTon.World.MountainGrid();
             Debug.Log($"[Economy] totalUpgradeCostCoins={total} mountainGoldDg={grid.InitialGoldDg} ratioKg={(grid.InitialGoldDg / (double)(total * EconomyRules.MoneyCoinDg)):0.00}");

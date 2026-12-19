@@ -346,6 +346,18 @@ project-specific instruction wins; call out the override when it matters.
   (визуал на время фитиля); `NetworkSession.BuildRemoteToolModels` + `RemoteAvatar.ToolModels`: у удалённых игроков в руке
   активна модель выбранного инструмента (`Pick/Shovel/Jackhammer/Dynamite/Drill/Cutter` по `avatar.Tool`). EditMode 25/25,
   PlayMode 36/36; Release/Pilot v2.21.0; архив `Builds/GoldTon-v2.21.0-win64.zip`.
+- **«Сердце горы» v2.22 (20.12.2026):** снег только на внешней поверхности горы (оверлей-меш `SectionMeshData.SnowVertices/SnowTriangles`
+  по `IsOpenToSky`, `MountainView._snowMaterial = MountainSnow`, `TotalSnowTriangles/GetSectionSnowTriangleCount`; `WeatherView` меняет
+  только альфу оверлея, `MountainSnowMaterials/IsShelteredByMountain/IsMountainSheltered` удалены) — пещеры без снега даже снаружи;
+  снег звучит вьюгой (`Assets/_Project/Audio/blizzard_loop.wav`, `StageAudio.BlizzardClip/BlizzardLoopVolume`, `ConfigureWeatherClips(...,
+  blizzardClip)`; ветер Qvantor — только облачно/гроза). Кооп: дробилка/фура глобальны — `CRUSHFXREQ/CRUSHFX`, `TRUCK` (`SendCrushVisualRequest`,
+  `OnLocalCrushStarted`, `ApplyNetworkCrushFx`, `DispatchTruckGlobally`, `ApplyNetworkTruckDispatch`, `NetworkSession`). Квоты на игрока:
+  `TorchLimitPerPlayer = 10`, `LadderLimitPerPlayer = 5`, владельцы `_torchOwners/_ladderOwners`, `TORCH|ownerId|…`/`LADDER|ownerId|…`,
+  `NetHostHandleTorchRequest/NetHostHandleLadderRequest`, `TorchRemaining/LadderRemaining`; HUD `gear-chip` слева («Факелы (G): X из 10»,
+  «Лестницы (L): Y из 5»). Рюкзак: `AddOreToLocalBackpack` режет по вместимости + `FlushBackpackOverflowToast`; карточка «Рюкзак» до
+  10 уровня (`GetUpgradeMaxLevel`, `BackpackPriceGrowth = 1.5`, до 480 кусков), `TotalUpgradePurchases = 75`, полный набор 33 816 монет;
+  в `MenuView` полосы уровней на всю ширину (`Hud.uss .pips/.pip`). EditMode 25/25, PlayMode 38/38; Release/Pilot v2.22.0; архив
+  `Builds/GoldTon-v2.22.0-win64.zip`.
 - **Открытые вопросы к человеку:** принять пивот и допущения (размеры горы и
   баланс ≈160 кг, 10 целей, 11 карточек, формулировки «Фонарь»/«Крепкая
   обувь», езда по пещерам, звуки прежние); что дальше — визуальный/звуковой

@@ -573,29 +573,68 @@ namespace GoldTon.Network
                 case "TORCHREQ":
                     if (_isHost && _session != null && sender >= 0 && TryParsePlaceable(parts, 1, out Vector3 torchReqPos, out Vector3 torchReqNormal))
                     {
-                        // Host validates & broadcasts TORCH to every client (shared torches, spacing enforced globally).
-                        _session.TryPlaceTorch(torchReqPos, torchReqNormal);
+                        // Host validates against the sender's own quota (10 torches) & broadcasts TORCH|ownerId to everyone.
+                        _session.NetHostHandleTorchRequest(sender, torchReqPos, torchReqNormal);
                     }
 
                     break;
                 case "LADDERREQ":
                     if (_isHost && _session != null && sender >= 0 && TryParsePlaceable(parts, 1, out Vector3 ladderReqPos, out Vector3 ladderReqNormal))
                     {
-                        _session.TryPlaceLadder(ladderReqPos, ladderReqNormal);
+                        // Host validates against the sender's own quota (5 ladders) & broadcasts LADDER|ownerId to everyone.
+                        _session.NetHostHandleLadderRequest(sender, ladderReqPos, ladderReqNormal);
                     }
 
                     break;
                 case "TORCH":
-                    if (_isClient && _joined && _session != null && TryParsePlaceable(parts, 1, out Vector3 torchPos, out Vector3 torchNormal))
+                    if (_isClient && _joined && _session != null)
                     {
-                        _session.ApplyNetworkTorch(torchPos, torchNormal);
+                        int torchOwner = parts.Length > 1 && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedTorchOwner)
+                            ? Mathf.Max(0, parsedTorchOwner)
+                            : 0;
+                        if (TryParsePlaceable(parts, 2, out Vector3 torchPos, out Vector3 torchNormal))
+                        {
+                            _session.ApplyNetworkTorch(torchPos, torchNormal, torchOwner);
+                        }
                     }
 
                     break;
                 case "LADDER":
-                    if (_isClient && _joined && _session != null && TryParsePlaceable(parts, 1, out Vector3 ladderPos, out Vector3 ladderNormal))
+                    if (_isClient && _joined && _session != null)
                     {
-                        _session.ApplyNetworkLadder(ladderPos, ladderNormal);
+                        int ladderOwner = parts.Length > 1 && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedLadderOwner)
+                            ? Mathf.Max(0, parsedLadderOwner)
+                            : 0;
+                        if (TryParsePlaceable(parts, 2, out Vector3 ladderPos, out Vector3 ladderNormal))
+                        {
+                            _session.ApplyNetworkLadder(ladderPos, ladderNormal, ladderOwner);
+                        }
+                    }
+
+                    break;
+                case "CRUSHFXREQ":
+                    if (_isHost && _session != null && sender >= 0 && parts.Length >= 2
+                        && float.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float crushReqSeconds))
+                    {
+                        // A client started crushing its backpack: play the crusher here and relay to the other clients.
+                        float seconds = Mathf.Clamp(crushReqSeconds, 0.2f, 6.5f);
+                        _session.ApplyNetworkCrushFx(seconds);
+                        BroadcastFromHost(sender, "CRUSHFX|" + seconds.ToString("0.00", CultureInfo.InvariantCulture));
+                    }
+
+                    break;
+                case "CRUSHFX":
+                    if (_isClient && _joined && _session != null && parts.Length >= 2
+                        && float.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float crushFxSeconds))
+                    {
+                        _session.ApplyNetworkCrushFx(crushFxSeconds);
+                    }
+
+                    break;
+                case "TRUCK":
+                    if (_isClient && _joined && _session != null)
+                    {
+                        _session.ApplyNetworkTruckDispatch();
                     }
 
                     break;
@@ -884,7 +923,7 @@ namespace GoldTon.Network
                 TorchLight torch = torches[i];
                 if (torch != null)
                 {
-                    SendLine(peer, "TORCH|" + FormatPlaceable(torch.transform.position, torch.transform.up));
+                    SendLine(peer, "TORCH|" + _session.GetTorchOwner(i).ToString(CultureInfo.InvariantCulture) + "|" + FormatPlaceable(torch.transform.position, torch.transform.up));
                 }
             }
 
@@ -894,7 +933,7 @@ namespace GoldTon.Network
                 LadderView ladder = ladders[i];
                 if (ladder != null)
                 {
-                    SendLine(peer, "LADDER|" + FormatPlaceable(ladder.BasePosition, ladder.OutwardNormal));
+                    SendLine(peer, "LADDER|" + _session.GetLadderOwner(i).ToString(CultureInfo.InvariantCulture) + "|" + FormatPlaceable(ladder.BasePosition, ladder.OutwardNormal));
                 }
             }
         }
@@ -963,21 +1002,45 @@ namespace GoldTon.Network
             SendToHost("LADDERREQ|" + FormatPlaceable(basePosition, outwardNormal));
         }
 
-        /// <summary>Host: broadcasts a torch it just placed to every client.</summary>
-        public void OnLocalTorchPlaced(Vector3 position, Vector3 normal)
+        /// <summary>Host: broadcasts a torch (its own or a client's, with its owner id) to every client.</summary>
+        public void OnLocalTorchPlaced(Vector3 position, Vector3 normal, int ownerId = 0)
         {
             if (_isHost && _peers.Count > 0)
             {
-                BroadcastFromHost(-1, "TORCH|" + FormatPlaceable(position, normal));
+                BroadcastFromHost(-1, "TORCH|" + Mathf.Max(0, ownerId).ToString(CultureInfo.InvariantCulture) + "|" + FormatPlaceable(position, normal));
             }
         }
 
-        /// <summary>Host: broadcasts a ladder it just placed to every client.</summary>
-        public void OnLocalLadderPlaced(Vector3 basePosition, Vector3 outwardNormal)
+        /// <summary>Host: broadcasts a ladder (its own or a client's, with its owner id) to every client.</summary>
+        public void OnLocalLadderPlaced(Vector3 basePosition, Vector3 outwardNormal, int ownerId = 0)
         {
             if (_isHost && _peers.Count > 0)
             {
-                BroadcastFromHost(-1, "LADDER|" + FormatPlaceable(basePosition, outwardNormal));
+                BroadcastFromHost(-1, "LADDER|" + Mathf.Max(0, ownerId).ToString(CultureInfo.InvariantCulture) + "|" + FormatPlaceable(basePosition, outwardNormal));
+            }
+        }
+
+        /// <summary>Client: tells the host the crusher started so every player sees the same crusher animation.</summary>
+        public void SendCrushVisualRequest(float seconds)
+        {
+            SendToHost("CRUSHFXREQ|" + Mathf.Clamp(seconds, 0.2f, 6.5f).ToString("0.00", CultureInfo.InvariantCulture));
+        }
+
+        /// <summary>Host: broadcasts its own crusher start to every client.</summary>
+        public void OnLocalCrushStarted(float seconds)
+        {
+            if (_isHost && _peers.Count > 0)
+            {
+                BroadcastFromHost(-1, "CRUSHFX|" + Mathf.Clamp(seconds, 0.2f, 6.5f).ToString("0.00", CultureInfo.InvariantCulture));
+            }
+        }
+
+        /// <summary>Host: broadcasts the yard truck departure (one global truck for everyone).</summary>
+        public void OnLocalTruckDispatched()
+        {
+            if (_isHost && _peers.Count > 0)
+            {
+                BroadcastFromHost(-1, "TRUCK");
             }
         }
 

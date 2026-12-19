@@ -15,6 +15,12 @@
             <ui:Label name="sky-weather" text="Ясно" class="sky-weather" picking-mode="Ignore" />
         </ui:VisualElement>
 
+        <!-- Top-left under the sky chip: how many torches / ladders this player can still place -->
+        <ui:VisualElement name="gear-chip" class="gear-chip" picking-mode="Ignore">
+            <ui:Label name="torch-count" text="Факелы (G): 10 из 10" class="gear-chip-label" picking-mode="Ignore" />
+            <ui:Label name="ladder-count" text="Лестницы (L): 5 из 5" class="gear-chip-label" picking-mode="Ignore" />
+        </ui:VisualElement>
+
         <!-- Speech bubble above the camp merchant: prompt on approach + what he says -->
         <ui:VisualElement name="merchant-bubble" class="merchant-bubble" picking-mode="Ignore">
             <ui:Label name="merchant-bubble-text" text="" class="merchant-bubble-text" picking-mode="Ignore" />

@@ -876,18 +876,25 @@ namespace GoldTon.Tests.PlayMode
         }
 
         [UnityTest]
-        public IEnumerator Snowfall_DoesNotWhitenMountainInterior_WhenStandingInCave()
+        public IEnumerator Snowfall_UsesOuterSurfaceOverlay_AndCaveInteriorHasNoSnow()
         {
             yield return null;
             WeatherView weather = _session.Weather;
-            NuggetView nugget = _session.Nuggets[0];
-            Vector3 p = nugget.transform.position;
-            PlacePlayerInCaveForTest(new Vector3(p.x, p.y - 0.3f, p.z - 1.6f));
-            yield return null;
-            yield return null;
+            MountainView mountain = _session.Mountain;
+            Assert.That(mountain.SnowMaterial, Is.Not.Null, "Outer-surface snow overlay material must be wired by the scene builder.");
+            Assert.That(mountain.TotalSnowTriangles, Is.GreaterThan(0), "The outer mountain surface must carry snow overlay geometry.");
+
+            // The upper cave sits deep inside the mountain: its section must have no snow overlay triangles at all,
+            // so the cave interior stays natural even when viewed from outside.
+            CaveInfo cave = _session.MtGrid.Caves[0];
+            MountainGrid.WorldToVoxel(cave.Center, out int vx, out int vy, out int vz);
+            int caveSx = Mathf.Clamp(vx / MountainGrid.SectionSize, 0, MountainGrid.SectionsX - 1);
+            int caveSy = Mathf.Clamp(vy / MountainGrid.SectionSize, 0, MountainGrid.SectionsY - 1);
+            int caveSz = Mathf.Clamp(vz / MountainGrid.SectionSize, 0, MountainGrid.SectionsZ - 1);
+            Assert.That(mountain.GetSectionSnowTriangleCount(caveSx, caveSy, caveSz), Is.EqualTo(0), "Cave interior faces must never receive snow overlay geometry.");
 
             Material rock = null;
-            foreach (Renderer renderer in _session.Mountain.GetComponentsInChildren<Renderer>(true))
+            foreach (Renderer renderer in mountain.GetComponentsInChildren<Renderer>(true))
             {
                 foreach (Material material in renderer.sharedMaterials)
                 {
@@ -913,11 +920,13 @@ namespace GoldTon.Tests.PlayMode
                 yield return null;
             }
 
-            Assert.That(weather.IsMountainSheltered, Is.True, "Standing in a cave under the mountain is detected as sheltered.");
-            Assert.That(weather.SnowCover, Is.GreaterThan(0.08f), "Snow still accumulates outside while the player is in the cave.");
+            Assert.That(weather.SnowCover, Is.GreaterThan(0.08f), "Snow accumulates gradually while it snows.");
             Color rockAfter = rock.GetColor("_BaseColor");
             Color grassAfter = grass.GetColor("_BaseColor");
-            Assert.That(rockAfter.r, Is.EqualTo(rockBefore.r).Within(0.001f), "Mountain rock inside the cave must not be whitened by snow.");
+            Color snowColor = mountain.SnowMaterial.GetColor("_BaseColor");
+            Assert.That(snowColor.a, Is.GreaterThan(0.10f), "The outer-surface snow overlay fades in while it snows.");
+            Assert.That(mountain.SnowMaterial.renderQueue, Is.GreaterThanOrEqualTo((int)RenderQueue.Transparent), "The snow overlay material must be transparent (alpha-driven).");
+            Assert.That(rockAfter.r, Is.EqualTo(rockBefore.r).Within(0.001f), "Mountain rock materials themselves stay natural: the overlay covers only open-sky outer faces, so cave interiors are never whitened.");
             Assert.That(rockAfter.g, Is.EqualTo(rockBefore.g).Within(0.001f));
             Assert.That(grassAfter.g, Is.GreaterThan(grassBefore.g + 0.01f), "Open-air ground still gets snowy white.");
         }
@@ -939,7 +948,9 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(audio.RainClip.length, Is.GreaterThan(30f));
             Assert.That(audio.HailClip, Is.Not.Null, "Hail loop must be wired.");
             Assert.That(audio.BirdsClip, Is.Not.Null, "Birds loop must be wired.");
-            Assert.That(audio.WindClip, Is.Not.Null, "Snow/wind loop must be wired.");
+            Assert.That(audio.WindClip, Is.Not.Null, "Ambient wind loop must be wired.");
+            Assert.That(audio.BlizzardClip, Is.Not.Null, "Dedicated blizzard loop for snow must be wired.");
+            Assert.That(audio.BlizzardClip.length, Is.GreaterThan(10f), "Blizzard loop is a long seamless ambience, not a short blip.");
             Assert.That(audio.ThunderClipCount, Is.EqualTo(3), "Three thunder one-shots for thunderstorms.");
 
             // Start from the default Clear weather: birds chirp, no rain and no wind bed.
@@ -952,7 +963,8 @@ namespace GoldTon.Tests.PlayMode
             weather.SetWeather(WeatherKind.Snow);
             deadline = Time.realtimeSinceStartup + 3.4f;
             while (Time.realtimeSinceStartup < deadline) yield return null;
-            Assert.That(audio.WindLoopVolume, Is.GreaterThan(0.15f), "Snow plays cold wind, not rain.");
+            Assert.That(audio.BlizzardLoopVolume, Is.GreaterThan(0.15f), "Snow plays its own howling blizzard loop.");
+            Assert.That(audio.WindLoopVolume, Is.LessThan(0.05f), "Snow no longer uses the old plain wind bed.");
             Assert.That(audio.RainLoopVolume, Is.LessThan(0.01f), "The rain loop must stay silent while it snows.");
             Assert.That(audio.BirdsLoopVolume, Is.LessThan(0.03f), "Birds fade out when snow starts.");
 
@@ -961,6 +973,7 @@ namespace GoldTon.Tests.PlayMode
             while (Time.realtimeSinceStartup < deadline) yield return null;
             Assert.That(audio.HailLoopVolume, Is.GreaterThan(0.08f), "Hail weather plays its own hail-pellet loop.");
             Assert.That(audio.RainLoopVolume, Is.LessThan(0.02f), "Hail has no rain loop.");
+            Assert.That(audio.BlizzardLoopVolume, Is.LessThan(0.15f), "Blizzard fades out when snow ends.");
 
             weather.SetWeather(WeatherKind.Storm);
             int thunderBefore = audio.ThunderPlayedCount;
@@ -1251,6 +1264,72 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.LadderCount, Is.EqualTo(1), "Placed ladders survive save/load.");
             Assert.That(_session.Torches[0].transform.position.z, Is.EqualTo(torchPos.z).Within(0.05f));
             Assert.That(_session.Ladders[0].BasePosition.x, Is.EqualTo(ladderPos.x).Within(0.05f));
+        }
+
+        [UnityTest]
+        public IEnumerator PlaceableLimits_AreTenTorchesAndFiveLadders_PerPlayer_AndHudShowsRemaining()
+        {
+            yield return null;
+            Label torchLabel = _root.Q<Label>("torch-count");
+            Label ladderLabel = _root.Q<Label>("ladder-count");
+            Assert.That(torchLabel, Is.Not.Null, "Left HUD shows remaining torches.");
+            Assert.That(ladderLabel, Is.Not.Null, "Left HUD shows remaining ladders.");
+            Assert.That(_session.TorchRemaining, Is.EqualTo(10));
+            Assert.That(_session.LadderRemaining, Is.EqualTo(5));
+
+            for (int i = 0; i < 10; i++)
+            {
+                Vector3 p = new Vector3(-12f + (i * 3f), 0.05f, 20f);
+                Assert.That(_session.TryPlaceTorch(p, Vector3.up), Is.True, "Torch " + (i + 1) + " of 10 fits the per-player quota.");
+            }
+
+            Assert.That(_session.TorchCount, Is.EqualTo(10));
+            Assert.That(_session.TorchRemaining, Is.EqualTo(0));
+            Assert.That(_session.TryPlaceTorch(new Vector3(21f, 0.05f, 20f), Vector3.up), Is.False, "The 11th torch is rejected: the per-player limit is 10.");
+            Assert.That(_session.TorchCount, Is.EqualTo(10));
+            Assert.That(LabelTexts(_root.Q("toasts")), Does.Contain("Лимит факелов: 10 на игрока — уберите лишний факел (E)"));
+
+            for (int i = 0; i < 5; i++)
+            {
+                Vector3 p = new Vector3(-10f + (i * 2f), 0.02f, -21.5f);
+                Assert.That(_session.TryPlaceLadder(p, Vector3.left), Is.True, "Ladder " + (i + 1) + " of 5 fits the per-player quota.");
+            }
+
+            Assert.That(_session.LadderCount, Is.EqualTo(5));
+            Assert.That(_session.LadderRemaining, Is.EqualTo(0));
+            Assert.That(_session.TryPlaceLadder(new Vector3(2f, 0.02f, -21.18f), Vector3.left), Is.False, "The 6th ladder is rejected: the per-player limit is 5.");
+            Assert.That(_session.LadderCount, Is.EqualTo(5));
+            Assert.That(LabelTexts(_root.Q("toasts")), Does.Contain("Лимит лестниц: 5 на игрока — уберите лишнюю лестницу (E)"));
+
+            yield return new WaitForSecondsRealtime(0.22f);
+            Assert.That(torchLabel.text, Is.EqualTo("Факелы (G): 0 из 10"), "The left HUD shows how many torches are still available.");
+            Assert.That(ladderLabel.text, Is.EqualTo("Лестницы (L): 0 из 5"), "The left HUD shows how many ladders are still available.");
+
+            Assert.That(_session.TryRemoveTorch(_session.Torches[0]), Is.True);
+            Assert.That(_session.TryRemoveLadder(_session.Ladders[0]), Is.True);
+            Assert.That(_session.TorchRemaining, Is.EqualTo(1));
+            Assert.That(_session.LadderRemaining, Is.EqualTo(1));
+            yield return new WaitForSecondsRealtime(0.22f);
+            Assert.That(torchLabel.text, Is.EqualTo("Факелы (G): 1 из 10"));
+            Assert.That(ladderLabel.text, Is.EqualTo("Лестницы (L): 1 из 5"));
+        }
+
+        [UnityTest]
+        public IEnumerator DynamiteBlast_NeverPutsMoreOreIntoBackpack_ThanCapacity()
+        {
+            yield return null;
+            int capacity = _session.BackpackCapacity;
+            _session.QaAddOre(capacity - 5, 1000L);
+            yield return null;
+            MountainGrid grid = _session.MtGrid;
+            float surface = grid.GetSurfaceY(-3.0f, 3.0f);
+            DigResult result = _session.Explode(new Vector3(-3.0f, surface - 0.6f, 3.0f), _session.GetToolRadius(ToolId.Dynamite), _session.GetToolPower(ToolId.Dynamite));
+            yield return null;
+            Assert.That(result.RemovedVoxels + result.CollapsedVoxels, Is.GreaterThan(5), "A dynamite blast yields far more ore pieces than the 5 free slots left.");
+            Assert.That(_session.BackpackCount, Is.EqualTo(capacity), "The backpack fills up to its capacity but never exceeds it.");
+            Assert.That(_session.BackpackCount, Is.LessThanOrEqualTo(_session.BackpackCapacity));
+            Assert.That(_root.Q<Label>("backpack-text").text, Does.StartWith("РЮКЗАК " + capacity + " / " + capacity), "The HUD never shows more ore than the backpack can hold.");
+            Assert.That(LabelTexts(_root.Q("toasts")), Has.Some.Contains("Рюкзак полон — поместилось 5 из"), "The player is told that part of the blast ore did not fit.");
         }
 
         [UnityTest]
