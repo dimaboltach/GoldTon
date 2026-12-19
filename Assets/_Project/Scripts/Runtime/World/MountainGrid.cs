@@ -379,7 +379,7 @@ namespace GoldTon.World
         /// radius * clamp(power * toolEffectiveness / effectiveHardness, 0.22, 1.3), where effectiveHardness grows
         /// with depth below the surface. A voxel that is too hard for the tool at all is not even chipped: the strike
         /// does nothing and the HUD explains that the rock needs a stronger pick or a different tool.
-        /// Tool effectiveness depends on the rock type (shovel for loose strata, jackhammer for hard rock, etc.).
+        /// Tool effectiveness depends on the rock type (jackhammer for hard rock, drill for veins/crystals, etc.).
         /// Removed soft rock lets the soil above settle down, and rock cut off from the ground collapses.
         /// </summary>
         public DigResult DigSphere(Vector3 center, float radius, float power, ToolId tool = ToolId.Pick)

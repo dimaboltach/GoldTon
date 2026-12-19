@@ -3,10 +3,10 @@ using UnityEngine;
 namespace GoldTon.Player
 {
     /// <summary>
-    /// First-person view models: one hand-held model per tool slot (bare hands, pickaxe, shovel, jackhammer, dynamite,
+    /// First-person view models: one hand-held model per tool slot (bare hands, pickaxe, jackhammer, dynamite,
     /// diamond drill, plasma cutter) attached to a shoulder pivot. Only the selected tool is visible.
-    /// <see cref="TriggerSwing"/> plays a tool-specific motion when a strike lands: a wide overhead arc for the pick
-    /// and shovel, a short heavy jolt for the jackhammer / drill / cutter.
+    /// <see cref="TriggerSwing"/> plays a tool-specific motion when a strike lands: a wide overhead arc for the pick,
+    /// a short heavy jolt for the jackhammer / drill / cutter.
     /// </summary>
     public sealed class FirstPersonViewTools : MonoBehaviour
     {
@@ -30,13 +30,12 @@ namespace GoldTon.Player
 
         [SerializeField] private GameSession _session;
         [SerializeField] private Transform _pickPivot;
-        // Indexed by ToolId: Hands, Pick, Shovel, Jackhammer, Dynamite, Drill, Cutter.
+        // Indexed by ToolId: Hands, Pick, Jackhammer, Dynamite, Drill, Cutter.
         [SerializeField] private GameObject[] _toolModels = new GameObject[ToolCatalog.ToolCount];
         [SerializeField] private float _bobAmplitude = 0.006f;
         [SerializeField] private float _bobSpeed = 1.8f;
 
         private static readonly SwingStyle PickSwing = new SwingStyle(68f, -22f, 0.14f, 0.07f, 0.24f);
-        private static readonly SwingStyle ShovelSwing = new SwingStyle(54f, -14f, 0.12f, 0.06f, 0.30f);
         private static readonly SwingStyle JackhammerSwing = new SwingStyle(-7f, 3f, 0.035f, 0.012f, 0.11f);
         private static readonly SwingStyle DynamiteSwing = new SwingStyle(-12f, 0f, 0.05f, 0.02f, 0.2f);
         private static readonly SwingStyle DrillSwing = new SwingStyle(5f, -2f, 0.035f, 0.008f, 0.09f);
@@ -143,7 +142,6 @@ namespace GoldTon.Player
             switch (tool)
             {
                 case ToolId.Pick: return PickSwing;
-                case ToolId.Shovel: return ShovelSwing;
                 case ToolId.Jackhammer: return JackhammerSwing;
                 case ToolId.Dynamite: return DynamiteSwing;
                 case ToolId.Drill: return DrillSwing;

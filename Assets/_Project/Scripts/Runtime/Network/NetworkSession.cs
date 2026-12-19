@@ -29,9 +29,25 @@ namespace GoldTon.Network
         private const float StateSendInterval = 0.2f;
         private const float WeatherSendInterval = 0.5f;
 
+        public struct CoopPlayerInfo
+        {
+            public int Id;
+            public string Name;
+            public bool IsHost;
+            public bool IsLocal;
+        }
+
+        public struct RemoteAvatarInfo
+        {
+            public int Id;
+            public string Name;
+            public Vector3 HeadPosition;
+        }
+
         private sealed class Peer
         {
             public int Id;
+            public string Nickname = string.Empty;
             public TcpClient Client;
             public StreamWriter Writer;
             public readonly object WriteLock = new object();
@@ -55,11 +71,15 @@ namespace GoldTon.Network
             public int Tool;
             public float CurrentSwing;
             public float RemoteYawSpeed;
+            public string Nickname = string.Empty;
         }
 
         private readonly ConcurrentQueue<(int sender, string line)> _inbox = new ConcurrentQueue<(int, string)>();
         private readonly Dictionary<int, Peer> _peers = new Dictionary<int, Peer>();
         private readonly Dictionary<int, RemoteAvatar> _avatars = new Dictionary<int, RemoteAvatar>();
+        private readonly Dictionary<int, string> _playerNames = new Dictionary<int, string>();
+        private const string NicknamePrefKey = "gt_nickname";
+        private string _nickname = "Шахтёр";
         private GameSession _session;
         private TcpListener _listener;
         private Thread _acceptThread;
@@ -102,7 +122,164 @@ namespace GoldTon.Network
 
         public string LastError => _lastError;
 
+        /// <summary>Local player nickname (set in the co-op window before hosting/joining; persisted in PlayerPrefs).</summary>
+        public string Nickname
+        {
+            get => _nickname;
+            set
+            {
+                string clean = SanitizeNickname(value);
+                if (_nickname == clean)
+                {
+                    return;
+                }
+
+                _nickname = clean;
+                PlayerPrefs.SetString(NicknamePrefKey, _nickname);
+                PlayerPrefs.Save();
+            }
+        }
+
+        public static string SanitizeNickname(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return "Шахтёр";
+            }
+
+            var sb = new StringBuilder(16);
+            string trimmed = raw.Trim();
+            for (int i = 0; i < trimmed.Length && sb.Length < 16; i++)
+            {
+                char c = trimmed[i];
+                if (c == '|' || c == '\n' || c == '\r' || c == '\t' || char.IsControl(c))
+                {
+                    continue;
+                }
+
+                sb.Append(c);
+            }
+
+            return sb.Length == 0 ? "Шахтёр" : sb.ToString();
+        }
+
+        private static string SanitizeChat(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return string.Empty;
+            }
+
+            var sb = new StringBuilder(120);
+            string trimmed = raw.Trim();
+            for (int i = 0; i < trimmed.Length && sb.Length < 120; i++)
+            {
+                char c = trimmed[i];
+                if (c == '|' || c == '\n' || c == '\r' || c == '\t' || char.IsControl(c))
+                {
+                    sb.Append(' ');
+                }
+                else
+                {
+                    sb.Append(c);
+                }
+            }
+
+            return sb.ToString().Trim();
+        }
+
+        /// <summary>All known players in the current co-op session: the host, this client and connected peers with names.</summary>
+        public List<CoopPlayerInfo> GetPlayers()
+        {
+            var result = new List<CoopPlayerInfo>();
+            if (_isHost)
+            {
+                result.Add(new CoopPlayerInfo { Id = 0, Name = _nickname, IsHost = true, IsLocal = true });
+                foreach (Peer peer in _peers.Values)
+                {
+                    string name = string.IsNullOrEmpty(peer.Nickname) ? "Игрок " + peer.Id : peer.Nickname;
+                    result.Add(new CoopPlayerInfo { Id = peer.Id, Name = name, IsHost = false, IsLocal = false });
+                }
+            }
+            else if (_isClient)
+            {
+                int selfId = Mathf.Max(0, _localPlayerId);
+                var ids = new SortedSet<int> { 0, selfId };
+                foreach (int id in _playerNames.Keys)
+                {
+                    ids.Add(id);
+                }
+
+                foreach (int id in ids)
+                {
+                    string name;
+                    if (id == selfId)
+                    {
+                        name = _nickname;
+                    }
+                    else if (_playerNames.TryGetValue(id, out string known))
+                    {
+                        name = known;
+                    }
+                    else
+                    {
+                        name = id == 0 ? "Хост" : "Игрок " + id;
+                    }
+
+                    result.Add(new CoopPlayerInfo { Id = id, Name = name, IsHost = id == 0, IsLocal = id == selfId });
+                }
+            }
+            else
+            {
+                result.Add(new CoopPlayerInfo { Id = 0, Name = _nickname, IsHost = false, IsLocal = true });
+            }
+
+            return result;
+        }
+
+        /// <summary>World-space nameplates for all remote miners (their nicknames above their heads in the HUD).</summary>
+        public void GetRemoteAvatars(List<RemoteAvatarInfo> results)
+        {
+            if (results == null)
+            {
+                return;
+            }
+
+            results.Clear();
+            foreach (KeyValuePair<int, RemoteAvatar> pair in _avatars)
+            {
+                RemoteAvatar avatar = pair.Value;
+                if (avatar == null || avatar.Root == null)
+                {
+                    continue;
+                }
+
+                string name = avatar.Nickname;
+                if (string.IsNullOrEmpty(name) && _playerNames.TryGetValue(pair.Key, out string known))
+                {
+                    name = known;
+                }
+
+                if (string.IsNullOrEmpty(name))
+                {
+                    name = pair.Key == 0 ? "Хост" : "Игрок " + pair.Key;
+                }
+
+                results.Add(new RemoteAvatarInfo
+                {
+                    Id = pair.Key,
+                    Name = name,
+                    HeadPosition = avatar.Root.transform.position + (Vector3.up * 2.35f)
+                });
+            }
+        }
+
         public event Action Changed;
+
+        private void Awake()
+        {
+            _nickname = SanitizeNickname(PlayerPrefs.GetString(NicknamePrefKey, string.Empty));
+        }
 
         public void Configure(GameSession session)
         {
@@ -263,6 +440,7 @@ namespace GoldTon.Network
             _clientWriter = null;
             _clientSocket = null;
             ClearAvatars();
+            _playerNames.Clear();
             _isHost = false;
             _isClient = false;
             _joined = false;
@@ -406,7 +584,19 @@ namespace GoldTon.Network
             if (type == "_ACCEPTED_")
             {
                 // A client connected to our listener: send the world snapshot, then the shared state, existing
-                // torches/ladders and the global weather.
+                // torches/ladders and the global weather. Also tell it our nickname and the names of existing peers.
+                if (_peers.TryGetValue(sender, out Peer acceptedPeer))
+                {
+                    SendLine(acceptedPeer, "PNAME|0|" + _nickname);
+                    foreach (Peer other in _peers.Values)
+                    {
+                        if (other.Id != sender && !string.IsNullOrEmpty(other.Nickname))
+                        {
+                            SendLine(acceptedPeer, "PNAME|" + other.Id.ToString(CultureInfo.InvariantCulture) + "|" + other.Nickname);
+                        }
+                    }
+                }
+
                 SendWorldToPeer(sender);
                 SendHostStateToPeer(sender, true);
                 SendPlaceablesToPeer(sender);
@@ -419,6 +609,7 @@ namespace GoldTon.Network
             if (type == "_CLIENTCONNECTED_")
             {
                 SetStatus("Подключено, ждём мир…");
+                SendToHost("NICK|" + _nickname);
                 return;
             }
 
@@ -469,7 +660,9 @@ namespace GoldTon.Network
                             _clientKnownPlayers = Mathf.Max(2, _clientKnownPlayers);
                             _joined = true;
                             _tutorialApplied = false;
+                            _playerNames[Mathf.Max(0, _localPlayerId)] = _nickname;
                             _session.NetFinishClientJoin();
+                            SendToHost("NICK|" + _nickname);
                             SetStatus($"В игре · игроков: {PlayerCount} · вы №{_localPlayerId + 1}");
                         }
                         else
@@ -556,17 +749,128 @@ namespace GoldTon.Network
 
                     break;
                 case "DYNAMITEREQ":
-                    if (_isHost && _session != null && sender >= 0 && TryParseVec3(parts, 1, out Vector3 dynamiteReqPos))
+                    if (_isHost && _session != null && sender >= 0 && TryParsePlaceable(parts, 1, out Vector3 dynamiteReqPos, out Vector3 dynamiteReqNormal))
                     {
-                        // Relay the placed charge to all OTHER clients (the sender already spawned its own local visual).
-                        BroadcastFromHost(sender, "DYNAMITE|" + FormatVec3(dynamiteReqPos));
+                        // Relay the placed charge (position + surface normal) to all OTHER clients (sender has its own visual).
+                        BroadcastFromHost(sender, "DYNAMITE|" + FormatPlaceable(dynamiteReqPos, dynamiteReqNormal));
                     }
 
                     break;
                 case "DYNAMITE":
-                    if (_isClient && _joined && _session != null && TryParseVec3(parts, 1, out Vector3 dynamitePos))
+                    if (_isClient && _joined && _session != null && TryParsePlaceable(parts, 1, out Vector3 dynamitePos, out Vector3 dynamiteNormal))
                     {
-                        _session.SpawnRemoteDynamiteCharge(dynamitePos);
+                        _session.SpawnRemoteDynamiteCharge(dynamitePos, dynamiteNormal);
+                    }
+
+                    break;
+                case "NICK":
+                    if (_isHost && _session != null && sender >= 0 && parts.Length >= 2)
+                    {
+                        string nick = SanitizeNickname(parts[1]);
+                        if (_peers.TryGetValue(sender, out Peer nickPeer))
+                        {
+                            bool isNew = string.IsNullOrEmpty(nickPeer.Nickname);
+                            nickPeer.Nickname = nick;
+                            _playerNames[sender] = nick;
+                            if (_avatars.TryGetValue(sender, out RemoteAvatar nickAvatar))
+                            {
+                                nickAvatar.Nickname = nick;
+                            }
+
+                            BroadcastFromHost(-1, "PNAME|" + sender.ToString(CultureInfo.InvariantCulture) + "|" + nick);
+                            if (isNew)
+                            {
+                                BroadcastFeed(nick + " подключился");
+                            }
+
+                            Changed?.Invoke();
+                        }
+                    }
+
+                    break;
+                case "PNAME":
+                    if (_isClient && parts.Length >= 3
+                        && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int pnameId))
+                    {
+                        string pname = SanitizeNickname(parts[2]);
+                        _playerNames[Mathf.Max(0, pnameId)] = pname;
+                        if (_avatars.TryGetValue(pnameId, out RemoteAvatar pnameAvatar))
+                        {
+                            pnameAvatar.Nickname = pname;
+                        }
+
+                        Changed?.Invoke();
+                    }
+
+                    break;
+                case "CHAT":
+                    if (_isHost && _session != null && sender >= 0 && parts.Length >= 2)
+                    {
+                        string chatText = SanitizeChat(string.Join(" ", parts, 1, parts.Length - 1));
+                        if (chatText.Length == 0)
+                        {
+                            break;
+                        }
+
+                        string chatName = _peers.TryGetValue(sender, out Peer chatPeer) && !string.IsNullOrEmpty(chatPeer.Nickname)
+                            ? chatPeer.Nickname
+                            : "Игрок " + sender;
+                        BroadcastFromHost(-1, "CHAT|" + sender.ToString(CultureInfo.InvariantCulture) + "|" + chatName + "|" + chatText);
+                        _session.NotifyChatMessage(chatName, chatText);
+                    }
+                    else if (_isClient && _joined && _session != null && parts.Length >= 4)
+                    {
+                        string chatName = SanitizeNickname(parts[2]);
+                        string chatText = SanitizeChat(string.Join(" ", parts, 3, parts.Length - 3));
+                        if (chatText.Length > 0)
+                        {
+                            _session.NotifyChatMessage(chatName, chatText);
+                        }
+                    }
+
+                    break;
+                case "FEED":
+                    if (_isClient && _joined && _session != null && parts.Length >= 2)
+                    {
+                        _session.NotifyCoopFeed(string.Join("|", parts, 1, parts.Length - 1));
+                    }
+
+                    break;
+                case "BUYDYNAMITE":
+                    if (_isHost && _session != null && sender >= 0)
+                    {
+                        _session.NetHostHandleBuyDynamite();
+                        SendHostStateIfChanged(true);
+                    }
+
+                    break;
+                case "USEDYNAMITE":
+                    if (_isHost && _session != null && sender >= 0)
+                    {
+                        _session.NetHostHandleDynamiteUsed();
+                        SendHostStateIfChanged(true);
+                    }
+
+                    break;
+                case "GODVISIT":
+                    if (_isClient && _joined && _session != null)
+                    {
+                        _session.ApplyNetworkGodVisit();
+                    }
+
+                    break;
+                case "MOUNTAINRESTORE":
+                    if (_isClient && _joined && _session != null && parts.Length >= 3
+                        && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int restoreSeed))
+                    {
+                        _session.ApplyNetworkMountainRestore(restoreSeed, parts[2] == "1");
+                    }
+
+                    break;
+                case "CONTINUERESTORE":
+                    if (_isHost && _session != null && sender >= 0)
+                    {
+                        _session.NetHostHandleContinueAfterFinale();
                     }
 
                     break;
@@ -617,7 +921,7 @@ namespace GoldTon.Network
                         && float.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float crushReqSeconds))
                     {
                         // A client started crushing its backpack: play the crusher here and relay to the other clients.
-                        float seconds = Mathf.Clamp(crushReqSeconds, 0.2f, 6.5f);
+                        float seconds = Mathf.Clamp(crushReqSeconds, 0.2f, 180f);
                         _session.ApplyNetworkCrushFx(seconds);
                         BroadcastFromHost(sender, "CRUSHFX|" + seconds.ToString("0.00", CultureInfo.InvariantCulture));
                     }
@@ -1023,7 +1327,7 @@ namespace GoldTon.Network
         /// <summary>Client: tells the host the crusher started so every player sees the same crusher animation.</summary>
         public void SendCrushVisualRequest(float seconds)
         {
-            SendToHost("CRUSHFXREQ|" + Mathf.Clamp(seconds, 0.2f, 6.5f).ToString("0.00", CultureInfo.InvariantCulture));
+            SendToHost("CRUSHFXREQ|" + Mathf.Clamp(seconds, 0.2f, 180f).ToString("0.00", CultureInfo.InvariantCulture));
         }
 
         /// <summary>Host: broadcasts its own crusher start to every client.</summary>
@@ -1031,7 +1335,7 @@ namespace GoldTon.Network
         {
             if (_isHost && _peers.Count > 0)
             {
-                BroadcastFromHost(-1, "CRUSHFX|" + Mathf.Clamp(seconds, 0.2f, 6.5f).ToString("0.00", CultureInfo.InvariantCulture));
+                BroadcastFromHost(-1, "CRUSHFX|" + Mathf.Clamp(seconds, 0.2f, 180f).ToString("0.00", CultureInfo.InvariantCulture));
             }
         }
 
@@ -1044,19 +1348,87 @@ namespace GoldTon.Network
             }
         }
 
-        /// <summary>Host: broadcasts a dynamite charge it just placed so all clients see it during its fuse.</summary>
-        public void OnLocalDynamitePlaced(Vector3 position)
+        /// <summary>Host: broadcasts a dynamite charge it just placed (position + surface normal) so all clients see it.</summary>
+        public void OnLocalDynamitePlaced(Vector3 position, Vector3 normal)
         {
             if (_isHost && _peers.Count > 0)
             {
-                BroadcastFromHost(-1, "DYNAMITE|" + FormatVec3(position));
+                BroadcastFromHost(-1, "DYNAMITE|" + FormatPlaceable(position, normal));
             }
         }
 
         /// <summary>Client: tells the host it placed dynamite so other clients see the charge too.</summary>
-        public void SendDynamitePlaced(Vector3 position)
+        public void SendDynamitePlaced(Vector3 position, Vector3 normal)
         {
-            SendToHost("DYNAMITEREQ|" + FormatVec3(position));
+            SendToHost("DYNAMITEREQ|" + FormatPlaceable(position, normal));
+        }
+
+        /// <summary>Client: asks the host to buy one consumable dynamite charge with shared coins.</summary>
+        public void SendBuyDynamiteRequest()
+        {
+            SendToHost("BUYDYNAMITE");
+        }
+
+        /// <summary>Client: tells the host one shared dynamite charge was just used.</summary>
+        public void SendDynamiteUseRequest()
+        {
+            SendToHost("USEDYNAMITE");
+        }
+
+        /// <summary>Client: asks the host to restore the mountain after the epilogue («Играть ещё»).</summary>
+        public void SendContinueRestoreRequest()
+        {
+            SendToHost("CONTINUERESTORE");
+        }
+
+        /// <summary>Host: tells every client God's mid-game visit screen should open there too.</summary>
+        public void OnLocalGodVisit()
+        {
+            if (_isHost && _peers.Count > 0)
+            {
+                BroadcastFromHost(-1, "GODVISIT");
+            }
+        }
+
+        /// <summary>Host: broadcasts a fresh mountain restore (God visit or «Играть ещё») to every client.</summary>
+        public void OnLocalMountainRestored(int seed, bool epilogue)
+        {
+            if (_isHost && _peers.Count > 0)
+            {
+                BroadcastFromHost(-1, "MOUNTAINRESTORE|" + seed.ToString(CultureInfo.InvariantCulture) + "|" + (epilogue ? "1" : "0"));
+            }
+        }
+
+        /// <summary>Chat: host broadcasts its own line and shows it locally; client sends its line to the host, which relays it to everyone.</summary>
+        public void SendChatMessage(string text)
+        {
+            string clean = SanitizeChat(text);
+            if (clean.Length == 0)
+            {
+                return;
+            }
+
+            if (_isHost)
+            {
+                BroadcastFromHost(-1, "CHAT|0|" + _nickname + "|" + clean);
+                _session?.NotifyChatMessage(_nickname, clean);
+            }
+            else if (IsConnectedClient)
+            {
+                SendToHost("CHAT|" + clean);
+            }
+        }
+
+        /// <summary>Host: broadcasts a connect/disconnect feed line to all clients and adds it locally.</summary>
+        public void BroadcastFeed(string text)
+        {
+            if (!_isHost || string.IsNullOrEmpty(text))
+            {
+                return;
+            }
+
+            BroadcastFromHost(-1, "FEED|" + text);
+            _session?.NotifyCoopFeed(text);
         }
 
         /// <summary>Client: asks the host to remove the torch at this position (shared world).</summary>
@@ -1196,17 +1568,25 @@ namespace GoldTon.Network
 
         private void RemovePeer(int peerId)
         {
+            string leaveName = "Игрок " + peerId;
             if (_peers.TryGetValue(peerId, out Peer peer))
             {
+                if (!string.IsNullOrEmpty(peer.Nickname))
+                {
+                    leaveName = peer.Nickname;
+                }
+
                 ClosePeer(peer);
                 _peers.Remove(peerId);
             }
 
+            _playerNames.Remove(peerId);
             DestroyAvatar(peerId);
             if (_isHost)
             {
                 SetStatus($"Хост · игроков: {PlayerCount}");
                 BroadcastFromHost(-1, "PLAYERS|" + PlayerCount.ToString(CultureInfo.InvariantCulture));
+                BroadcastFeed(leaveName + " отключился");
             }
         }
 
@@ -1248,6 +1628,11 @@ namespace GoldTon.Network
             }
 
             RemoteAvatar avatar = GetOrCreateAvatar(id);
+            if (_playerNames.TryGetValue(id, out string knownName))
+            {
+                avatar.Nickname = knownName;
+            }
+
             avatar.TargetPosition = new Vector3(x, y, z);
             avatar.TargetYaw = yaw;
             avatar.TargetPitch = pitch;
@@ -1267,6 +1652,11 @@ namespace GoldTon.Network
             }
 
             RemoteAvatar avatar = BuildAvatar(id);
+            if (_playerNames.TryGetValue(id, out string knownName))
+            {
+                avatar.Nickname = knownName;
+            }
+
             _avatars[id] = avatar;
             return avatar;
         }
@@ -1477,9 +1867,9 @@ namespace GoldTon.Network
             AddPart(r, "HeadWrapBand", PrimitiveType.Cube, new Vector3(0f, 1.86f, 0.01f), new Vector3(0.41f, 0.045f, 0.41f), accentRed);
             AddPart(r, "HeadWrapKnot", PrimitiveType.Cube, new Vector3(0.2f, 1.88f, -0.08f), new Vector3(0.1f, 0.14f, 0.1f), sash, Quaternion.Euler(0f, 0f, -20f));
 
-            // Tool anchor in the right hand: all six tools are built under it, and only the one the remote player has
-            // actually selected is shown (feedback 20.12.2026: «чтобы у людей в руках было их оружие, что они берут —
-            // там кирку»): pick, shovel, jackhammer, dynamite, drill or cutter; empty hands show nothing.
+            // Tool anchor in the right hand: all tools are built under it, and only the one the remote player has
+            // actually selected is shown (v2.23 removed the shovel): pick, jackhammer, dynamite, drill or cutter;
+            // empty hands show nothing.
             var toolAnchor = new GameObject("Tool");
             toolAnchor.transform.SetParent(avatar.RightArm, false);
             toolAnchor.transform.localPosition = new Vector3(0.035f, -0.48f, 0.16f);
@@ -1499,10 +1889,10 @@ namespace GoldTon.Network
             return root.transform;
         }
 
-        /// <summary>Builds all six held-tool visuals for a remote avatar (indices match ToolId: 1..6).</summary>
+        /// <summary>Builds all held-tool visuals for a remote avatar (indices match ToolId: 1..5, plus empty hands 0).</summary>
         private static Transform[] BuildRemoteToolModels(Transform anchor, Material steel, Material wood, Material yellow, Material red, Material dark, Material cyan)
         {
-            var models = new Transform[7];
+            var models = new Transform[ToolCatalog.ToolCount];
 
             Transform pick = NewToolRoot(anchor, "Pick");
             AddPart(pick, "Shaft", PrimitiveType.Cube, new Vector3(0f, 0.05f, 0.12f), new Vector3(0.055f, 0.72f, 0.055f), wood);
@@ -1511,14 +1901,6 @@ namespace GoldTon.Network
             AddPart(pick, "HornR", PrimitiveType.Cube, new Vector3(0.34f, 0.34f, 0.16f), new Vector3(0.16f, 0.09f, 0.09f), steel);
             models[1] = pick;
 
-            Transform shovel = NewToolRoot(anchor, "Shovel");
-            AddPart(shovel, "Shaft", PrimitiveType.Cube, new Vector3(0f, 0.12f, 0.12f), new Vector3(0.05f, 0.82f, 0.05f), wood);
-            AddPart(shovel, "Grip", PrimitiveType.Cube, new Vector3(0f, 0.53f, 0.12f), new Vector3(0.24f, 0.07f, 0.07f), steel);
-            AddPart(shovel, "BladeNeck", PrimitiveType.Cube, new Vector3(0f, -0.32f, 0.12f), new Vector3(0.12f, 0.1f, 0.06f), steel);
-            AddPart(shovel, "Blade", PrimitiveType.Cube, new Vector3(0f, -0.48f, 0.12f), new Vector3(0.32f, 0.34f, 0.06f), steel);
-            AddPart(shovel, "BladeTip", PrimitiveType.Cube, new Vector3(0f, -0.68f, 0.12f), new Vector3(0.18f, 0.12f, 0.055f), steel);
-            models[2] = shovel;
-
             Transform jack = NewToolRoot(anchor, "Jackhammer");
             AddPart(jack, "Body", PrimitiveType.Cube, new Vector3(0f, 0.12f, 0.1f), new Vector3(0.18f, 0.42f, 0.18f), yellow);
             AddPart(jack, "TopCap", PrimitiveType.Cube, new Vector3(0f, 0.34f, 0.1f), new Vector3(0.24f, 0.07f, 0.2f), dark);
@@ -1526,7 +1908,7 @@ namespace GoldTon.Network
             AddPart(jack, "Label", PrimitiveType.Cube, new Vector3(0f, 0.14f, 0.195f), new Vector3(0.1f, 0.1f, 0.02f), red);
             AddPart(jack, "Chisel", PrimitiveType.Cube, new Vector3(0f, -0.25f, 0.1f), new Vector3(0.07f, 0.5f, 0.07f), steel);
             AddPart(jack, "Tip", PrimitiveType.Cube, new Vector3(0f, -0.53f, 0.1f), new Vector3(0.05f, 0.1f, 0.05f), steel);
-            models[3] = jack;
+            models[2] = jack;
 
             Transform dynamite = NewToolRoot(anchor, "Dynamite");
             AddPart(dynamite, "StickL", PrimitiveType.Cube, new Vector3(-0.075f, 0.12f, 0.12f), new Vector3(0.062f, 0.28f, 0.062f), red);
@@ -1535,7 +1917,7 @@ namespace GoldTon.Network
             AddPart(dynamite, "BandLow", PrimitiveType.Cube, new Vector3(0f, 0.04f, 0.12f), new Vector3(0.22f, 0.045f, 0.1f), wood);
             AddPart(dynamite, "BandHigh", PrimitiveType.Cube, new Vector3(0f, 0.2f, 0.12f), new Vector3(0.22f, 0.045f, 0.1f), wood);
             AddPart(dynamite, "Fuse", PrimitiveType.Cube, new Vector3(0.03f, 0.31f, 0.12f), new Vector3(0.025f, 0.11f, 0.025f), yellow, Quaternion.Euler(0f, 0f, -24f));
-            models[4] = dynamite;
+            models[3] = dynamite;
 
             Transform drill = NewToolRoot(anchor, "Drill");
             AddPart(drill, "Motor", PrimitiveType.Cube, new Vector3(0f, 0.2f, 0.12f), new Vector3(0.17f, 0.26f, 0.26f), yellow);
@@ -1544,7 +1926,7 @@ namespace GoldTon.Network
             AddPart(drill, "Chuck", PrimitiveType.Cube, new Vector3(0f, -0.02f, 0.12f), new Vector3(0.11f, 0.14f, 0.11f), steel);
             AddPart(drill, "Bit", PrimitiveType.Cube, new Vector3(0f, -0.26f, 0.12f), new Vector3(0.055f, 0.42f, 0.055f), steel);
             AddPart(drill, "BitGlow", PrimitiveType.Cube, new Vector3(0f, -0.49f, 0.12f), new Vector3(0.04f, 0.08f, 0.04f), cyan);
-            models[5] = drill;
+            models[4] = drill;
 
             Transform cutter = NewToolRoot(anchor, "Cutter");
             AddPart(cutter, "Grip", PrimitiveType.Cube, new Vector3(0f, -0.2f, 0.12f), new Vector3(0.06f, 0.18f, 0.08f), dark);
@@ -1553,7 +1935,7 @@ namespace GoldTon.Network
             AddPart(cutter, "Tank", PrimitiveType.Cube, new Vector3(0.09f, 0.08f, 0.04f), new Vector3(0.07f, 0.18f, 0.1f), steel);
             AddPart(cutter, "Nozzle", PrimitiveType.Cube, new Vector3(0f, 0.08f, 0.34f), new Vector3(0.08f, 0.08f, 0.18f), steel);
             AddPart(cutter, "Beam", PrimitiveType.Cube, new Vector3(0f, 0.08f, 0.5f), new Vector3(0.02f, 0.02f, 0.2f), cyan);
-            models[6] = cutter;
+            models[5] = cutter;
 
             return models;
         }

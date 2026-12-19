@@ -48,6 +48,13 @@ namespace GoldTon.World
         private float _snowCover;
         private float _appliedSnowCover = -1f;
         private bool _weatherSyncedFromHost;
+        private bool _sheltered;
+
+        /// <summary>True while the player camera is under a mountain collider (inside a cave): precipitation is suppressed.</summary>
+        public bool IsSheltered => _sheltered;
+        public bool IsRainParticlesActive => _rainPs != null && _rainPs.gameObject.activeSelf;
+        public bool IsSnowParticlesActive => _snowPs != null && _snowPs.gameObject.activeSelf;
+        public bool IsHailParticlesActive => _hailPs != null && _hailPs.gameObject.activeSelf;
 
         /// <summary>True on a connected co-op client: weather, time of day and snow cover follow the host's snapshots.</summary>
         public bool NetworkFollowHost { get; private set; }
@@ -491,9 +498,36 @@ namespace GoldTon.World
                 _precipRoot.position = _camera.transform.position + (Vector3.up * 11.5f);
             }
 
-            SetEmission(_rainPs, (_rain * 620f) + (_storm * 700f));
-            SetEmission(_snowPs, _snow * 240f);
-            SetEmission(_hailPs, _hail * 420f);
+            // Rain / snow / hail must never fall through the mountain into caves: while the camera is under a mountain
+            // collider, precipitation emission is fully suppressed (the particle objects are deactivated, so drops do
+            // not appear inside the rock or fall through the cave ceiling).
+            _sheltered = IsShelteredByMountain();
+            float exposure = _sheltered ? 0f : 1f;
+            SetEmission(_rainPs, ((_rain * 620f) + (_storm * 700f)) * exposure);
+            SetEmission(_snowPs, _snow * 240f * exposure);
+            SetEmission(_hailPs, _hail * 420f * exposure);
+        }
+
+        private bool IsShelteredByMountain()
+        {
+            if (_camera == null)
+            {
+                _camera = _session != null ? _session.PlayerCamera : null;
+                if (_camera == null) _camera = Camera.main;
+            }
+
+            if (_camera == null)
+            {
+                return false;
+            }
+
+            Vector3 origin = _camera.transform.position + (Vector3.up * 0.12f);
+            if (!Physics.Raycast(origin, Vector3.up, out RaycastHit hit, 64f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            {
+                return false;
+            }
+
+            return hit.collider != null && hit.collider.GetComponentInParent<MountainView>() != null;
         }
 
         private static void SetEmission(ParticleSystem ps, float rate)

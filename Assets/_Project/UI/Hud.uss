@@ -524,7 +524,6 @@
 }
 
 .slot-icon--hand { background-image: url("Icons/icon-hand.png"); }
-.slot-icon--shovel { background-image: url("Icons/icon-shovel.png"); }
 .slot-icon--lock {
     width: 28px;
     height: 28px;
@@ -1293,7 +1292,6 @@
 .slot-icon--cutter { background-image: url("Icons/icon-cutter.png"); }
 .card-icon--tool-hands { background-image: url("Icons/icon-hand.png"); }
 .card-icon--tool-pick { background-image: url("Icons/icon-pick.png"); }
-.card-icon--tool-shovel { background-image: url("Icons/icon-shovel.png"); }
 .card-icon--tool-jack { background-image: url("Icons/icon-jack.png"); }
 .card-icon--tool-dynamite { background-image: url("Icons/icon-dynamite.png"); }
 .card-icon--tool-drill { background-image: url("Icons/icon-drill.png"); }
@@ -1767,3 +1765,97 @@
     border-color: rgba(233, 193, 108, 0.55);
     rotate: 135deg;
 }
+
+/* ------------------------------ v2.23: co-op nameplates + feed/chat ------------------------------ */
+
+.nameplate-layer { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+
+.nameplate {
+    position: absolute;
+    padding-left: 9px;
+    padding-right: 9px;
+    padding-top: 3px;
+    padding-bottom: 4px;
+    border-radius: 9px;
+    background-color: rgba(18, 22, 17, 0.78);
+    border-width: 1px;
+    border-color: rgba(233, 193, 108, 0.55);
+    font-size: 14px;
+    -unity-font-style: bold;
+    color: #f3e6c8;
+    -unity-text-align: middle-center;
+    white-space: nowrap;
+}
+
+.chat-panel {
+    position: absolute;
+    left: 36px;
+    bottom: 86px;
+    width: 430px;
+    flex-direction: column;
+    align-items: flex-start;
+}
+
+.coop-feed { flex-direction: column; align-items: flex-start; margin-bottom: 4px; }
+
+.chat-line {
+    padding-left: 10px;
+    padding-right: 10px;
+    padding-top: 4px;
+    padding-bottom: 5px;
+    margin-top: 4px;
+    border-radius: 9px;
+    background-color: rgba(18, 22, 17, 0.72);
+    border-width: 1px;
+    border-color: rgba(236, 226, 202, 0.14);
+    font-size: 14px;
+    color: rgba(242, 233, 212, 0.92);
+    white-space: normal;
+}
+
+.chat-line--feed { color: #a9d0c8; border-color: rgba(159, 208, 200, 0.24); }
+.chat-line--chat { color: #f3e6c8; border-color: rgba(233, 193, 108, 0.30); }
+
+.chat-prompt {
+    padding-left: 10px;
+    padding-right: 10px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+    border-radius: 9px;
+    background-color: rgba(18, 22, 17, 0.58);
+    border-width: 1px;
+    border-color: rgba(236, 226, 202, 0.12);
+    font-size: 12px;
+    -unity-font-style: bold;
+    color: rgba(242, 233, 212, 0.70);
+}
+
+.chat-input {
+    width: 100%;
+    height: 34px;
+    margin-top: 2px;
+    font-size: 15px;
+    background-color: rgba(18, 22, 17, 0.90);
+    border-radius: 9px;
+    border-width: 1px;
+    border-color: rgba(233, 193, 108, 0.62);
+    color: #f3e6c8;
+}
+
+.chat-input .unity-text-field__input {
+    margin-top: 0;
+    margin-bottom: 0;
+    padding-left: 10px;
+    padding-right: 10px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+    color: #f3e6c8;
+    background-color: rgba(18, 22, 17, 0);
+    border-width: 0;
+}
+
+.card-icon--crusher { background-image: url("Icons/ui-gold/gold-mine.png"); }
+
+/* Shop header: coins chip + per-piece dynamite purchase */
+.shop-head-right { flex-direction: row; align-items: center; }
+.dyn-buy-btn { margin-left: 10px; height: 36px; font-size: 13px; }

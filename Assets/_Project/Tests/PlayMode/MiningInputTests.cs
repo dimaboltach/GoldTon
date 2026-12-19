@@ -150,13 +150,13 @@ namespace GoldTon.Tests.PlayMode
         }
 
         [UnityTest]
-        public IEnumerator Pick_LMBHold_BreaksRock_UnlocksShovel_AndDigitKeysSwitchTools()
+        public IEnumerator Pick_LMBHold_BreaksRock_UnlocksJackhammer_AndDigitKeysSwitchTools()
         {
             yield return PressKey(Key.Digit2);
             Assert.That(_session.SelectedTool, Is.EqualTo(ToolId.Pick), "Digit 2 selects the pick.");
 
             yield return PressKey(Key.Digit3);
-            Assert.That(_session.SelectedTool, Is.EqualTo(ToolId.Pick), "The locked shovel cannot be selected yet.");
+            Assert.That(_session.SelectedTool, Is.EqualTo(ToolId.Pick), "The locked jackhammer cannot be selected yet.");
 
             Assert.That(AimAtLowSlope(out Vector3 target), Is.True, "A low slope spot must exist.");
             yield return null;
@@ -187,18 +187,19 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.BackpackGoldDg, Is.GreaterThan(0L), "The ore carries gold value.");
             Assert.That(_session.Progression.Xp, Is.GreaterThanOrEqualTo(30), "The first pick use gives +30 XP.");
             Assert.That(_session.Goals.IsCompleted(GoldTon.Goals.GoalSystem.GoalBlocks), Is.True);
-            Assert.That(_session.IsToolUnlocked(ToolId.Shovel), Is.False, "The shovel is bought in the upgrade menu.");
+            Assert.That(_session.IsToolUnlocked(ToolId.Jackhammer), Is.False, "The jackhammer is bought in the upgrade menu.");
+            Assert.That(_session.IsToolUnlocked(ToolId.Dynamite), Is.True, "Dynamite is always selectable; its charges are bought per piece.");
 
             yield return PressKey(Key.Digit3);
-            Assert.That(_session.SelectedTool, Is.EqualTo(ToolId.Pick), "The locked shovel cannot be selected yet.");
+            Assert.That(_session.SelectedTool, Is.EqualTo(ToolId.Pick), "The locked jackhammer cannot be selected yet.");
 
-            // Buy the shovel card (210 dg), then Digit 3 selects it.
-            _session.CreditGold(210L);
-            Assert.That(_session.Progression.TryBuyUpgrade(ToolCatalog.UpgradeCardIndex(ToolId.Shovel)), Is.True);
+            // Buy the jackhammer card (84 coins), then Digit 3 selects it.
+            _session.CreditMoney(84L);
+            Assert.That(_session.Progression.TryBuyUpgrade(ToolCatalog.UpgradeCardIndex(ToolId.Jackhammer)), Is.True);
             yield return null;
-            Assert.That(_session.IsToolUnlocked(ToolId.Shovel), Is.True, "Buying the card unlocks the shovel.");
+            Assert.That(_session.IsToolUnlocked(ToolId.Jackhammer), Is.True, "Buying the card unlocks the jackhammer.");
             yield return PressKey(Key.Digit3);
-            Assert.That(_session.SelectedTool, Is.EqualTo(ToolId.Shovel), "Digit 3 now selects the shovel.");
+            Assert.That(_session.SelectedTool, Is.EqualTo(ToolId.Jackhammer), "Digit 3 now selects the jackhammer.");
         }
 
         [UnityTest]
@@ -260,28 +261,46 @@ namespace GoldTon.Tests.PlayMode
         }
 
         [UnityTest]
-        public IEnumerator Dynamite_PlacesCharge_Explodes_AndEntersCooldown()
+        public IEnumerator Dynamite_ChargeMustBeBought_PlacedOnSurface_Explodes_AndEntersCooldown()
         {
-            // Buy the dynamite card (1200 dg): tools after the pick unlock through the upgrade menu.
             MountainGrid grid = _session.MtGrid;
-            _session.CreditGold(1200L);
-            Assert.That(_session.IsToolUnlocked(ToolId.Dynamite), Is.False);
-            Assert.That(_session.Progression.TryBuyUpgrade(ToolCatalog.UpgradeCardIndex(ToolId.Dynamite)), Is.True);
-            yield return null;
-            Assert.That(_session.IsToolUnlocked(ToolId.Dynamite), Is.True, "Buying the dynamite card unlocks slot 5.");
-
+            Assert.That(_session.IsToolUnlocked(ToolId.Dynamite), Is.True, "Dynamite slot is always available; charges are consumables bought in the shop.");
+            Assert.That(_session.DynamiteCharges, Is.EqualTo(0));
             _session.SelectTool(ToolId.Dynamite);
             Assert.That(AimAtLowSlope(out Vector3 target), Is.True);
             yield return null;
             yield return null;
-            Assert.That(_session.CurrentHudState.HintRows[0].Segments[0].Text, Is.EqualTo("заложить заряд динамита"));
+            Assert.That(_session.CurrentHudState.IsWarning, Is.True, "Without a charge the dynamite hint tells the player to buy one.");
+            Assert.That(_session.CurrentHudState.HintRows[0].Segments[0].Text, Does.Contain("купите заряд"));
 
-            int blocksBefore = grid.BlocksBroken;
             QueueMouseButton(InputMouseButton.Left);
             yield return null;
             QueueMouseRelease();
             yield return null;
+            Assert.That(_session.PlayerTools.IsChargePending, Is.False, "No charge can be placed while the stock is zero.");
+
+            // Buy one charge for 30 coins in the merchant shop.
+            long coinsBefore = _session.Coins;
+            _session.CreditMoney(30L);
+            Assert.That(_session.TryBuyDynamiteChargeNet(), Is.True, "One charge costs 30 coins.");
+            Assert.That(_session.DynamiteCharges, Is.EqualTo(1));
+            Assert.That(_session.Coins, Is.EqualTo(coinsBefore), "The 30 coins are spent on the charge.");
+            yield return null;
+            yield return null;
+            Assert.That(_session.CurrentHudState.HintRows[0].Segments[0].Text, Does.Contain("заложить заряд динамита"));
+
+            int blocksBefore = grid.BlocksBroken;
+            QueueMouseButton(InputMouseButton.Left);
+            yield return null;
             Assert.That(_session.PlayerTools.IsChargePending, Is.True, "LMB places a dynamite charge with a burning fuse.");
+            Assert.That(_session.DynamiteCharges, Is.EqualTo(0), "Placing consumes one charge.");
+            QueueMouseRelease();
+            yield return null;
+
+            // The placed bundle lies flat on the surface instead of standing upright.
+            Quaternion flatRotation = GameSession.ComputeDynamiteRotation(Vector3.up, Vector3.zero);
+            Assert.That(Vector3.Dot(flatRotation * Vector3.up, Vector3.up), Is.EqualTo(0f).Within(0.02f), "On the floor the dynamite bundle lies along the surface tangent.");
+            Assert.That(Vector3.Dot(flatRotation * Vector3.forward, Vector3.up), Is.EqualTo(1f).Within(0.02f), "The bundle's thickness faces the surface normal.");
 
             Time.timeScale = 4f;
             float until = Time.realtimeSinceStartup + 2.5f;

@@ -175,6 +175,11 @@ namespace GoldTon.Player
 
         private void OnJumpPerformed(InputAction.CallbackContext context)
         {
+            if (_session != null && (_session.IsPouringCrusher || _session.IsChatInputActive))
+            {
+                return;
+            }
+
             if (_isInitialized && _isCursorLocked)
             {
                 _jumpRequested = true;
@@ -269,6 +274,12 @@ namespace GoldTon.Player
         {
             UpdateShake();
             if (!_isInitialized || !IsCursorLocked)
+            {
+                _jumpRequested = false;
+                return;
+            }
+
+            if (_session != null && _session.IsChatInputActive)
             {
                 _jumpRequested = false;
                 return;

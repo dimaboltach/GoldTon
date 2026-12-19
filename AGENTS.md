@@ -358,6 +358,21 @@ project-specific instruction wins; call out the override when it matters.
   10 уровня (`GetUpgradeMaxLevel`, `BackpackPriceGrowth = 1.5`, до 480 кусков), `TotalUpgradePurchases = 75`, полный набор 33 816 монет;
   в `MenuView` полосы уровней на всю ширину (`Hud.uss .pips/.pip`). EditMode 25/25, PlayMode 38/38; Release/Pilot v2.22.0; архив
   `Builds/GoldTon-v2.22.0-win64.zip`.
+- **«Сердце горы» v2.23 (20.12.2026):** кооп изолирован от одиночки (`SaveStore` слот `save_coop`, сейв v8 и миграция v7→v8;
+  `GameSession.StartCoopHost/JoinCoop/LeaveCoop`, `_coopHostProfile/_coopClientJoined/_suppressLocalSave/_reloadToSinglePlayer`,
+  `LoadProfileFromActiveStore`, `NetFinishClientJoin` чистит локальный рюкзак; хвост STATE `dynamiteCharges|artifactMask|nuggetMask`).
+  Ники/чат/лента: `NetworkSession.Nickname` (`gt_nickname`), `NICK/PNAME/FEED/CHAT`, `GetPlayers/GetRemoteAvatars`, `HudView`
+  nameplates + `chat-panel`/`chat-input` (Enter открывает чат, `IsChatInputActive` блокирует движение/инструменты/меню), экран сети
+  с ником и списком игроков. Глобальный Бог: `GODVISIT`/`MOUNTAINRESTORE`/`CONTINUERESTORE`, `ApplyNetworkGodVisit/ApplyNetworkMountainRestore`.
+  Дождь/снег не сквозь гору: `WeatherView.IsShelteredByMountain` глушит эмиссию под горой. Динамит: заряды по 30 монет
+  (`DynamiteCharges`, `BUYDYNAMITE/USEDYNAMITE`, кнопка в шапке магазина), нерф 1,9/7,2 и карточки, `ComputeDynamiteRotation` кладёт
+  плашмя + нормаль в `DYNAMITE/DYNAMITEREQ`. Лопата удалена (6 инструментов/слотов, 14 карточек: место лопаты заняла «Дробилка» 60 монет;
+  отбойник/бур/рюкзак ослаблены: рюкзак 80+30/ур. до 380; полный набор 35 025 монет). Навыки: `PointsPerLevel = 6` (114+вехи ≥ 111).
+  Alt-Tab: `runInBackground`, `IgnoreFocus`, `OnApplicationFocus` только сохраняет. Дробилка: `TryStartPouring` (стоять на месте,
+  `ActionSpeedMultiplier=0`), затем `BeginCrushingBatch`; `CalculateCrusherSeconds = max(1,5; шт.×0,06)/CrusherSpeedMultiplier`
+  (карточка «Дробилка» +25 %/ур.). Находки: `ArtifactCatalog` (8 имён/бустов, `SetArtifactMask`), `ArtifactStandView`/`BuildArtifactStand`
+  у спавна, 8 уникальных моделей `BuildArtifactModel`, тост с бустом; `MountainLayout.CaveFloorPosition` заземляет находки/самородки
+  на воксельный пол. EditMode 25/25, PlayMode 43/43; Release/Pilot v2.23.0; архив `Builds/GoldTon-v2.23.0-win64.zip`.
 - **Открытые вопросы к человеку:** принять пивот и допущения (размеры горы и
   баланс ≈160 кг, 10 целей, 11 карточек, формулировки «Фонарь»/«Крепкая
   обувь», езда по пещерам, звуки прежние); что дальше — визуальный/звуковой

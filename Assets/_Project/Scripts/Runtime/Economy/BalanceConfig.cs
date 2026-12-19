@@ -25,8 +25,9 @@ namespace GoldTon.Economy
         {
             100, 250, 500, 850, 1300, 1900, 2700, 3700, 5000, 6700, 8900, 11700, 15200, 19500, 25000, 32000, 41000, 53000, 70000
         };
-        // Base prices of the 14 upgrade cards in money coins: 7 tools, 5 gear (lamp, boots, backpack, jump, run), 2 luck.
-        [SerializeField] private int[] _upgradeBasePrices = { 24, 21, 84, 120, 210, 360, 14, 33, 24, 33, 45, 18, 27, 30 };
+        // Base prices of the 14 upgrade cards in money coins (v2.23 layout: pick, jackhammer, dynamite, drill, cutter,
+        // hands, lamp, boots, crusher, backpack, jump, run, luck, sense).
+        [SerializeField] private int[] _upgradeBasePrices = { 24, 84, 120, 210, 360, 14, 33, 24, 60, 18, 27, 30, 33, 45 };
         [SerializeField] private float _upgradePriceGrowth = 2.0f;
         [SerializeField] private int _upgradeMaxLevel = 5;
         [SerializeField] private int _crownBranchPoints = 4;

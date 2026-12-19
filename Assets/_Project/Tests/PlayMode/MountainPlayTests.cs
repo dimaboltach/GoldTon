@@ -1,8 +1,10 @@
 using System.Collections;
 using System.Collections.Generic;
+using System.Reflection;
 using GoldTon.Economy;
 using GoldTon.Goals;
 using GoldTon.Player;
+using GoldTon.Save;
 using GoldTon.UI;
 using GoldTon.World;
 using NUnit.Framework;
@@ -126,25 +128,43 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(builtSections, Is.EqualTo(mountain.NonEmptySectionCount));
             Assert.That(_session.Nuggets.Length, Is.EqualTo(8));
             Assert.That(_session.Artifacts.Length, Is.EqualTo(8));
+            Assert.That(ToolCatalog.ToolCount, Is.EqualTo(6), "The shovel was removed: six tool slots remain.");
             Assert.That(_session.IsToolUnlocked(ToolId.Hands), Is.True);
             Assert.That(_session.IsToolUnlocked(ToolId.Pick), Is.True);
-            Assert.That(_session.IsToolUnlocked(ToolId.Shovel), Is.False);
             Assert.That(_session.IsToolUnlocked(ToolId.Jackhammer), Is.False);
-            Assert.That(_session.IsToolUnlocked(ToolId.Dynamite), Is.False);
+            Assert.That(_session.IsToolUnlocked(ToolId.Dynamite), Is.True, "Dynamite is selectable from the start; charges are consumables.");
             Assert.That(_session.IsToolUnlocked(ToolId.Drill), Is.False);
             Assert.That(_session.IsToolUnlocked(ToolId.Cutter), Is.False);
 
-            // HUD: goal 1/10, "ДОБЫТО" gold + depth bar, 7 slots with the pick unlocked and the shovel locked.
+            // HUD: goal 1/11, "ДОБЫТО" gold + depth bar, 6 slots with the pick unlocked and the jackhammer locked.
             Assert.That(_root.Q<Label>("goal-eyebrow").text, Is.EqualTo("ЦЕЛЬ 1/11 · ПЕРВЫЙ УДАР"));
             Assert.That(_root.Q<Label>("total-eyebrow").text, Is.EqualTo("ДОБЫТО"));
             Assert.That(_root.Q<Label>("total-goal").text, Is.EqualTo("кг · глубина 0,0 м"));
             Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo("0,000"));
             Assert.That(_root.Q<Label>("coins-caption").text, Is.EqualTo("деньги"), "Gold is shown in kg; the wallet holds money.");
             Assert.That(_root.Q<Label>("coins-value").text, Is.EqualTo("0"));
-            Assert.That(_root.Q("slots").childCount, Is.EqualTo(7));
+            Assert.That(_root.Q("slots").childCount, Is.EqualTo(6));
             Assert.That(_root.Q("slot-item-1").ClassListContains("selected"), Is.True);
             Assert.That(_root.Q("slot-item-2").ClassListContains("locked"), Is.False, "The pick is available from the start.");
             Assert.That(_root.Q("slot-item-3").ClassListContains("locked"), Is.True);
+            Assert.That(_root.Q("slot-item-4").ClassListContains("locked"), Is.False, "Dynamite slot is always selectable.");
+            ArtifactStandView stand = Object.FindAnyObjectByType<ArtifactStandView>();
+            Assert.That(stand, Is.Not.Null, "The camp has a findings stand near the spawn.");
+            Assert.That(stand.DisplayCount, Is.EqualTo(8), "The stand has one pedestal per unique finding.");
+            for (int i = 0; i < stand.DisplayCount; i++)
+            {
+                Assert.That(stand.IsShown(i), Is.False, "No finding is shown on the stand before it is collected.");
+            }
+
+            Assert.That(ArtifactCatalog.Name(0), Is.Not.EqualTo(ArtifactCatalog.Name(7)));
+            var artifactNames = new HashSet<string>();
+            for (int i = 0; i < MountainLayout.ArtifactCount; i++)
+            {
+                artifactNames.Add(ArtifactCatalog.Name(i));
+                Assert.That(ArtifactCatalog.BoostText(i), Is.Not.Null.And.Not.Empty, "Every finding grants its own boost.");
+            }
+
+            Assert.That(artifactNames.Count, Is.EqualTo(8), "All eight findings have unique names.");
             Assert.That(_root.Q<Label>("level-text").text, Is.EqualTo("Ур. 1 · 0 / 100 XP"));
             Assert.That(_root.Q<Label>("context-hint").text, Does.StartWith("Возьмите кирку"));
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Магазин"));
@@ -165,7 +185,7 @@ namespace GoldTon.Tests.PlayMode
         }
 
         [UnityTest]
-        public IEnumerator FirstStrike_BreaksRock_CompletesGoal_UnlocksShovel_AndUpdatesHud()
+        public IEnumerator FirstStrike_BreaksRock_CompletesGoal_UnlocksJackhammer_AndUpdatesHud()
         {
             MountainGrid grid = _session.MtGrid;
             int solidBefore = grid.CountSolid();
@@ -179,8 +199,6 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(grid.CountSolid(), Is.LessThan(solidBefore));
             Assert.That(result.GoldDg, Is.GreaterThan(0L), "Even topsoil carries traces of gold.");
             Assert.That(_session.Goals.IsCompleted(GoalSystem.GoalBlocks), Is.True, "The first strike completes goal 1.");
-            // Rock sometimes drops a small loose nugget (3–10 dg, 3 % chance) which is sold on the spot; the ore itself
-            // stays in the backpack until it is crushed at the yard.
             long looseGold = _session.TotalGoldDg;
             Assert.That(looseGold, Is.LessThanOrEqualTo(10L), "Only a rare loose nugget can credit gold from rock; the ore is not sold yet.");
             Assert.That(_session.Coins, Is.EqualTo(EconomyRules.GoldToMoney(looseGold)), "Money is credited only for sold gold.");
@@ -192,20 +210,27 @@ namespace GoldTon.Tests.PlayMode
             long coinsBeforeCrush = _session.Coins;
             Assert.That(_root.Q<Label>("backpack-text").text, Does.StartWith("РЮКЗАК "));
             Assert.That(_root.Q<Label>("goal-eyebrow").text, Does.StartWith("ЦЕЛЬ "));
-            Assert.That(_session.IsToolUnlocked(ToolId.Shovel), Is.False, "Tools after the pick are bought in the upgrade menu, not handed out by the first goal.");
+            Assert.That(_session.IsToolUnlocked(ToolId.Jackhammer), Is.False, "Tools after the pick are bought in the upgrade menu, not handed out by the first goal.");
             Assert.That(_root.Q("slot-item-3").ClassListContains("locked"), Is.True);
             Assert.That(LabelTexts(_root.Q("toasts")), Does.Contain("Инструменты покупаются в лавке торговца в лагере (E)"));
 
-            // Carry the ore to the yard crusher: stand next to it, the hint offers "E", crushing turns ore into coins.
+            // Carry the ore to the yard crusher: stand next to it, E pours the backpack into the hopper while standing still.
             _session.Walker.RestorePose(new Vector3(_session.CrusherPosition.x, 0.06f, _session.CrusherPosition.z + 2.2f), 180f, 0f);
             Physics.SyncTransforms();
             yield return null;
             yield return null;
             Assert.That(_session.CurrentHudState.HintRows.Count, Is.GreaterThan(0), "Near the crusher the HUD shows the interact hint.");
             Assert.That(_session.CurrentHudState.HintRows[0].Segments[0].Key, Is.EqualTo("E"));
-            Assert.That(_session.CurrentHudState.HintRows[0].Segments[0].Text, Does.Contain("переработать руду"));
+            Assert.That(_session.CurrentHudState.HintRows[0].Segments[0].Text, Does.Contain("засыпать руду в корзину"));
             yield return PressKey(Key.E);
-            Assert.That(_session.IsCrushing, Is.True, "E at the crusher starts crushing the backpack load.");
+            Assert.That(_session.IsPouringCrusher, Is.True, "E at the crusher starts pouring the backpack into the basket (player stands still).");
+            float pourDeadline = Time.realtimeSinceStartup + 8f;
+            while (_session.IsPouringCrusher && Time.realtimeSinceStartup < pourDeadline)
+            {
+                yield return null;
+            }
+
+            Assert.That(_session.IsCrushing, Is.True, "Once the basket is filled, crushing starts automatically.");
             YardView yard = Object.FindAnyObjectByType<YardView>();
             Assert.That(yard, Is.Not.Null);
             yield return null;
@@ -231,17 +256,17 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(yard.IsProgressBarVisible, Is.False, "The crusher progress bar hides when the drum stops.");
             Assert.That(_session.Goals.IsCompleted(GoalSystem.GoalFirstGold), Is.False.Or.True, "Goal 2 only waits for 30 g of credited gold.");
 
-            // Earn enough for the shovel card (210 dg), buy it in the menu model and the slot unlocks with a toast.
-            _session.CreditGold(300L);
+            // Earn enough for the jackhammer card (84 coins), buy it and the slot unlocks with a toast.
+            _session.CreditMoney(84L);
             yield return null;
-            Assert.That(_session.Progression.TryBuyUpgrade(ToolCatalog.UpgradeCardIndex(ToolId.Shovel)), Is.True, "The shovel card costs 210 dg.");
+            Assert.That(_session.Progression.TryBuyUpgrade(ToolCatalog.UpgradeCardIndex(ToolId.Jackhammer)), Is.True, "The jackhammer card costs 84 coins.");
             yield return null;
-            Assert.That(_session.IsToolUnlocked(ToolId.Shovel), Is.True, "Buying the shovel card unlocks slot 3.");
+            Assert.That(_session.IsToolUnlocked(ToolId.Jackhammer), Is.True, "Buying the jackhammer card unlocks slot 3.");
             Assert.That(_root.Q("slot-item-3").ClassListContains("locked"), Is.False);
-            Assert.That(LabelTexts(_root.Q("toasts")), Does.Contain("Открыто: Лопата (3)"));
+            Assert.That(LabelTexts(_root.Q("toasts")), Does.Contain("Открыто: Отбойный молоток (3)"));
 
-            _session.SelectTool(ToolId.Shovel);
-            Assert.That(_session.SelectedTool, Is.EqualTo(ToolId.Shovel));
+            _session.SelectTool(ToolId.Jackhammer);
+            Assert.That(_session.SelectedTool, Is.EqualTo(ToolId.Jackhammer));
             Assert.That(_root.Q("slot-item-3").ClassListContains("selected"), Is.True);
         }
 
@@ -256,13 +281,18 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.Progression.Xp, Is.EqualTo(20 + (int)(nuggetGold / 10L)));
             Assert.That(nugget.gameObject.activeSelf, Is.False);
 
+            ArtifactStandView stand = Object.FindAnyObjectByType<ArtifactStandView>();
+            Assert.That(stand.IsShown(2), Is.False);
+            int senseBefore = _session.Progression.SenseRadiusBp;
             ArtifactView artifact = _session.Artifacts[2];
             Assert.That(_session.TryCollectArtifact(artifact), Is.True);
             Assert.That(_session.TryCollectArtifact(artifact), Is.False);
             Assert.That(_session.CountArtifactsFound(), Is.EqualTo(1));
             Assert.That(artifact.gameObject.activeSelf, Is.False);
+            Assert.That(_session.Progression.SenseRadiusBp, Is.EqualTo(senseBefore + 1500), "The crystal lamp finding grants its own +15 % sense radius boost.");
+            Assert.That(stand.IsShown(2), Is.True, "The collected finding appears on its own pedestal on the camp stand.");
             yield return null;
-            Assert.That(LabelTexts(_root.Q("toasts")), Does.Contain("Находка 1 из 8 · старательский жетон +50 XP"));
+            Assert.That(LabelTexts(_root.Q("toasts")), Does.Contain("Находка 1 из 8 · Фонарь-кристалл · +15 % к радиусу чутья · +50 XP"));
             Assert.That(_session.Goals.ArtifactsFound, Is.EqualTo(1));
         }
 
@@ -565,6 +595,13 @@ namespace GoldTon.Tests.PlayMode
             yield return null;
             yield return null;
             yield return PressKey(Key.E);
+            Assert.That(_session.IsPouringCrusher, Is.True, "E pours the full backpack into the crusher basket while standing still.");
+            float pourDeadline = Time.realtimeSinceStartup + 5f;
+            while (_session.IsPouringCrusher && Time.realtimeSinceStartup < pourDeadline)
+            {
+                yield return null;
+            }
+
             Assert.That(_session.IsCrushing, Is.True);
             _session.FinishCrushingImmediately();
             yield return null;
@@ -779,7 +816,6 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.SelectedTool, Is.EqualTo(ToolId.Pick));
             Assert.That(viewTools.ToolModels[(int)ToolId.Pick].activeSelf, Is.True, "The pickaxe model appears when the pick is selected.");
             Assert.That(viewTools.ToolModels[(int)ToolId.Hands].activeSelf, Is.False);
-            Assert.That(viewTools.ToolModels[(int)ToolId.Shovel].activeSelf, Is.False);
             Assert.That(viewTools.ToolModels[(int)ToolId.Jackhammer].activeSelf, Is.False);
 
             // Swinging the pick moves the pivot; the swing pose is reported by DigPose, also read by tests.
@@ -796,8 +832,8 @@ namespace GoldTon.Tests.PlayMode
             DigResult dug = _session.Strike(new Vector3(2.0f, surface - 0.3f, 2.5f), 0.5f, 6f);
             _session.TryCollectNugget(_session.Nuggets[1]);
             _session.TryCollectArtifact(_session.Artifacts[4]);
-            _session.CreditGold(300L);
-            Assert.That(_session.Progression.TryBuyUpgrade(ToolCatalog.UpgradeCardIndex(ToolId.Shovel)), Is.True, "Buy the shovel card before saving.");
+            _session.CreditMoney(84L);
+            Assert.That(_session.Progression.TryBuyUpgrade(ToolCatalog.UpgradeCardIndex(ToolId.Jackhammer)), Is.True, "Buy the jackhammer card before saving.");
             yield return null;
 
             long totalGold = _session.TotalGoldDg;
@@ -831,6 +867,7 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo(HudFormatting.FormatGoldKgNumber(totalGold)));
             Assert.That(_root.Q<Label>("total-goal").text, Does.StartWith("кг · глубина "));
             Assert.That(_root.Q("slot-item-3").ClassListContains("locked"), Is.False, "Unlocked tools stay unlocked after load.");
+            Assert.That(_session.DynamiteCharges, Is.EqualTo(0));
             Assert.That(_session.BackpackCount, Is.EqualTo(savedBackpackCount), "Unprocessed ore in the backpack survives save/load.");
             Assert.That(_session.BackpackGoldDg, Is.EqualTo(savedBackpackGold));
             Assert.That(_root.Q<Label>("backpack-text").text, Does.StartWith("РЮКЗАК " + savedBackpackCount + " / 80"));
@@ -1103,8 +1140,8 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_walker.JumpHeightMultiplier, Is.EqualTo(1f).Within(0.001f));
             _session.CreditMoney(1000L);
             long coinsBefore = _session.Coins;
-            Assert.That(_session.TryBuyUpgradeNet(12), Is.True, "Buy the Jump card (index 12, 27 coins).");
-            Assert.That(_session.TryBuyUpgradeNet(13), Is.True, "Buy the Run card (index 13, 30 coins).");
+            Assert.That(_session.TryBuyUpgradeNet(10), Is.True, "Buy the Jump card (index 10, 27 coins).");
+            Assert.That(_session.TryBuyUpgradeNet(11), Is.True, "Buy the Run card (index 11, 30 coins).");
             yield return null;
             Assert.That(_session.Coins, Is.EqualTo(coinsBefore - 57L));
             Assert.That(_session.Progression.JumpHeightBp, Is.EqualTo(800));
@@ -1330,6 +1367,153 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.BackpackCount, Is.LessThanOrEqualTo(_session.BackpackCapacity));
             Assert.That(_root.Q<Label>("backpack-text").text, Does.StartWith("РЮКЗАК " + capacity + " / " + capacity), "The HUD never shows more ore than the backpack can hold.");
             Assert.That(LabelTexts(_root.Q("toasts")), Has.Some.Contains("Рюкзак полон — поместилось 5 из"), "The player is told that part of the blast ore did not fit.");
+        }
+
+        [UnityTest]
+        public IEnumerator Crusher_PourRequiresStandingStill_AndUpgradeSpeedsProcessing()
+        {
+            yield return null;
+            _session.QaAddOre(40, 2000L);
+            Vector3 crusherSpot = new Vector3(_session.CrusherPosition.x, 0.06f, _session.CrusherPosition.z + 2.2f);
+            _walker.RestorePose(crusherSpot, 180f, 0f);
+            Physics.SyncTransforms();
+            yield return null;
+            Assert.That(_session.TryStartPouring(), Is.True, "Pouring starts when the backpack has ore.");
+            Assert.That(_session.IsPouringCrusher, Is.True);
+            yield return null;
+            InputSystem.QueueStateEvent(_keyboard, new KeyboardState(Key.W));
+            InputSystem.Update();
+            float deadline = Time.realtimeSinceStartup + 0.3f;
+            while (_session.IsPouringCrusher && Time.realtimeSinceStartup < deadline)
+            {
+                yield return null;
+            }
+
+            InputSystem.QueueStateEvent(_keyboard, new KeyboardState());
+            InputSystem.Update();
+            Vector3 now = _walker.transform.position;
+            float moved = new Vector2(now.x - crusherSpot.x, now.z - crusherSpot.z).magnitude;
+            Assert.That(moved, Is.LessThan(0.12f), "The player must stand still while the backpack pours into the crusher basket.");
+            float guard = Time.realtimeSinceStartup + 5f;
+            while (_session.IsPouringCrusher && Time.realtimeSinceStartup < guard)
+            {
+                yield return null;
+            }
+
+            Assert.That(_session.IsCrushing, Is.True, "Filling the basket starts crushing automatically; the player may leave now.");
+            _session.FinishCrushingImmediately();
+            yield return null;
+            float slowSeconds = _session.CalculateCrusherSeconds(200);
+            Assert.That(slowSeconds, Is.GreaterThan(_session.CalculateCrusherSeconds(50)), "More ore takes longer to process.");
+            _session.CreditMoney(60L);
+            Assert.That(_session.TryBuyUpgradeNet(8), Is.True, "Buy the crusher card (index 8, 60 coins).");
+            Assert.That(_session.CalculateCrusherSeconds(200), Is.LessThan(slowSeconds * 0.85f), "Upgrading the crusher speeds processing up.");
+        }
+
+        [UnityTest]
+        public IEnumerator Rain_DoesNotFallThroughMountain_InsideCave()
+        {
+            yield return null;
+            WeatherView weather = _session.Weather;
+            NuggetView nugget = _session.Nuggets[0];
+            Vector3 p = nugget.transform.position;
+            _walker.RestorePose(new Vector3(p.x, 1.06f, p.z - 1.6f), 0f, 0f);
+            Physics.SyncTransforms();
+            weather.SetWeather(WeatherKind.Rain);
+            float deadline = Time.realtimeSinceStartup + 2.4f;
+            while (Time.realtimeSinceStartup < deadline)
+            {
+                yield return null;
+            }
+
+            Assert.That(weather.IsSheltered, Is.True, "The cave is under the mountain collider.");
+            Assert.That(weather.IsRainParticlesActive, Is.False, "Rain particles are suppressed inside the cave: no rain through the mountain.");
+            _walker.RestorePose(new Vector3(10f, 0.06f, -20f), 0f, 0f);
+            Physics.SyncTransforms();
+            deadline = Time.realtimeSinceStartup + 0.8f;
+            while (Time.realtimeSinceStartup < deadline)
+            {
+                yield return null;
+            }
+
+            Assert.That(weather.IsSheltered, Is.False);
+            Assert.That(weather.IsRainParticlesActive, Is.True, "Rain resumes outside the mountain.");
+        }
+
+        [UnityTest]
+        public IEnumerator AltTab_DoesNotPauseGame_AndKeepsRunningInBackground()
+        {
+            yield return null;
+            Assert.That(Application.runInBackground, Is.True, "The game keeps running when the window loses focus.");
+            Assert.That(InputSystem.settings.backgroundBehavior, Is.EqualTo(InputSettings.BackgroundBehavior.IgnoreFocus), "Input keeps working in the background after Alt-Tab.");
+            MethodInfo focusMethod = typeof(MenuView).GetMethod("OnApplicationFocus", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.That(focusMethod, Is.Not.Null);
+            focusMethod.Invoke(_menuView, new object[] { false });
+            yield return null;
+            Assert.That(Time.timeScale, Is.EqualTo(1f), "Losing focus no longer pauses the world.");
+            Assert.That(_session.IsMenuOpen, Is.False, "Alt-Tab does not open the pause state.");
+            Assert.That(_walker.IsCursorLocked, Is.True, "The cursor stays locked while playing after Alt-Tab.");
+            focusMethod.Invoke(_menuView, new object[] { true });
+        }
+
+        [UnityTest]
+        public IEnumerator CoopServerProfile_IsIsolatedFromSinglePlayerSave()
+        {
+            yield return null;
+            _session.CreditGold(5000L);
+            Assert.That(_session.SaveNow(false), Is.True);
+            long singleGold = _session.TotalGoldDg;
+            long singleCoins = _session.Coins;
+
+            bool started = false;
+            int port = 0;
+            var rng = new System.Random();
+            for (int attempt = 0; attempt < 8 && !started; attempt++)
+            {
+                port = rng.Next(41000, 60000);
+                started = _session.StartCoopHost(port);
+            }
+
+            Assert.That(started, Is.True, "Host starts on a free port with the dedicated server profile.");
+            Assert.That(_session.IsCoopHostProfile, Is.True);
+            Assert.That(_session.ActiveSavePath, Does.EndWith("save_coop.json"), "The server uses its own save slot.");
+            Assert.That(_session.TotalGoldDg, Is.EqualTo(0L), "Starting a fresh server does not inherit single-player progress.");
+            Assert.That(_session.Coins, Is.EqualTo(0L));
+            _session.CreditMoney(77L);
+            Assert.That(_session.SaveNow(false), Is.True);
+
+            SaveLoadResult singleLoaded = new SaveStore().Load();
+            Assert.That(singleLoaded.Loaded, Is.True);
+            Assert.That(singleLoaded.Data.totalGoldDg, Is.EqualTo(singleGold), "Server progress never overwrites the single-player save.");
+            Assert.That(singleLoaded.Data.coins, Is.EqualTo(singleCoins));
+
+            _session.LeaveCoop();
+            for (int i = 0; i < 6; i++)
+            {
+                yield return null;
+            }
+
+            _session = Object.FindAnyObjectByType<GameSession>();
+            _walker = _session.Walker;
+            Assert.That(_session.IsCoopHostProfile, Is.False, "Back in the single-player profile after leaving the server.");
+            Assert.That(_session.TotalGoldDg, Is.EqualTo(singleGold), "Single-player progress is restored intact.");
+            Assert.That(_session.Coins, Is.EqualTo(singleCoins));
+            Assert.That(_session.Network.IsHost, Is.False);
+            SaveLoadResult coopLoaded = new SaveStore(null, "save_coop").Load();
+            Assert.That(coopLoaded.Loaded, Is.True);
+            Assert.That(coopLoaded.Data.coins, Is.EqualTo(77L), "Server progress stays on the server save slot.");
+        }
+
+        [UnityTest]
+        public IEnumerator CoopClientJoin_DropsSinglePlayerBackpack()
+        {
+            yield return null;
+            _session.QaAddOre(5, 500L);
+            Assert.That(_session.BackpackCount, Is.EqualTo(5));
+            _session.NetFinishClientJoin();
+            Assert.That(_session.BackpackCount, Is.EqualTo(0), "A client joining a server does not carry its single-player backpack into the shared world.");
+            Assert.That(_session.BackpackGoldDg, Is.EqualTo(0L));
+            yield return null;
         }
 
         [UnityTest]

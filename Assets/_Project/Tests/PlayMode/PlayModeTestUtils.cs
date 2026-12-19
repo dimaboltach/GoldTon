@@ -9,7 +9,7 @@ namespace GoldTon.Tests.PlayMode
     {
         private static readonly string[] SettingKeys =
         {
-            "gt_volume_overall", "gt_volume_music", "gt_volume_sfx", "gt_sensitivity", "gt_invert_y", "gt_fullscreen"
+            "gt_volume_overall", "gt_volume_music", "gt_volume_sfx", "gt_sensitivity", "gt_invert_y", "gt_fullscreen", "gt_nickname"
         };
 
         public static void CleanPersistentState()
@@ -18,6 +18,7 @@ namespace GoldTon.Tests.PlayMode
             // during the PlayMode run, which used to leak its save (coins, ladders, torches...) into test scenes.
             SaveStore.DirectoryOverride = Path.Combine(Application.persistentDataPath, "PlayModeTestsSave");
             new SaveStore().Delete();
+            new SaveStore(null, "save_coop").Delete();
             for (int i = 0; i < SettingKeys.Length; i++)
             {
                 PlayerPrefs.DeleteKey(SettingKeys[i]);

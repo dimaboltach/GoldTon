@@ -122,8 +122,6 @@ namespace GoldTon.UI
         private const string PrefInvertY = "gt_invert_y";
         private const string PrefFullscreen = "gt_fullscreen";
 
-        private bool _pausedByFocus;
-
         public MenuScreen CurrentScreen { get; private set; } = MenuScreen.None;
 
         public bool IsOpen => CurrentScreen != MenuScreen.None;
@@ -141,6 +139,9 @@ namespace GoldTon.UI
 
         private void Awake()
         {
+            // Alt-Tab must not stop the game (v2.23): keep simulating in the background and keep reading input.
+            Application.runInBackground = true;
+            InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
             BuildActions();
             LoadSettings();
         }
@@ -208,7 +209,6 @@ namespace GoldTon.UI
         {
             DisableActions();
             UnsubscribeSession();
-            _pausedByFocus = false;
             if (CurrentScreen != MenuScreen.None)
             {
                 CurrentScreen = MenuScreen.None;
@@ -223,8 +223,8 @@ namespace GoldTon.UI
         }
 
         /// <summary>
-        /// Focus loss pauses the world and autosaves (GDD 14.4, 14.5); refocusing resumes from the same place.
-        /// Batch mode (automated tests, CI) has no real window focus and is skipped.
+        /// Alt-Tab no longer pauses the world (v2.23): the game keeps running in the background while unfocused; a
+        /// focus loss only autosaves quietly.
         /// </summary>
         private void OnApplicationFocus(bool hasFocus)
         {
@@ -235,26 +235,7 @@ namespace GoldTon.UI
 
             if (!hasFocus)
             {
-                if (CurrentScreen == MenuScreen.None
-                    && _session.Walker != null
-                    && _session.Walker.IsCursorLocked
-                    && !_session.IsBuildMode
-                    && !_session.IsRemoveMode)
-                {
-                    _pausedByFocus = true;
-                    _session.NotifyMenuOpen(true);
-                    _session.Walker.UnlockCursor();
-                    Time.timeScale = 0f;
-                }
-
                 _session.SaveNow(false);
-            }
-            else if (_pausedByFocus)
-            {
-                _pausedByFocus = false;
-                Time.timeScale = 1f;
-                _session.NotifyMenuOpen(false);
-                _session.Walker?.LockCursor();
             }
         }
 
@@ -670,8 +651,26 @@ namespace GoldTon.UI
 
         // ------------------------------------------------------------------ Input handlers
 
+        private bool IsChatTyping => _session != null && _session.IsChatInputActive;
+
+        private bool IsOverlayTextFieldFocused()
+        {
+            if (_overlayRoot == null)
+            {
+                return false;
+            }
+
+            FocusController focus = _overlayRoot.focusController;
+            return focus != null && focus.focusedElement is TextField;
+        }
+
         private void OnInventoryPerformed(InputAction.CallbackContext context)
         {
+            if (IsChatTyping)
+            {
+                return;
+            }
+
             if (CurrentScreen == MenuScreen.Inventory)
             {
                 CloseScreen();
@@ -686,6 +685,11 @@ namespace GoldTon.UI
 
         private void OnSkillsPerformed(InputAction.CallbackContext context)
         {
+            if (IsChatTyping || (IsOverlayTextFieldFocused() && "OnSkillsPerformed" != "OnEscapePerformed"))
+            {
+                return;
+            }
+
             if (CurrentScreen == MenuScreen.Skills)
             {
                 CloseScreen();
@@ -703,6 +707,11 @@ namespace GoldTon.UI
 
         private void OnQuestsPerformed(InputAction.CallbackContext context)
         {
+            if (IsChatTyping || (IsOverlayTextFieldFocused() && "OnQuestsPerformed" != "OnEscapePerformed"))
+            {
+                return;
+            }
+
             if (CurrentScreen == MenuScreen.Quests)
             {
                 CloseScreen();
@@ -715,6 +724,11 @@ namespace GoldTon.UI
 
         private void OnAlmanacPerformed(InputAction.CallbackContext context)
         {
+            if (IsChatTyping || (IsOverlayTextFieldFocused() && "OnAlmanacPerformed" != "OnEscapePerformed"))
+            {
+                return;
+            }
+
             if (CurrentScreen == MenuScreen.Almanac)
             {
                 CloseScreen();
@@ -727,6 +741,11 @@ namespace GoldTon.UI
 
         private void OnNetworkPerformed(InputAction.CallbackContext context)
         {
+            if (IsChatTyping || (IsOverlayTextFieldFocused() && "OnNetworkPerformed" != "OnEscapePerformed"))
+            {
+                return;
+            }
+
             if (CurrentScreen == MenuScreen.Network)
             {
                 CloseScreen();
@@ -739,6 +758,11 @@ namespace GoldTon.UI
 
         private void OnEscapePerformed(InputAction.CallbackContext context)
         {
+            if (IsChatTyping || (IsOverlayTextFieldFocused() && "OnEscapePerformed" != "OnEscapePerformed"))
+            {
+                return;
+            }
+
             if (CurrentScreen == MenuScreen.None)
             {
                 if (_session != null && (_session.IsBuildMode || _session.IsRemoveMode))
@@ -779,6 +803,11 @@ namespace GoldTon.UI
 
         private void OnSubmitPerformed(InputAction.CallbackContext context)
         {
+            if (IsChatTyping || (IsOverlayTextFieldFocused() && "OnSubmitPerformed" != "OnEscapePerformed"))
+            {
+                return;
+            }
+
             if (CurrentScreen == MenuScreen.None)
             {
                 if (_session != null && _session.HasTutorialTip)
@@ -833,26 +862,51 @@ namespace GoldTon.UI
 
         private void OnUpPerformed(InputAction.CallbackContext context)
         {
+            if (IsChatTyping || IsOverlayTextFieldFocused())
+            {
+                return;
+            }
+
             MoveSelection(-1, false);
         }
 
         private void OnDownPerformed(InputAction.CallbackContext context)
         {
+            if (IsChatTyping || IsOverlayTextFieldFocused())
+            {
+                return;
+            }
+
             MoveSelection(1, false);
         }
 
         private void OnLeftPerformed(InputAction.CallbackContext context)
         {
+            if (IsChatTyping || IsOverlayTextFieldFocused())
+            {
+                return;
+            }
+
             MoveSelection(-1, true);
         }
 
         private void OnRightPerformed(InputAction.CallbackContext context)
         {
+            if (IsChatTyping || IsOverlayTextFieldFocused())
+            {
+                return;
+            }
+
             MoveSelection(1, true);
         }
 
         private void OnResetPerformed(InputAction.CallbackContext context)
         {
+            if (IsChatTyping || IsOverlayTextFieldFocused())
+            {
+                return;
+            }
+
             if (CurrentScreen == MenuScreen.Skills && _session != null && _session.Progression != null)
             {
                 _session.TryResetSkillsNet();
@@ -1298,7 +1352,19 @@ namespace GoldTon.UI
             RegisterBackdropClose(layer, true);
             VisualElement window = El("window");
             window.AddToClassList("win-tab");
-            window.Add(BuildHead("МАГАЗИН ТОРГОВЦА", "Улучшения покупаются за деньги и действуют сразу", BuildCoinsChip(_session.Coins)));
+            VisualElement shopHeadRight = Decor("shop-head-right");
+            shopHeadRight.Add(BuildCoinsChip(_session.Coins));
+            int dynamitePrice = ToolCatalog.DynamiteChargePriceCoins;
+            Button buyDynamiteButton = MakeButton($"Динамит: {_session.DynamiteCharges} шт. · +1 за {dynamitePrice}", "btn-sm", () =>
+            {
+                _session.TryBuyDynamiteChargeNet();
+                Rebuild();
+            });
+            buyDynamiteButton.name = "buy-dynamite-btn";
+            buyDynamiteButton.AddToClassList("dyn-buy-btn");
+            buyDynamiteButton.SetEnabled(_session.Coins >= dynamitePrice && _session.DynamiteCharges < 999);
+            shopHeadRight.Add(buyDynamiteButton);
+            window.Add(BuildHead("МАГАЗИН ТОРГОВЦА", "Улучшения покупаются за деньги и действуют сразу", shopHeadRight));
 
             // Tools strip with current upgrade levels.
             VisualElement strip = Decor("tools-strip");
@@ -1891,7 +1957,7 @@ namespace GoldTon.UI
             Button continueButton = MakeButton("Продолжить", "btn-primary btn-lg", CloseScreen);
             continueButton.AddToClassList("menu-continue");
             top.Add(continueButton);
-            top.Add(Lbl("Сердце горы · v2.22", "menu-version"));
+            top.Add(Lbl("Сердце горы · v2.23", "menu-version"));
             window.Add(top);
 
             window.Add(Lbl("ЗВУК", "menu-section-title"));
@@ -2316,7 +2382,7 @@ namespace GoldTon.UI
 
         private void BuildAlmanacTools(VisualElement content)
         {
-            int[] order = { 6, 0, 1, 2, 3, 4, 5 };
+            int[] order = { 5, 0, 1, 2, 3, 4 };
             for (int i = 0; i < order.Length; i++)
             {
                 UpgradeDef def = PlayerProgression.GetUpgradeDef(order[i]);
@@ -2332,14 +2398,12 @@ namespace GoldTon.UI
                     return "Подбирают самородки и жетоны (держите ЛКМ). По камню бьют слабо: почву и песчаник берут, плотную породу — нет. Карта «Ловкие руки» включает автоподбор самородков и находок в радиусе 2,2 м (+0,4 м за уровень) и повышает золото из самородков и кристаллов на 10 % за уровень.";
                 case "pick":
                     return "Главный универсальный инструмент. ЛКМ — удар. ПКМ — замах: держите до полного кольца (1,2 с) и отпустите — тяжёлый удар (радиус ×1,55, сила ×1,45). После тяжёлого удара перезарядка 3 с; каждый уровень кирки снимает 0,25 с, навык «Крепкий замах» — ещё 0,1 с за ранг. Глубокий гранит и базальт слабой кирке не по силам.";
-                case "shovel":
-                    return "Лучший инструмент по рыхлому: почва, песчаник, глина (эффективность до ×2,4). По граниту, базальту, жилам и Сердцу почти бесполезна. Улучшения ускоряют копание и расширяют радиус.";
                 case "jackhammer":
-                    return "Твёрдая порода: сланец, гранит, базальт (×2,0–2,2). Быстро долбит глубокие пласты, где кирке не хватает силы. Каждый уровень: +8 % скорости и +8 % силы.";
+                    return "Твёрдая порода: сланец, гранит, базальт (×1,85–2,0). Быстро долбит глубокие пласты, где кирке не хватает силы. Каждый уровень: +7 % скорости и +7 % силы.";
                 case "dynamite":
-                    return "Закладывается по ЛКМ (в радиусе действия), фитиль 1,8 с — отходите! Взрыв выносит большой объём породы и работает по любой породе, включая Сердце. Перезарядка 10 с; улучшения увеличивают радиус взрыва и сокращают перезарядку.";
+                    return "Заряды покупаются в лавке торговца поштучно (30 монет за штуку) и тратятся по одному при закладке по ЛКМ. Заряд ложится на поверхность, фитиль 1,8 с — отходите! Взрыв выносит большой объём породы. Перезарядка 10 с; улучшения увеличивают радиус взрыва (+8 % за уровень) и сокращают перезарядку.";
                 case "drill":
-                    return "Жилы и кристаллы: ×2,2 по золотым жилам и ×2,6 по кристаллам. Точно и быстро берёт то, что кирке даётся тяжело. Улучшения: +8 % скорости, +6 % силы.";
+                    return "Жилы и кристаллы: ×2,05 по золотым жилам и ×2,4 по кристаллам. Точно и быстро берёт то, что кирке даётся тяжело. Улучшения: +7 % скорости, +5 % силы.";
                 case "cutter":
                     return "Самое твёрдое: гранит, базальт и Сердце горы (×2,5). Только им или динамитом вскрывается Сердце. Улучшения: +8 % скорости, +6 % радиуса.";
                 default:
@@ -2376,14 +2440,15 @@ namespace GoldTon.UI
 
         private void BuildAlmanacGear(VisualElement content)
         {
-            string[] ids = { "lamp", "boots", "jump", "run", "backpack", "luck", "sense" };
+            string[] ids = { "lamp", "boots", "crusher", "jump", "run", "backpack", "luck", "sense" };
             string[] texts =
             {
                 "Шире чутьё к жилам и кристаллам: +10 % радиуса за уровень. Жилы, кристаллы и Сердце дают +6 % золота за уровень.",
                 "Ходьба быстрее: +6 % скорости за уровень. Тяжёлые инструменты легче: −15 % к замедлению за уровень (до −75 %).",
+                "Скорость переработки руды в дробилке: +25 % за уровень (до ×2,25 на 5 уровне). Чем больше руды в корзине, тем дольше идёт переработка.",
                 "+8 % к высоте прыжка за уровень (база 0,75 м → 1,05 м на 5 уровне). Легче запрыгивать на уступы и выбираться из ям.",
                 "+5 % к скорости бега за уровень. На 5 уровнях: +25 % — складывается с «Крепкой обувью» и навыком «Лёгкий шаг».",
-                "Стартовый рюкзак — 80 кусков руды, каждый уровень добавляет +40 (до 280). Полный рюкзак не даёт копать — несите руду к дробилке.",
+                "Стартовый рюкзак — 80 кусков руды, каждый уровень добавляет +30 (до 380 на 10 уровне). Полный рюкзак не даёт копать — несите руду к дробилке.",
                 "+6 % ко всему добытому золоту за уровень: руда в рюкзаке, самородки, кристаллы. На 5 уровнях: +30 %.",
                 "+10 % к золоту самородков и кристаллов за уровень. На 5 уровнях: +50 %."
             };
@@ -2399,7 +2464,7 @@ namespace GoldTon.UI
                 }
             }
 
-            content.Add(Lbl("Все карточки покупаются за деньги только в лавке торговца в лагере (подойди и нажми E). Каждый следующий уровень карточки стоит в 2 раза дороже. Всего 14 карточек по 5 уровней — 70 покупок.", "almanac-p"));
+            content.Add(Lbl("Все карточки покупаются за деньги только в лавке торговца в лагере (подойди и нажми E). Каждый следующий уровень карточки стоит в 2 раза дороже (у «Рюкзака» — ×1,5, у него 10 уровней). Всего 75 покупок. Заряды динамита покупаются там же поштучно.", "almanac-p"));
         }
 
         private void BuildAlmanacRocks(VisualElement content)
@@ -2407,9 +2472,9 @@ namespace GoldTon.UI
             string[] notes =
             {
                 string.Empty,
-                "Верхний слой. Осыпается в выработки, копается любым инструментом; лопата — быстрее всех.",
-                "Мягкий пласт под почвой. Хорошо идёт лопате и кирке.",
-                "Плотнее песчаника, лопата всё ещё сильнее кирки. С глубиной твердеет.",
+                "Верхний слой. Осыпается в выработки, копается любым инструментом; кирка — универсальный выбор.",
+                "Мягкий пласт под почвой. Хорошо идёт кирке, отбойник берёт хуже.",
+                "Плотнее песчаника; с глубиной твердеет — кирка справляется, пока хватает силы.",
                 "Первый по-настоящему твёрдый пласт: кирка берёт, но медленнее; отбойник — его стихия.",
                 "Гранит: с глубиной твердеет настолько, что стартовая кирка его не берёт. Нужна прокачанная кирка или отбойник.",
                 "Самый твёрдый пласт. Нужен отбойник (или очень сильная кирка/резак); глубокий базальт слабой кирке недоступен.",
@@ -2436,7 +2501,7 @@ namespace GoldTon.UI
             content.Add(Lbl("БОГ", "almanac-section"));
             content.Add(Lbl("• Вскроешь Сердце горы — Бог проснётся и один раз восстановит гору целиком: породу, жилы, кристаллы, пещеры, Сердце и самородки. Прогресс, инструменты и деньги остаются.\n• После эпилога нажми «Играть ещё» — Бог восстановит гору ещё раз, и можно копать дальше без целей.", "almanac-p"));
             content.Add(Lbl("УПРАВЛЕНИЕ", "almanac-section"));
-            content.Add(Lbl("WASD — идти (у лестницы W — карабкаться вверх, S — спускаться) · ПРОБЕЛ — прыжок (в воздухе сохраняется инерция) · CTRL / C — присесть\nЛКМ — удар / подобрать · ПКМ — замах кирки (держать до кольца, отпустить — удар)\n1–7 или колесо мыши — инструменты · E — дробилка / торговец · G — факел · L — лестница · Q / F / R — венцы · K — навыки · J — задания · H — справочник · T — погода · ESC — меню («Вернуться на старт», если застрял)", "almanac-p"));
+            content.Add(Lbl("WASD — идти (у лестницы W — карабкаться вверх, S — спускаться) · ПРОБЕЛ — прыжок (в воздухе сохраняется инерция) · CTRL / C — присесть\nЛКМ — удар / подобрать · ПКМ — замах кирки (держать до кольца, отпустить — удар)\n1–6 или колесо мыши — инструменты · E — дробилка / торговец · G — факел · L — лестница · Q / F / R — венцы · K — навыки · J — задания · H — справочник · T — погода · ENTER — чат в коопе · ESC — меню («Вернуться на старт», если застрял)", "almanac-p"));
         }
 
         // ------------------------------------------------------------------ Intro: story cards
@@ -2479,7 +2544,7 @@ namespace GoldTon.UI
             return "127.0.0.1";
         }
 
-                private VisualElement BuildNetworkScreen()
+        private VisualElement BuildNetworkScreen()
         {
             NetworkSession net = _session.Network;
             VisualElement layer = El("overlay-layer");
@@ -2490,7 +2555,7 @@ namespace GoldTon.UI
 
             VisualElement card = Decor("net-card");
             card.Add(Lbl("Ваш IP для друзей: " + LocalIPv4(), "net-ip"));
-            card.Add(Lbl("Один ПК — введите 127.0.0.1. Хост хранит общий мир, прогресс и магазин. При первом запуске хоста Windows спросит доступ к сети — нажмите «Разрешить».", "net-desc"));
+            card.Add(Lbl("Один ПК — введите 127.0.0.1. Хост хранит общий мир, прогресс и магазин; у сервера отдельное сохранение, ваша одиночная игра не смешивается с ним. При первом запуске хоста Windows спросит доступ к сети — нажмите «Разрешить».", "net-desc"));
             window.Add(card);
 
             VisualElement statusRow = Decor("net-status-row");
@@ -2500,45 +2565,65 @@ namespace GoldTon.UI
             statusRow.Add(Lbl(net != null ? net.Status : "Не подключено", "net-status"));
             window.Add(statusRow);
 
+            TextField nickField = new TextField("Ваш ник") { value = _session.LocalNickname, maxLength = 16 };
+            nickField.name = "nickname-field";
+            nickField.AddToClassList("net-field");
+            nickField.RegisterValueChangedCallback(evt => _session.SetLocalNickname(evt.newValue));
+            window.Add(nickField);
+
             TextField ipField = new TextField("IP хоста") { value = _networkIp };
+            ipField.name = "network-ip-field";
             ipField.AddToClassList("net-field");
             ipField.RegisterValueChangedCallback(evt => _networkIp = evt.newValue);
             window.Add(ipField);
 
-            VisualElement actions = Decor("net-actions");
-            Button hostButton = MakeButton("Создать игру (хост)", "btn-primary", () =>
+            if (net != null && net.IsConnected)
             {
-                if (_session.Network != null)
+                List<NetworkSession.CoopPlayerInfo> players = net.GetPlayers();
+                VisualElement playersCard = Decor("net-card");
+                playersCard.Add(Lbl($"Игроков в сети: {Mathf.Max(players.Count, net.PlayerCount)} · вы: {_session.LocalNickname}", "net-ip"));
+                for (int i = 0; i < players.Count; i++)
                 {
-                    _session.Network.StartHost(NetworkSession.DefaultPort);
+                    NetworkSession.CoopPlayerInfo info = players[i];
+                    string suffix = (info.IsHost ? " · хост" : string.Empty) + (info.IsLocal ? " · это вы" : string.Empty);
+                    playersCard.Add(Lbl("• " + info.Name + suffix, "net-desc"));
                 }
 
+                window.Add(playersCard);
+            }
+
+            VisualElement actions = Decor("net-actions");
+            bool connected = net != null && (net.IsHost || net.IsClient);
+            Button hostButton = MakeButton("Создать игру (хост)", "btn-primary", () =>
+            {
+                _session.StartCoopHost(NetworkSession.DefaultPort);
                 Rebuild();
             });
+            hostButton.name = "network-host-button";
+            hostButton.SetEnabled(!connected);
             hostButton.AddToClassList("net-btn");
             actions.Add(hostButton);
             Button joinButton = MakeButton("Подключиться", null, () =>
             {
-                if (_session.Network != null)
-                {
-                    _session.Network.Join(string.IsNullOrWhiteSpace(_networkIp) ? "127.0.0.1" : _networkIp.Trim(), NetworkSession.DefaultPort);
-                }
-
+                _session.JoinCoop(string.IsNullOrWhiteSpace(_networkIp) ? "127.0.0.1" : _networkIp.Trim(), NetworkSession.DefaultPort);
                 Rebuild();
             });
+            joinButton.name = "network-join-button";
+            joinButton.SetEnabled(!connected);
             joinButton.AddToClassList("net-btn");
             actions.Add(joinButton);
             Button leaveButton = MakeButton("Отключиться", null, () =>
             {
-                _session.Network?.Disconnect();
+                _session.LeaveCoop();
                 Rebuild();
             });
-            leaveButton.SetEnabled(net != null && (net.IsHost || net.IsClient));
+            leaveButton.name = "network-leave-button";
+            leaveButton.SetEnabled(connected);
             leaveButton.AddToClassList("net-btn");
             actions.Add(leaveButton);
             window.Add(actions);
 
-            window.Add(BuildFoot("N / ESC — закрыть · подключённые видят друг друга и копают одну гору", new[] { "N", "Закрыть" }, new[] { "ESC", "Назад" }));
+            window.Add(BuildFoot("N / ESC — закрыть · ENTER в игре — чат · подключённые видят друг друга, ники и копают одну гору", new[] { "N", "Закрыть" }, new[] { "ESC", "Назад" }));
             layer.Add(window);
             return layer;
         }

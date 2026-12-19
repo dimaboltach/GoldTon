@@ -9,6 +9,7 @@ using GoldTon.Save;
 using GoldTon.UI;
 using GoldTon.World;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace GoldTon
 {
@@ -26,7 +27,7 @@ namespace GoldTon
     /// </summary>
     public sealed class GameSession : MonoBehaviour
     {
-        private static readonly ToolId[] ToolOrder = { ToolId.Hands, ToolId.Pick, ToolId.Shovel, ToolId.Jackhammer, ToolId.Dynamite, ToolId.Drill, ToolId.Cutter };
+        private static readonly ToolId[] ToolOrder = { ToolId.Hands, ToolId.Pick, ToolId.Jackhammer, ToolId.Dynamite, ToolId.Drill, ToolId.Cutter };
         private const float AutosaveIntervalSeconds = 30f;
         private const float SaveToastThrottleSeconds = 4f;
         private const float NuggetDropChanceBp = 300f;
@@ -55,6 +56,14 @@ namespace GoldTon
         private GoalSystem _goals;
         private ActiveSkills _activeSkills;
         private SaveStore _saveStore;
+        // Co-op profile isolation (v2.23): the host server uses its own save slot (save_coop.*), clients never write
+        // the single-player save while in a server session, and leaving a co-op session reloads the single-player world.
+        private bool _coopHostProfile;
+        private bool _coopClientJoined;
+        private bool _pendingCoopJoin;
+        private bool _suppressLocalSave;
+        private bool _coopSwitchingRole;
+        private bool _reloadToSinglePlayer;
         private MountainGrid _grid;
         private ToolId _selectedTool = ToolId.Hands;
         private HudState _currentHudState = HudState.Idle;
@@ -78,7 +87,7 @@ namespace GoldTon
         private static readonly string[] MerchantPhrases =
         {
             "Привет-привет! Снова за покупками и улучшениями?",
-            "Кирка, лопата, отбойник — всё есть. Выбирай, что по карману!",
+            "Кирка, отбойник, динамит — всё есть. Выбирай, что по карману!",
             "Золото — на дробилку, монеты — мне. Так и живём!",
             "Поглубже копать — покрепче порода. Улучшай инструмент!",
             "Загляни в «Навыки» (K): венцы Q, F и R — сила шахтёра.",
@@ -95,6 +104,11 @@ namespace GoldTon
         private int _backpackCount;
         private long _backpackGoldDg;
         private string _pendingBackpackOverflowToast;
+        private bool _chatInputActive;
+        private int _dynamiteCharges;
+        private bool _pourActive;
+        private float _pourRemaining;
+        private float _pourTotal;
         private bool _crushActive;
         private int _crushPendingCount;
         private long _crushPendingGoldDg;
@@ -135,6 +149,7 @@ namespace GoldTon
         // (plain private fields without [SerializeField] came back null at runtime, so the crusher/trucks/village did nothing).
         [SerializeField] private YardView _yard;
         [SerializeField] private VillageView _village;
+        [SerializeField] private ArtifactStandView _artifactStand;
 
         public event Action<long, long> GoldChanged;
         public event Action<ToolId> ToolChanged;
@@ -156,6 +171,8 @@ namespace GoldTon
         /// <summary>Raised for every dig/explosion strike that puts ore into the backpack (pieces, gold value in dg).</summary>
         public event Action<int, long> OreGained;
         public event Action CrushStarted;
+        /// <summary>Co-op: another player's crusher started; StageAudio plays a timed loop for this many seconds.</summary>
+        public event Action<float> CrushFxStarted;
         /// <summary>Raised when a crusher batch is done: pieces crushed and gold (dg) credited to the wallet.</summary>
         public event Action<int, long> CrushCompleted;
         public event Action GodRestoreRequested;
@@ -167,6 +184,10 @@ namespace GoldTon
         public event Action MountainRestored;
         /// <summary>Raised on a co-op client when the host's shared state is applied (used to refresh open menus).</summary>
         public event Action CoopStateChanged;
+        /// <summary>Co-op chat line: sender nickname and message text.</summary>
+        public event Action<string, string> ChatMessageReceived;
+        /// <summary>Co-op feed line: player connected / disconnected (shown bottom-left in the HUD).</summary>
+        public event Action<string> CoopFeedReceived;
 
         /// <summary>Raised when the player talks to the camp merchant: MenuView opens the shop / upgrades screen.</summary>
         public event Action ShopRequested;
@@ -277,6 +298,15 @@ namespace GoldTon
         public Vector3 CrusherPosition => _crusherPosition;
         public long BackpackValue => _backpackGoldDg;
         public int CrushPendingCount => _crushPendingCount;
+        /// <summary>Shared stock of single-use dynamite charges bought in the merchant shop (v2.23).</summary>
+        public int DynamiteCharges => _dynamiteCharges;
+        /// <summary>True while the player stands at the crusher pouring the backpack into its hopper.</summary>
+        public bool IsPouringCrusher => _pourActive;
+        /// <summary>True while the co-op chat TextField has keyboard focus: gameplay input and menus are suppressed.</summary>
+        public bool IsChatInputActive => _chatInputActive;
+        public void NotifyChatInputActive(bool active) => _chatInputActive = active;
+        public float CrusherPourProgress => _pourActive && _pourTotal > 0f ? 1f - Mathf.Clamp01(_pourRemaining / _pourTotal) : 0f;
+        public float CrusherLevelMultiplier => _progression != null ? _progression.CrusherSpeedMultiplier : 1f;
         public long ShippedGoldDg => _shippedGoldDg;
         public int FullTrucks => (int)Math.Min(GoalSystem.FinaleTrucks, _shippedGoldDg / GoalSystem.TruckGoldDg);
         public bool GodRestored => _godRestored;
@@ -380,6 +410,23 @@ namespace GoldTon
             _crusherPosition = crusherPosition;
         }
 
+        public void ConfigureArtifactStand(ArtifactStandView artifactStand)
+        {
+            _artifactStand = artifactStand;
+            RefreshArtifactBoost();
+        }
+
+        /// <summary>Local nickname for co-op (stored in PlayerPrefs by NetworkSession).</summary>
+        public string LocalNickname => _network != null ? _network.Nickname : "Шахтёр";
+
+        public void SetLocalNickname(string nickname)
+        {
+            if (_network != null)
+            {
+                _network.Nickname = nickname;
+            }
+        }
+
         public void ConfigureMerchant(MerchantNpcView merchant, Vector3 position)
         {
             _merchant = merchant;
@@ -426,40 +473,95 @@ namespace GoldTon
             _village = village;
         }
 
-        /// <summary>Spawns the dynamite charge visual (template authored in the scene) at a world point.</summary>
+        /// <summary>
+        /// Rotation of a placed dynamite charge: the bundle lies flat on the surface (its sticks run along the surface
+        /// tangent, local Z = surface normal), with a slight deterministic yaw so charges do not all look identical.
+        /// </summary>
+        public static Quaternion ComputeDynamiteRotation(Vector3 normal, Vector3 position)
+        {
+            if (normal.sqrMagnitude < 0.0001f)
+            {
+                normal = Vector3.up;
+            }
+
+            normal.Normalize();
+            Vector3 tangent = Vector3.ProjectOnPlane(Vector3.forward, normal);
+            if (tangent.sqrMagnitude < 0.01f)
+            {
+                tangent = Vector3.ProjectOnPlane(Vector3.right, normal);
+            }
+
+            if (tangent.sqrMagnitude < 0.0001f)
+            {
+                tangent = Vector3.right;
+            }
+
+            tangent.Normalize();
+            float yawOffset = (Mathf.Repeat((position.x * 37.7f) + (position.z * 19.3f) + (position.y * 11.1f), 50f) - 25f) * 0.5f;
+            Vector3 lying = Quaternion.AngleAxis(yawOffset, normal) * tangent;
+            return Quaternion.LookRotation(normal, lying);
+        }
+
+        /// <summary>Spawns the dynamite charge visual (template authored in the scene) lying on the surface at a world point.</summary>
         public GameObject SpawnDynamiteCharge(Vector3 position)
+        {
+            return SpawnDynamiteCharge(position, Vector3.up);
+        }
+
+        public GameObject SpawnDynamiteCharge(Vector3 position, Vector3 normal)
         {
             if (_dynamiteTemplate == null)
             {
                 return null;
             }
 
-            GameObject charge = Instantiate(_dynamiteTemplate, position, _dynamiteTemplate.transform.rotation, _dynamicRoot != null ? _dynamicRoot : transform);
+            if (normal.sqrMagnitude < 0.0001f)
+            {
+                normal = Vector3.up;
+            }
+
+            normal.Normalize();
+            Quaternion rotation = ComputeDynamiteRotation(normal, position);
+            GameObject charge = Instantiate(_dynamiteTemplate, position, rotation, _dynamicRoot != null ? _dynamicRoot : transform);
+            charge.transform.rotation = rotation;
             charge.SetActive(true);
             if (_network != null)
             {
                 if (_network.IsConnectedClient)
                 {
-                    _network.SendDynamitePlaced(position);
+                    _network.SendDynamitePlaced(position, normal);
                 }
                 else
                 {
-                    _network.OnLocalDynamitePlaced(position);
+                    _network.OnLocalDynamitePlaced(position, normal);
                 }
             }
 
             return charge;
         }
 
-        /// <summary>Client: another player placed dynamite — spawn the same visual charge, destroyed automatically after the fuse.</summary>
+        /// <summary>Client: another player placed dynamite — spawn the same visual charge lying on the surface.</summary>
         public GameObject SpawnRemoteDynamiteCharge(Vector3 position)
+        {
+            return SpawnRemoteDynamiteCharge(position, Vector3.up);
+        }
+
+        public GameObject SpawnRemoteDynamiteCharge(Vector3 position, Vector3 normal)
         {
             if (_dynamiteTemplate == null)
             {
                 return null;
             }
 
-            GameObject charge = Instantiate(_dynamiteTemplate, position, _dynamiteTemplate.transform.rotation, _dynamicRoot != null ? _dynamicRoot : transform);
+            if (normal.sqrMagnitude < 0.0001f)
+            {
+                normal = Vector3.up;
+            }
+
+            normal.Normalize();
+            Quaternion rotation = ComputeDynamiteRotation(normal, position);
+            GameObject charge = Instantiate(_dynamiteTemplate, position, rotation, _dynamicRoot != null ? _dynamicRoot : transform);
+            charge.transform.rotation = rotation;
             charge.name = "RemoteDynamite";
             charge.SetActive(true);
             charge.AddComponent<DynamiteVisual>().Configure(ToolCatalog.DynamiteFuseSeconds + 0.15f);
@@ -1074,13 +1176,13 @@ namespace GoldTon
             {
                 case ToolId.Hands:
                 case ToolId.Pick:
-                    return true;
-                case ToolId.Shovel:
-                case ToolId.Jackhammer:
                 case ToolId.Dynamite:
+                    // Dynamite is always selectable; each placement consumes a charge bought in the merchant shop.
+                    return true;
+                case ToolId.Jackhammer:
                 case ToolId.Drill:
                 case ToolId.Cutter:
-                    // Every tool after the pick is bought in the upgrade menu (its upgrade card level 1).
+                    // Tools after the pick unlock through their upgrade card (level 1).
                     return _progression != null && _progression.GetUpgradeLevel(ToolCatalog.UpgradeCardIndex(tool)) >= 1;
                 default:
                     return false;
@@ -1089,8 +1191,7 @@ namespace GoldTon
 
         public void SelectTool(ToolId tool)
         {
-            if (tool != ToolId.Hands && tool != ToolId.Pick && tool != ToolId.Shovel && tool != ToolId.Jackhammer
-                && tool != ToolId.Dynamite && tool != ToolId.Drill && tool != ToolId.Cutter)
+            if ((int)tool < 0 || (int)tool >= ToolCatalog.ToolCount)
             {
                 throw new ArgumentOutOfRangeException(nameof(tool));
             }
@@ -1533,19 +1634,52 @@ namespace GoldTon
             }
         }
 
-        /// <summary>Starts crushing the whole backpack load at the yard crusher. The gold is credited when the drum stops.</summary>
-        public bool TryStartCrushing()
+        /// <summary>
+        /// v2.23: the player starts pouring the backpack into the crusher hopper. Movement is locked while the basket
+        /// fills (see PlayerTools), then crushing starts automatically and the player may walk away while it works.
+        /// </summary>
+        public bool TryStartPouring()
         {
-            if (_crushActive || _backpackCount <= 0)
+            if (_crushActive || _pourActive || _backpackCount <= 0)
             {
                 return false;
             }
 
+            _pourActive = true;
+            _pourTotal = Mathf.Max(0.5f, _backpackCount * 0.02f);
+            _pourRemaining = _pourTotal;
+            BackpackChanged?.Invoke();
+            return true;
+        }
+
+        /// <summary>
+        /// Processing time depends on the load size (more ore takes longer) and on the «Дробилка» upgrade card speed.
+        /// </summary>
+        public float CalculateCrusherSeconds(int pieces)
+        {
+            float baseSeconds = Mathf.Max(1.5f, Mathf.Max(1, pieces) * 0.06f);
+            float speed = _progression != null ? Mathf.Max(0.5f, _progression.CrusherSpeedMultiplier) : 1f;
+            return baseSeconds / speed;
+        }
+
+        /// <summary>Starts crushing the whole backpack load immediately (tests/QA; gameplay pours via TryStartPouring).</summary>
+        public bool TryStartCrushing()
+        {
+            if (_crushActive || _pourActive || _backpackCount <= 0)
+            {
+                return false;
+            }
+
+            BeginCrushingBatch();
+            return true;
+        }
+
+        private void BeginCrushingBatch()
+        {
             _crushActive = true;
             _crushPendingCount = _backpackCount;
             _crushPendingGoldDg = _backpackGoldDg;
-            // 80 pieces -> ~4.8 s, 280 pieces -> 6.5 s: long enough to watch the drum, hear the grinder and see the bar.
-            _crushTotal = Mathf.Clamp(1.2f + (_crushPendingCount * 0.045f), 2.0f, 6.5f);
+            _crushTotal = CalculateCrusherSeconds(_crushPendingCount);
             _crushRemaining = _crushTotal;
             _yard?.PlayCrush(_crushTotal);
             CrushStarted?.Invoke();
@@ -1563,14 +1697,14 @@ namespace GoldTon
             }
 
             BackpackChanged?.Invoke();
-            return true;
         }
 
         /// <summary>Co-op: another player started crushing ore — play the same crusher animation and sound locally.</summary>
         public void ApplyNetworkCrushFx(float seconds)
         {
-            _yard?.PlayCrush(Mathf.Clamp(seconds, 0.2f, 6.5f));
-            CrushStarted?.Invoke();
+            float duration = Mathf.Clamp(seconds, 0.2f, 180f);
+            _yard?.PlayCrush(duration);
+            CrushFxStarted?.Invoke(duration);
         }
 
         /// <summary>Co-op: host dispatched the yard truck (gold was crushed by any player) — drive it away locally too.</summary>
@@ -1654,13 +1788,29 @@ namespace GoldTon
         /// </summary>
         public void ContinueAfterFinale()
         {
+            if (_network != null && _network.IsConnectedClient)
+            {
+                // Co-op client: the host restores the mountain for everyone and broadcasts MOUNTAINRESTORE.
+                _network.SendContinueRestoreRequest();
+                return;
+            }
+
+            int seed = _grid != null ? _grid.Seed : MountainGrid.DefaultSeed;
             RestoreMountainInternal();
             _godRestored = true;
             _pendingGodRestore = false;
             _yard?.ResetConvoy();
             _village?.EndCinematic();
             ToastRequested?.Invoke("Бог снова собрал гору — копай дальше", ToastKind.Gold);
+            _network?.OnLocalMountainRestored(seed, true);
+            _network?.NotifyLocalStateChanged();
             SaveNow(false);
+        }
+
+        /// <summary>Host request from a client pressing «Играть ещё»: restore the mountain globally.</summary>
+        public void NetHostHandleContinueAfterFinale()
+        {
+            ContinueAfterFinale();
         }
 
         /// <summary>QA/tests: puts a number of ore pieces (with their gold value) straight into the backpack.</summary>
@@ -1758,6 +1908,18 @@ namespace GoldTon
         /// <summary>Called by the God screen when the player continues: restores the mountain once in the mid-game.</summary>
         public bool CompleteGodRestore()
         {
+            if (_network != null && _network.IsConnectedClient)
+            {
+                // Co-op client: its God screen only acknowledges the visit; the host performs and broadcasts the restore.
+                if (!_pendingGodRestore)
+                {
+                    return false;
+                }
+
+                _pendingGodRestore = false;
+                return true;
+            }
+
             if (!_pendingGodRestore || _godRestored)
             {
                 return false;
@@ -1765,10 +1927,51 @@ namespace GoldTon
 
             _pendingGodRestore = false;
             _godRestored = true;
+            int seed = _grid != null ? _grid.Seed : MountainGrid.DefaultSeed;
             RestoreMountainInternal();
             ToastRequested?.Invoke("Бог восстановил гору — руда, жилы и Сердце снова на месте", ToastKind.Gold);
+            _network?.OnLocalMountainRestored(seed, false);
+            _network?.NotifyLocalStateChanged();
             SaveNow(false);
             return true;
+        }
+
+        /// <summary>Co-op client: host announced God's mid-game visit — show the God screen here too.</summary>
+        public void ApplyNetworkGodVisit()
+        {
+            if (_godRestored || _pendingGodRestore)
+            {
+                return;
+            }
+
+            _pendingGodRestore = true;
+            GodRestoreRequested?.Invoke();
+        }
+
+        /// <summary>Co-op client: the host restored the mountain (mid-game God visit or «Играть ещё») — rebuild it here too.</summary>
+        public void ApplyNetworkMountainRestore(int seed, bool epilogue)
+        {
+            if (_network == null || !_network.IsConnectedClient)
+            {
+                return;
+            }
+
+            var grid = new MountainGrid(seed > 0 ? seed : MountainGrid.DefaultSeed);
+            _grid = grid;
+            _mountain?.RebuildWithGrid(grid);
+            _godRestored = true;
+            _pendingGodRestore = false;
+            ResetMountainWorldAfterRestore();
+            if (epilogue)
+            {
+                _yard?.ResetConvoy();
+                _village?.EndCinematic();
+                ToastRequested?.Invoke("Бог снова собрал гору — копай дальше", ToastKind.Gold);
+            }
+            else
+            {
+                ToastRequested?.Invoke("Бог восстановил гору — руда, жилы и Сердце снова на месте", ToastKind.Gold);
+            }
         }
 
         /// <summary>Replaces the voxel mountain with a fresh one: all strata, veins, geodes, caves, the Heart and nuggets.</summary>
@@ -1781,6 +1984,11 @@ namespace GoldTon
                 _mountain.RebuildWithGrid(grid);
             }
 
+            ResetMountainWorldAfterRestore();
+        }
+
+        private void ResetMountainWorldAfterRestore()
+        {
             for (int i = 0; i < _nuggets.Length; i++)
             {
                 _nuggets[i]?.RestoreCollected(false);
@@ -1792,6 +2000,9 @@ namespace GoldTon
             _crushTotal = 0f;
             _crushPendingCount = 0;
             _crushPendingGoldDg = 0L;
+            _pourActive = false;
+            _pourRemaining = 0f;
+            _pourTotal = 0f;
             if (_walker != null)
             {
                 // The player may have been standing inside the mountain (Heart chamber): put them back at the camp.
@@ -1804,6 +2015,12 @@ namespace GoldTon
             BackpackChanged?.Invoke();
         }
 
+        /// <summary>QA/tests: triggers God's mid-game visit exactly like breaking the Heart goal.</summary>
+        public void QaTriggerGodVisit()
+        {
+            RequestGodRestore();
+        }
+
         private void RequestGodRestore()
         {
             if (_godRestored || _pendingGodRestore)
@@ -1813,6 +2030,7 @@ namespace GoldTon
 
             _pendingGodRestore = true;
             GodRestoreRequested?.Invoke();
+            _network?.OnLocalGodVisit();
         }
 
         private void StartFinaleCutscene()
@@ -1951,8 +2169,9 @@ namespace GoldTon
                     return false;
                 }
 
+                RefreshArtifactBoost();
                 int clientFound = CountArtifactsFound();
-                ToastRequested?.Invoke($"Находка {clientFound} из {MountainLayout.ArtifactCount} · старательский жетон +{_balance.XpArtifact} XP", ToastKind.Default);
+                ToastRequested?.Invoke($"Находка {clientFound} из {MountainLayout.ArtifactCount} · {ArtifactCatalog.CollectToast(artifact.Index, _balance.XpArtifact)}", ToastKind.Default);
                 ArtifactCollected?.Invoke(artifact.Index);
                 _fx?.PlayGold(artifact.transform.position);
                 _network.SendPickupRequest(1, artifact.Index);
@@ -1964,10 +2183,11 @@ namespace GoldTon
                 return false;
             }
 
+            RefreshArtifactBoost();
             int found = CountArtifactsFound();
             _goals.RegisterArtifactsFound(found);
             GrantXp(_balance.XpArtifact);
-            ToastRequested?.Invoke($"Находка {found} из {MountainLayout.ArtifactCount} · старательский жетон +{_balance.XpArtifact} XP", ToastKind.Default);
+            ToastRequested?.Invoke($"Находка {found} из {MountainLayout.ArtifactCount} · {ArtifactCatalog.CollectToast(artifact.Index, _balance.XpArtifact)}", ToastKind.Default);
             ArtifactCollected?.Invoke(artifact.Index);
             _fx?.PlayGold(artifact.transform.position);
             SaveNow(true);
@@ -1999,7 +2219,76 @@ namespace GoldTon
             else if (kind == 1 && index >= 0 && index < _artifacts.Length && _artifacts[index] != null && !_artifacts[index].IsCollected)
             {
                 _artifacts[index].RestoreCollected(true);
+                RefreshArtifactBoost();
             }
+        }
+
+        /// <summary>Shared artifact mask from the world: each collected finding enables its unique permanent boost.</summary>
+        public int CollectedArtifactMask
+        {
+            get
+            {
+                int mask = 0;
+                for (int i = 0; i < _artifacts.Length && i < ArtifactCatalog.Count; i++)
+                {
+                    if (_artifacts[i] != null && _artifacts[i].IsCollected)
+                    {
+                        mask |= 1 << i;
+                    }
+                }
+
+                return mask;
+            }
+        }
+
+        public int CollectedNuggetMask
+        {
+            get
+            {
+                int mask = 0;
+                for (int i = 0; i < _nuggets.Length && i < 31; i++)
+                {
+                    if (_nuggets[i] != null && _nuggets[i].IsCollected)
+                    {
+                        mask |= 1 << i;
+                    }
+                }
+
+                return mask;
+            }
+        }
+
+        private void RefreshArtifactBoost()
+        {
+            int mask = CollectedArtifactMask;
+            if (_progression != null)
+            {
+                _progression.SetArtifactMask(mask);
+            }
+
+            _artifactStand?.Refresh(_artifacts);
+        }
+
+        /// <summary>Client join/state: applies the host's shared collected masks and refreshes the stand and boosts.</summary>
+        public void ApplyNetworkPickupMasks(int artifactMask, int nuggetMask)
+        {
+            for (int i = 0; i < _artifacts.Length && i < ArtifactCatalog.Count; i++)
+            {
+                if (_artifacts[i] != null)
+                {
+                    _artifacts[i].RestoreCollected((artifactMask & (1 << i)) != 0);
+                }
+            }
+
+            for (int i = 0; i < _nuggets.Length && i < 31; i++)
+            {
+                if (_nuggets[i] != null)
+                {
+                    _nuggets[i].RestoreCollected((nuggetMask & (1 << i)) != 0);
+                }
+            }
+
+            RefreshArtifactBoost();
         }
 
         /// <summary>Host: a client used a tool for the first time; grant the shared first-use XP once.</summary>
@@ -2211,8 +2500,9 @@ namespace GoldTon
 
         public bool SaveNow(bool showIndicator = true)
         {
-            // Co-op clients do not own the save: the host keeps the shared world and the progress.
-            if (_network != null && _network.IsConnectedClient)
+            // Co-op clients do not own the save: the host keeps the shared world and the progress on its server slot.
+            // While leaving a co-op session we also never write host state into the single-player save.
+            if (_suppressLocalSave || (_network != null && _network.IsConnectedClient))
             {
                 return false;
             }
@@ -2279,6 +2569,7 @@ namespace GoldTon
                 toolUsed = (bool[])_toolUsed.Clone(),
                 backpackCount = _backpackCount,
                 backpackGoldDg = _backpackGoldDg,
+                dynamiteCharges = _dynamiteCharges,
                 shippedGoldDg = _shippedGoldDg,
                 godRestored = _godRestored,
                 finaleSeen = _finaleSeen || _finaleCutsceneActive,
@@ -2331,7 +2622,7 @@ namespace GoldTon
             }
         }
 
-        private void ApplySaveData(SaveData data)
+        private void ApplySaveData(SaveData data, bool hasSave = true)
         {
             _ledger.Restore(data.totalGoldDg, data.coins);
             _progression.RestoreState(data.xp, data.level, data.earnedPoints, data.spentPoints, data.goldXpApplied, data.upgradeLevels, data.skillRanks);
@@ -2359,6 +2650,8 @@ namespace GoldTon
                     _toolUsed[i] = data.toolUsed[i];
                 }
             }
+
+            _dynamiteCharges = Mathf.Clamp(data.dynamiteCharges, 0, 999);
 
             // Mountain voxel state.
             var grid = new MountainGrid(_grid != null ? _grid.Seed : MountainGrid.DefaultSeed);
@@ -2400,7 +2693,7 @@ namespace GoldTon
             if (_walker != null)
             {
                 var savedPosition = new Vector3(data.playerX, data.playerY, data.playerZ);
-                bool valid = IsValidPlayerPosition(savedPosition);
+                bool valid = hasSave && IsValidPlayerPosition(savedPosition);
                 Vector3 position = valid ? savedPosition : _respawnPosition;
                 float yaw = valid ? data.playerYaw : _respawnYaw;
                 float pitch = valid ? data.cameraPitch : 0f;
@@ -2420,6 +2713,11 @@ namespace GoldTon
             _crushTotal = 0f;
             _crushPendingCount = 0;
             _crushPendingGoldDg = 0L;
+            _pourActive = false;
+            _pourRemaining = 0f;
+            _pourTotal = 0f;
+            _pendingBackpackOverflowToast = null;
+            _introFilmActive = false;
             _shippedGoldDg = Math.Max(0L, data.shippedGoldDg);
             _godRestored = data.godRestored;
             _finaleSeen = data.finaleSeen;
@@ -2438,6 +2736,8 @@ namespace GoldTon
             _activeSkills.ResetTransient();
             _senseRemaining = 0f;
             _senseText = null;
+            _selectedTool = ToolId.Hands;
+            RefreshArtifactBoost();
             ApplyBonuses();
         }
 
@@ -2471,6 +2771,8 @@ namespace GoldTon
             int[] skills = _progression.GetSkillRanksSnapshot();
             for (int i = 0; i < skills.Length; i++) sb.Append(Inv(skills[i])).Append('|');
             sb.Append(_godRestored ? '1' : '0').Append('|').Append(_finaleSeen ? '1' : '0').Append('|').Append(_crushActive ? '1' : '0');
+            // v2.23 tail: consumable dynamite stock + shared collected pickup masks (artifacts & nuggets).
+            sb.Append('|').Append(Inv(_dynamiteCharges)).Append('|').Append(Inv(CollectedArtifactMask)).Append('|').Append(Inv(CollectedNuggetMask));
             return sb.ToString();
         }
 
@@ -2528,6 +2830,17 @@ namespace GoldTon
             // by the host's STATE snapshot (previously every player shared the host's single backpack).
             _godRestored = p[flagsStart] == "1";
             _finaleSeen = p[flagsStart + 1] == "1";
+            int tailStart = flagsStart + 3;
+            if (p.Length > tailStart)
+            {
+                _dynamiteCharges = Mathf.Clamp(Int(tailStart), 0, 999);
+            }
+
+            if (p.Length > tailStart + 2)
+            {
+                ApplyNetworkPickupMasks(Int(tailStart + 1), Int(tailStart + 2));
+            }
+
             ApplyBonuses();
             GoldChanged?.Invoke(_ledger.TotalGoldDg, _ledger.Coins);
             BackpackChanged?.Invoke();
@@ -2572,13 +2885,33 @@ namespace GoldTon
             _crushActive = false;
             _crushRemaining = 0f;
             _crushTotal = 0f;
+            _pourActive = false;
+            _pourRemaining = 0f;
+            _pourTotal = 0f;
             return true;
         }
 
         /// <summary>Client: after the world snapshot arrived, stop being a single-player host-like session.</summary>
         public void NetFinishClientJoin()
         {
+            _coopClientJoined = true;
+            _pendingCoopJoin = false;
+            _suppressLocalSave = true;
             _introFilmActive = false;
+            // Server sessions are fully isolated from the single-player save: nothing from the local backpack or an
+            // unfinished local crush carries into the host's world (the host's STATE + world snapshot are authoritative).
+            _backpackCount = 0;
+            _backpackGoldDg = 0L;
+            _pendingBackpackOverflowToast = null;
+            _crushActive = false;
+            _crushRemaining = 0f;
+            _crushTotal = 0f;
+            _crushPendingCount = 0;
+            _crushPendingGoldDg = 0L;
+            _pourActive = false;
+            _pourRemaining = 0f;
+            _pourTotal = 0f;
+            BackpackChanged?.Invoke();
 
             // A joining client spawns next to the host (not inside them): host faces the mountain, clients stand a
             // little ahead-left / ahead-right so nobody stares into another miner's face on connect.
@@ -2603,6 +2936,196 @@ namespace GoldTon
             TutorialChanged?.Invoke();
             ProgressChanged?.Invoke();
             CoopStateChanged?.Invoke();
+        }
+
+        // ------------------------------------------------------------------ Co-op profile isolation (v2.23)
+
+        public bool IsCoopHostProfile => _coopHostProfile;
+        public bool IsCoopClientJoined => _coopClientJoined;
+        public string ActiveSavePath => _saveStore != null ? _saveStore.SavePath : string.Empty;
+
+        private SaveStore CreateSingleStore()
+        {
+            return new SaveStore();
+        }
+
+        private SaveStore CreateCoopHostStore()
+        {
+            return new SaveStore(null, "save_coop");
+        }
+
+        private void LoadProfileFromActiveStore()
+        {
+            SaveLoadResult result = _saveStore != null ? _saveStore.Load() : null;
+            if (result != null && result.Loaded && result.Data != null)
+            {
+                ApplySaveData(result.Data, true);
+                _pendingLoadFailureNotice = false;
+            }
+            else
+            {
+                ApplySaveData(new SaveData(), false);
+                _pendingLoadFailureNotice = result != null && result.Failed;
+            }
+
+            if (_coopHostProfile)
+            {
+                _introSeen = true;
+                _tutorialStep = 4;
+                _pendingGodRestore = false;
+            }
+
+            NotifyAllStateChanged();
+        }
+
+        private void NotifyAllStateChanged()
+        {
+            GoldChanged?.Invoke(TotalGoldDg, Coins);
+            ToolChanged?.Invoke(_selectedTool);
+            ToolUnlockChanged?.Invoke();
+            BackpackChanged?.Invoke();
+            ProgressChanged?.Invoke();
+            EffectsChanged?.Invoke();
+            TutorialChanged?.Invoke();
+            CoopStateChanged?.Invoke();
+        }
+
+        /// <summary>
+        /// Starts hosting a co-op server on its own save slot (save_coop.json): single-player progress stays untouched
+        /// and server progress never leaks into the single-player world.
+        /// </summary>
+        public bool StartCoopHost(int port = NetworkSession.DefaultPort)
+        {
+            if (_network == null || _network.IsConnected)
+            {
+                return false;
+            }
+
+            _coopSwitchingRole = true;
+            try
+            {
+                if (!_coopHostProfile)
+                {
+                    SaveNow(false); // keep the current single-player progress in its own slot
+                    _saveStore = CreateCoopHostStore();
+                    _coopHostProfile = true;
+                    _coopClientJoined = false;
+                    _pendingCoopJoin = false;
+                    _suppressLocalSave = false;
+                    LoadProfileFromActiveStore();
+                }
+
+                bool started = _network.StartHost(port);
+                if (!started)
+                {
+                    _coopHostProfile = false;
+                    _saveStore = CreateSingleStore();
+                    LoadProfileFromActiveStore();
+                    return false;
+                }
+
+                return true;
+            }
+            finally
+            {
+                _coopSwitchingRole = false;
+            }
+        }
+
+        /// <summary>Joins a friend's server as a client; the local single-player save is never written while in co-op.</summary>
+        public bool JoinCoop(string address, int port = NetworkSession.DefaultPort)
+        {
+            if (_network == null || _network.IsConnected)
+            {
+                return false;
+            }
+
+            _coopSwitchingRole = true;
+            try
+            {
+                if (_coopHostProfile)
+                {
+                    SaveNow(false);
+                    _network.Disconnect();
+                    _coopHostProfile = false;
+                    _saveStore = CreateSingleStore();
+                    LoadProfileFromActiveStore();
+                }
+
+                _pendingCoopJoin = true;
+                _coopClientJoined = false;
+                _suppressLocalSave = true;
+                bool ok = _network.Join(address, port);
+                if (!ok)
+                {
+                    _pendingCoopJoin = false;
+                    _suppressLocalSave = false;
+                }
+
+                return ok;
+            }
+            finally
+            {
+                _coopSwitchingRole = false;
+            }
+        }
+
+        /// <summary>Leaves the co-op session: saves server state (host) and reloads the local single-player world.</summary>
+        public void LeaveCoop()
+        {
+            if (_network == null)
+            {
+                return;
+            }
+
+            _coopSwitchingRole = true;
+            try
+            {
+                bool hostSession = _network.IsHost || _coopHostProfile;
+                bool clientSession = _coopClientJoined || _pendingCoopJoin || _network.IsClient;
+                if (hostSession && _coopHostProfile)
+                {
+                    SaveNow(false); // server save slot
+                }
+
+                _network.Disconnect();
+                if (hostSession || clientSession)
+                {
+                    ScheduleSinglePlayerReload();
+                }
+            }
+            finally
+            {
+                _coopSwitchingRole = false;
+            }
+        }
+
+        private void ScheduleSinglePlayerReload()
+        {
+            _suppressLocalSave = true;
+            _reloadToSinglePlayer = true;
+        }
+
+        // ------------------------------------------------------------------ Co-op chat / feed / nicknames
+
+        public void SendChatMessage(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text) || _network == null || !_network.IsConnected)
+            {
+                return;
+            }
+
+            _network.SendChatMessage(text);
+        }
+
+        public void NotifyChatMessage(string sender, string text)
+        {
+            ChatMessageReceived?.Invoke(sender, text);
+        }
+
+        public void NotifyCoopFeed(string text)
+        {
+            CoopFeedReceived?.Invoke(text);
         }
 
         /// <summary>Menus call these instead of touching PlayerProgression directly: on a co-op client the request goes to the host.</summary>
@@ -2706,7 +3229,11 @@ namespace GoldTon
                 _grid = new MountainGrid();
             }
 
-            _saveStore = new SaveStore();
+            string[] startupArgs = Environment.GetCommandLineArgs();
+            bool qaCoopHost = Array.IndexOf(startupArgs, "-coopHost") >= 0;
+            bool qaCoopJoin = Array.IndexOf(startupArgs, "-coopJoin") >= 0;
+            _saveStore = qaCoopHost ? new SaveStore(null, "save_coop") : new SaveStore();
+            _coopHostProfile = qaCoopHost;
             _network = GetComponent<NetworkSession>();
             if (_network == null)
             {
@@ -2745,13 +3272,42 @@ namespace GoldTon
                 _playerTools.Initialize(this, _playerCamera, _walker, _balance);
             }
 
-            LoadSavedGame();
+            if (qaCoopJoin)
+            {
+                _pendingCoopJoin = true;
+                _suppressLocalSave = true;
+            }
+            else
+            {
+                LoadSavedGame();
+            }
         }
 
         private void OnNetworkChanged()
         {
             // Network status changes (connecting / failed / connected / players count) refresh the open co-op window live.
             _weather?.SetNetworkFollower(_network != null && _network.IsConnectedClient);
+            if (!_coopSwitchingRole && _network != null)
+            {
+                if (_pendingCoopJoin && !_network.IsClient && !_network.IsConnected)
+                {
+                    _pendingCoopJoin = false;
+                    _suppressLocalSave = false;
+                }
+
+                if (_coopClientJoined && !_network.IsConnectedClient && !_reloadToSinglePlayer)
+                {
+                    // Host closed the server or the connection dropped: return to the untouched single-player world.
+                    ScheduleSinglePlayerReload();
+                }
+
+                if (_coopHostProfile && !_network.IsHost && !_reloadToSinglePlayer && !_quitting)
+                {
+                    SaveNow(false);
+                    ScheduleSinglePlayerReload();
+                }
+            }
+
             CoopStateChanged?.Invoke();
         }
 
@@ -2769,7 +3325,7 @@ namespace GoldTon
             int coopJoinIndex = Array.IndexOf(coopArgs, "-coopJoin");
             if (coopJoinIndex >= 0 && coopJoinIndex + 1 < coopArgs.Length)
             {
-                _network?.Join(coopArgs[coopJoinIndex + 1], NetworkSession.DefaultPort);
+                JoinCoop(coopArgs[coopJoinIndex + 1], NetworkSession.DefaultPort);
             }
 
             if (_playerTools != null)
@@ -2880,6 +3436,17 @@ namespace GoldTon
 
         private void Update()
         {
+            if (_reloadToSinglePlayer)
+            {
+                _reloadToSinglePlayer = false;
+                Time.timeScale = 1f;
+                NotifyMenuOpen(false);
+                _network?.Disconnect();
+                _walker?.UnlockCursor();
+                SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+                return;
+            }
+
             if (_ledger == null)
             {
                 return;
@@ -2992,6 +3559,21 @@ namespace GoldTon
                     }
                 }
 
+                if (_pourActive)
+                {
+                    _pourRemaining -= dt;
+                    if (_pourRemaining <= 0f)
+                    {
+                        _pourActive = false;
+                        _pourRemaining = 0f;
+                        _pourTotal = 0f;
+                        if (_backpackCount > 0)
+                        {
+                            BeginCrushingBatch();
+                        }
+                    }
+                }
+
                 if (_crushActive)
                 {
                     _crushRemaining -= dt;
@@ -3016,8 +3598,11 @@ namespace GoldTon
             }
         }
 
+        private bool _quitting;
+
         private void OnApplicationQuit()
         {
+            _quitting = true;
             SaveNow(false);
         }
 
@@ -3035,7 +3620,7 @@ namespace GoldTon
         private void OnUpgradePurchased(int index)
         {
             ToolId? unlocked = ToolCatalog.ToolForUpgradeCard(index);
-            if (unlocked.HasValue && unlocked.Value != ToolId.Hands && unlocked.Value != ToolId.Pick && _progression.GetUpgradeLevel(index) == 1)
+            if (unlocked.HasValue && unlocked.Value != ToolId.Hands && unlocked.Value != ToolId.Pick && unlocked.Value != ToolId.Dynamite && _progression.GetUpgradeLevel(index) == 1)
             {
                 var tool = unlocked.Value;
                 ToastRequested?.Invoke($"Открыто: {ToolCatalog.ToolName(tool)} ({(int)tool + 1})", ToastKind.Default);
@@ -3044,6 +3629,98 @@ namespace GoldTon
 
             UpgradePurchased?.Invoke(index);
             SaveNow(true);
+        }
+
+        /// <summary>QA/tests: grants consumable dynamite charges without going through the shop.</summary>
+        public void QaAddDynamiteCharges(int amount)
+        {
+            if (amount <= 0)
+            {
+                return;
+            }
+
+            _dynamiteCharges = Mathf.Min(999, _dynamiteCharges + amount);
+            ProgressChanged?.Invoke();
+        }
+
+        /// <summary>Buys one single-use dynamite charge for coins (host/single-player; co-op client sends a request).</summary>
+        public bool TryBuyDynamiteChargeNet()
+        {
+            if (_network != null && _network.IsConnectedClient)
+            {
+                if (_ledger.Coins >= ToolCatalog.DynamiteChargePriceCoins)
+                {
+                    _network.SendBuyDynamiteRequest();
+                    ToastRequested?.Invoke("Покупка заряда динамита…", ToastKind.Default);
+                }
+
+                return false;
+            }
+
+            if (!TryBuyDynamiteChargeLocal())
+            {
+                return false;
+            }
+
+            _network?.NotifyLocalStateChanged();
+            SaveNow(false);
+            return true;
+        }
+
+        private bool TryBuyDynamiteChargeLocal()
+        {
+            if (_dynamiteCharges >= 999 || _ledger == null || !_ledger.TrySpendCoins(ToolCatalog.DynamiteChargePriceCoins))
+            {
+                return false;
+            }
+
+            _dynamiteCharges++;
+            GoldChanged?.Invoke(_ledger.TotalGoldDg, _ledger.Coins);
+            ProgressChanged?.Invoke();
+            ToastRequested?.Invoke($"Куплен заряд динамита (+1) · осталось: {_dynamiteCharges} шт.", ToastKind.Gold);
+            return true;
+        }
+
+        public void NetHostHandleBuyDynamite()
+        {
+            if (TryBuyDynamiteChargeLocal())
+            {
+                _network?.NotifyLocalStateChanged();
+                SaveNow(false);
+            }
+        }
+
+        /// <summary>Consumes one dynamite charge when a charge is placed; a co-op client asks the host to deduct it.</summary>
+        public bool ConsumeDynamiteCharge()
+        {
+            if (_network != null && _network.IsConnectedClient)
+            {
+                _network.SendDynamiteUseRequest();
+                return true;
+            }
+
+            if (_dynamiteCharges <= 0)
+            {
+                return false;
+            }
+
+            _dynamiteCharges--;
+            ProgressChanged?.Invoke();
+            _network?.NotifyLocalStateChanged();
+            SaveNow(false);
+            return true;
+        }
+
+        public void NetHostHandleDynamiteUsed()
+        {
+            if (_dynamiteCharges > 0)
+            {
+                _dynamiteCharges--;
+            }
+
+            ProgressChanged?.Invoke();
+            _network?.NotifyLocalStateChanged();
+            SaveNow(false);
         }
 
         private void OnSkillChanged(int index)

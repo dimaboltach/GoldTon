@@ -19,13 +19,14 @@ namespace GoldTon.Save
     /// </summary>
     public sealed class SaveStore
     {
-        public const int CurrentVersion = 7;
+        public const int CurrentVersion = 8;
         public const int MinimumMigratableVersion = 4;
         public const string SaveFileName = "save_v1.json";
         public const string BackupFileName = "save_v1.bak.json";
         public const string TempFileName = "save_v1.tmp.json";
 
         private readonly string _directory;
+        private readonly string _tempPath;
 
         /// <summary>
         /// Optional directory override for automated tests (null in the game). Lets PlayMode tests use their own clean
@@ -33,18 +34,22 @@ namespace GoldTon.Save
         /// </summary>
         public static string DirectoryOverride { get; set; }
 
-        public SaveStore(string directory = null)
+        public SaveStore(string directory = null, string slot = null)
         {
             _directory = !string.IsNullOrEmpty(directory)
                 ? directory
                 : (!string.IsNullOrEmpty(DirectoryOverride) ? DirectoryOverride : Application.persistentDataPath);
+            string prefix = string.IsNullOrEmpty(slot) ? "save_v1" : slot;
+            SavePath = Path.Combine(_directory, prefix + ".json");
+            BackupPath = Path.Combine(_directory, prefix + ".bak.json");
+            _tempPath = Path.Combine(_directory, prefix + ".tmp.json");
         }
 
         public string DirectoryPath => _directory;
 
-        public string SavePath => Path.Combine(_directory, SaveFileName);
+        public string SavePath { get; }
 
-        public string BackupPath => Path.Combine(_directory, BackupFileName);
+        public string BackupPath { get; }
 
         public bool Save(SaveData data)
         {
@@ -59,16 +64,15 @@ namespace GoldTon.Save
                 data.version = CurrentVersion;
                 data.savedAtUtc = DateTime.UtcNow.ToString("o");
                 string json = JsonUtility.ToJson(data, true);
-                string tempPath = Path.Combine(_directory, TempFileName);
-                File.WriteAllText(tempPath, json);
+                File.WriteAllText(_tempPath, json);
                 if (File.Exists(SavePath))
                 {
                     // Atomic swap: the previous save becomes .bak, the temp file becomes the new save.
-                    File.Replace(tempPath, SavePath, BackupPath);
+                    File.Replace(_tempPath, SavePath, BackupPath);
                 }
                 else
                 {
-                    File.Move(tempPath, SavePath);
+                    File.Move(_tempPath, SavePath);
                 }
 
                 return true;
@@ -112,7 +116,7 @@ namespace GoldTon.Save
         {
             TryDelete(SavePath);
             TryDelete(BackupPath);
-            TryDelete(Path.Combine(_directory, TempFileName));
+            TryDelete(_tempPath);
         }
 
         private static SaveData TryRead(string path)
@@ -142,6 +146,8 @@ namespace GoldTon.Save
                 //   v5 -> v6 adds shipped gold, the God restore flag and the intro/finale flags;
                 //   v6 -> v7 separates money from gold (coins are re-based from dg to coins: /10) and adds the
                 //            tutorial step; old saves skip the coach tips and the intro film.
+                //   v7 -> v8 (game v2.23): removes the shovel card (remaps upgrade indices, adds the crusher card and
+                //            dynamite charges) and grants 6 skill points per level so all skills can be maxed.
                 if (data.version == 4)
                 {
                     data.backpackCount = 0;
@@ -164,6 +170,23 @@ namespace GoldTon.Save
                     data.tutorialStep = 4;
                     data.version = 7;
                 }
+
+                if (data.version == 7)
+                {
+                    data.upgradeLevels = MigrateUpgradeLevelsV7toV8(data.upgradeLevels);
+                    data.toolUsed = MigrateToolUsedV7toV8(data.toolUsed);
+                    if (data.dynamiteCharges < 0)
+                    {
+                        data.dynamiteCharges = 0;
+                    }
+
+                    // Old saves earned 1 point per level; v2.23 gives PointsPerLevel (6) per level plus milestone points,
+                    // so a level-20 character can max every skill. Preserve already-spent points.
+                    int milestones = CountMilestones(data.goalCompleted);
+                    int newEarned = Math.Max(Math.Max(0, data.level - 1) * GoldTon.Progression.PlayerProgression.PointsPerLevel + milestones, data.spentPoints);
+                    data.earnedPoints = Math.Max(data.earnedPoints, newEarned);
+                    data.version = 8;
+                }
                 else if (data.version != CurrentVersion)
                 {
                     return null;
@@ -176,6 +199,76 @@ namespace GoldTon.Save
                 Debug.LogWarning("[SaveStore] Failed to read " + path + ": " + exception.Message);
                 return null;
             }
+        }
+
+        // v7 card order: 0 pick, 1 shovel, 2 jackhammer, 3 dynamite, 4 drill, 5 cutter, 6 hands, 7 lamp, 8 boots,
+        // 9 luck, 10 sense, 11 backpack, 12 jump, 13 run.
+        // v8 card order: 0 pick, 1 jackhammer, 2 dynamite, 3 drill, 4 cutter, 5 hands, 6 lamp, 7 boots, 8 crusher,
+        // 9 backpack, 10 jump, 11 run, 12 luck, 13 sense. The removed shovel's level is dropped; crusher starts at 0.
+        private static int[] MigrateUpgradeLevelsV7toV8(int[] old)
+        {
+            var result = new int[14];
+            if (old == null)
+            {
+                return result;
+            }
+
+            int Old(int index) => index >= 0 && index < old.Length ? Math.Max(0, old[index]) : 0;
+            result[0] = Old(0);   // pick
+            result[1] = Old(2);   // jackhammer
+            result[2] = Old(3);   // dynamite
+            result[3] = Old(4);   // drill
+            result[4] = Old(5);   // cutter
+            result[5] = Old(6);   // hands
+            result[6] = Old(7);   // lamp
+            result[7] = Old(8);   // boots
+            result[8] = 0;        // crusher (new card)
+            result[9] = Old(11);  // backpack
+            result[10] = Old(12); // jump
+            result[11] = Old(13); // run
+            result[12] = Old(9);  // luck
+            result[13] = Old(10); // sense
+            return result;
+        }
+
+        // v7 toolUsed: 0 hands, 1 pick, 2 shovel, 3 jackhammer, 4 dynamite, 5 drill, 6 cutter.
+        private static bool[] MigrateToolUsedV7toV8(bool[] old)
+        {
+            var result = new bool[6];
+            if (old == null)
+            {
+                return result;
+            }
+
+            bool Old(int index) => index >= 0 && index < old.Length && old[index];
+            result[0] = Old(0); // hands
+            result[1] = Old(1); // pick
+            result[2] = Old(3); // jackhammer
+            result[3] = Old(4); // dynamite
+            result[4] = Old(5); // drill
+            result[5] = Old(6); // cutter
+            return result;
+        }
+
+        private static int CountMilestones(bool[] goalCompleted)
+        {
+            if (goalCompleted == null)
+            {
+                return 0;
+            }
+
+            int count = 0;
+            int[] milestoneGoals = { 1, 5, 8, 9 }; // FirstGold, Depth, Collector, Heart
+            for (int i = 0; i < milestoneGoals.Length; i++)
+            {
+                int index = milestoneGoals[i];
+                if (index < goalCompleted.Length && goalCompleted[index])
+                {
+                    count++;
+                }
+            }
+
+            return count;
         }
 
         private static void TryDelete(string path)

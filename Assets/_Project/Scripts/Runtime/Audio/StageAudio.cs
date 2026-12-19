@@ -53,6 +53,8 @@ namespace GoldTon.Audio
         private float _blizzardVolume;
         private int _lastLightningCount = -1;
         private int _thunderPlayedCount;
+        private float _remoteCrushFxRemaining = -1f;
+        private bool _localCrushLoopActive;
 
         /// <summary>The recorded CC0 rain loop wired by the scene builder (Kresiek, «AMB Rain Loop 2», 50 s); empty in raw tests.</summary>
         public AudioClip RainClip => _rainClip;
@@ -159,6 +161,7 @@ namespace GoldTon.Audio
                 _session.GoalCompleted += OnGoalCompleted;
                 _session.ArtifactCollected += OnArtifactCollected;
                 _session.CrushStarted += OnCrushStarted;
+                _session.CrushFxStarted += OnRemoteCrushFxStarted;
                 _session.CrushCompleted += OnCrushCompleted;
                 _session.FinaleCutsceneStarted += OnFinaleCutsceneStarted;
                 _isSubscribed = true;
@@ -177,6 +180,7 @@ namespace GoldTon.Audio
                 _session.GoalCompleted -= OnGoalCompleted;
                 _session.ArtifactCollected -= OnArtifactCollected;
                 _session.CrushStarted -= OnCrushStarted;
+                _session.CrushFxStarted -= OnRemoteCrushFxStarted;
                 _session.CrushCompleted -= OnCrushCompleted;
                 _session.FinaleCutsceneStarted -= OnFinaleCutsceneStarted;
                 if (_crushLoopSource != null)
@@ -253,6 +257,8 @@ namespace GoldTon.Audio
 
         private void OnCrushStarted()
         {
+            _localCrushLoopActive = true;
+            _remoteCrushFxRemaining = -1f;
             EnsureCrushLoop();
             if (_crushLoopSource != null && _crushLoopSource.clip != null)
             {
@@ -264,8 +270,25 @@ namespace GoldTon.Audio
             PlayRandom(_boomClips, 0.55f, 0.6f, 0.7f);
         }
 
+        /// <summary>Co-op: a partner started crushing — play the grinder loop for the known duration, then stop it.</summary>
+        private void OnRemoteCrushFxStarted(float seconds)
+        {
+            EnsureCrushLoop();
+            if (_crushLoopSource != null && _crushLoopSource.clip != null)
+            {
+                _crushLoopSource.pitch = 0.82f;
+                _crushLoopSource.volume = 0.55f * Mathf.Clamp01(_sfxScale);
+                _crushLoopSource.Play();
+            }
+
+            _remoteCrushFxRemaining = Mathf.Max(0.2f, seconds);
+            PlayRandom(_boomClips, 0.55f, 0.6f, 0.7f);
+        }
+
         private void OnCrushCompleted(int pieces, long goldDg)
         {
+            _localCrushLoopActive = false;
+            _remoteCrushFxRemaining = -1f;
             if (_crushLoopSource != null)
             {
                 _crushLoopSource.Stop();
@@ -500,6 +523,18 @@ namespace GoldTon.Audio
         private void Update()
         {
             UpdateWeatherAudio(Time.unscaledDeltaTime);
+            if (_remoteCrushFxRemaining >= 0f)
+            {
+                _remoteCrushFxRemaining -= Time.unscaledDeltaTime;
+                if (_remoteCrushFxRemaining <= 0f)
+                {
+                    _remoteCrushFxRemaining = -1f;
+                    if (!_localCrushLoopActive && _crushLoopSource != null)
+                    {
+                        _crushLoopSource.Stop();
+                    }
+                }
+            }
             if (_walker == null || !_walker.IsCursorLocked)
             {
                 _hasStepOrigin = false;

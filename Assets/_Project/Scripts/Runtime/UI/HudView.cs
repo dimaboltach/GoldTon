@@ -1,17 +1,21 @@
 using System;
+using System.Collections.Generic;
 using System.Text;
 using GoldTon.Economy;
 using GoldTon.Goals;
+using GoldTon.Network;
 using GoldTon.Progression;
 using GoldTon.World;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UIElements;
 
 namespace GoldTon.UI
 {
     /// <summary>
     /// In-game HUD (UI Toolkit): goal (top-left), mined gold + depth bar (top-center), coins/level/XP (top-right),
-    /// crosshair with progress ring, hint card, toasts, 7 tool slots, contextual hints and key hints.
+    /// crosshair with progress ring, hint card, toasts, 6 tool slots, contextual hints and key hints + co-op nameplates,
+    /// connect/disconnect feed and chat (v2.23).
     /// Updated only from GameSession events, never polled in Update.
     /// </summary>
     [RequireComponent(typeof(UIDocument))]
@@ -21,8 +25,8 @@ namespace GoldTon.UI
         private const int MaxToasts = 5;
         private const long ToastLifetimeMs = 2600;
 
-        private static readonly string[] SlotLabels = { "Руки", "Кирка", "Лопата", "Отбойник", "Динамит", "Бур", "Резак" };
-        private static readonly string[] SlotIconClasses = { "slot-icon--hand", "slot-icon--pick", "slot-icon--shovel", "slot-icon--jack", "slot-icon--dynamite", "slot-icon--drill", "slot-icon--cutter" };
+        private static readonly string[] SlotLabels = { "Руки", "Кирка", "Отбойник", "Динамит", "Бур", "Резак" };
+        private static readonly string[] SlotIconClasses = { "slot-icon--hand", "slot-icon--pick", "slot-icon--jack", "slot-icon--dynamite", "slot-icon--drill", "slot-icon--cutter" };
 
         [SerializeField] private GameSession _session;
         [SerializeField] private StyleSheet _styleSheet;
@@ -81,6 +85,17 @@ namespace GoldTon.UI
         private VisualElement _keyHintsContainer;
         private readonly VisualElement[] _slotItems = new VisualElement[ToolSlotCount];
         private readonly VisualElement[] _slotIcons = new VisualElement[ToolSlotCount];
+        private VisualElement _nameplateLayer;
+        private readonly Dictionary<int, Label> _nameplateLabels = new Dictionary<int, Label>();
+        private readonly List<NetworkSession.RemoteAvatarInfo> _nameplateBuffer = new List<NetworkSession.RemoteAvatarInfo>();
+        private readonly HashSet<int> _nameplateSeen = new HashSet<int>();
+        private VisualElement _chatPanel;
+        private VisualElement _coopFeed;
+        private Label _chatPrompt;
+        private TextField _chatInput;
+        private InputAction _chatAction;
+        private bool _chatOpen;
+        private int _chatOpenedFrame = -1;
         private bool _isBound;
         private bool _isSubscribed;
 
@@ -165,6 +180,15 @@ namespace GoldTon.UI
 
         private void OnDisable()
         {
+            CloseChat(false);
+            if (_chatAction != null)
+            {
+                _chatAction.performed -= OnChatActionPerformed;
+                _chatAction.Disable();
+                _chatAction.Dispose();
+                _chatAction = null;
+            }
+
             Unsubscribe();
         }
 
@@ -213,6 +237,28 @@ namespace GoldTon.UI
             _slotsContainer = _root.Q<VisualElement>("slots");
             _contextHint = _root.Q<Label>("context-hint");
             _keyHintsContainer = _root.Q<VisualElement>("key-hints");
+            _nameplateLayer = _root.Q<VisualElement>("nameplate-layer");
+            _chatPanel = _root.Q<VisualElement>("chat-panel");
+            _coopFeed = _root.Q<VisualElement>("coop-feed");
+            _chatPrompt = _root.Q<Label>("chat-prompt");
+            if (_chatPanel != null)
+            {
+                _chatInput = new TextField { name = "chat-input", maxLength = 120 };
+                _chatInput.AddToClassList("chat-input");
+                _chatInput.textEdition.placeholder = "Сообщение…  Enter — отправить, Esc — отмена";
+                _chatInput.style.display = DisplayStyle.None;
+                _chatInput.RegisterCallback<KeyDownEvent>(OnChatKeyDown, TrickleDown.TrickleDown);
+                _chatPanel.Add(_chatInput);
+                _chatPanel.style.display = DisplayStyle.None;
+            }
+
+            if (_chatAction == null)
+            {
+                _chatAction = new InputAction("OpenChat", InputActionType.Button, "<Keyboard>/enter");
+                _chatAction.AddBinding("<Keyboard>/numpadEnter");
+                _chatAction.performed += OnChatActionPerformed;
+                _chatAction.Enable();
+            }
 
             if (_ringMount != null)
             {
@@ -236,8 +282,10 @@ namespace GoldTon.UI
                 RefreshCinemaOverlay();
                 RefreshSkyChip();
                 RefreshPlaceableChip();
+                RefreshCoopUi();
             }).Every(100);
             _root.schedule.Execute(RefreshMerchantBubble).Every(16);
+            _root.schedule.Execute(RefreshNameplates).Every(16);
 
             _isBound = _totalValue != null && _totalFill != null && _coinsValue != null && _crosshairDot != null
                 && _slotsContainer != null && _toastsContainer != null && _goalFill != null;
@@ -345,6 +393,8 @@ namespace GoldTon.UI
             _session.IntroFilmFinished += OnIntroFilmStateChanged;
             _session.FinaleCutsceneStarted += OnIntroFilmStateChanged;
             _session.FinaleReady += OnIntroFilmStateChanged;
+            _session.ChatMessageReceived += OnChatMessageReceived;
+            _session.CoopFeedReceived += OnCoopFeedReceived;
             _isSubscribed = true;
         }
 
@@ -372,6 +422,8 @@ namespace GoldTon.UI
             _session.IntroFilmFinished -= OnIntroFilmStateChanged;
             _session.FinaleCutsceneStarted -= OnIntroFilmStateChanged;
             _session.FinaleReady -= OnIntroFilmStateChanged;
+            _session.ChatMessageReceived -= OnChatMessageReceived;
+            _session.CoopFeedReceived -= OnCoopFeedReceived;
             _isSubscribed = false;
         }
 
@@ -647,6 +699,233 @@ namespace GoldTon.UI
                     _orePopup.style.display = DisplayStyle.None;
                 }
             }).StartingIn(hideAfterMs + 260);
+        }
+
+        // ------------------------------------------------------------------ Co-op feed, chat and nameplates (v2.23)
+
+        private void RefreshCoopUi()
+        {
+            if (_chatPanel == null || _session == null)
+            {
+                return;
+            }
+
+            NetworkSession net = _session.Network;
+            bool coop = net != null && net.IsConnected;
+            _chatPanel.style.display = coop ? DisplayStyle.Flex : DisplayStyle.None;
+            if (!coop && _chatOpen)
+            {
+                CloseChat(false);
+            }
+
+            if (_chatPrompt != null)
+            {
+                _chatPrompt.style.display = coop && !_chatOpen && !_session.IsMenuOpen ? DisplayStyle.Flex : DisplayStyle.None;
+            }
+        }
+
+        private void OnChatActionPerformed(InputAction.CallbackContext context)
+        {
+            if (_chatOpen || _session == null || _session.IsMenuOpen || _session.IsFilmPlaying)
+            {
+                return;
+            }
+
+            NetworkSession net = _session.Network;
+            if (net == null || !net.IsConnected || _chatInput == null)
+            {
+                return;
+            }
+
+            OpenChat();
+        }
+
+        private void OpenChat()
+        {
+            if (_chatOpen || _chatInput == null || _session == null)
+            {
+                return;
+            }
+
+            _chatOpen = true;
+            _chatOpenedFrame = Time.frameCount;
+            _session.NotifyChatInputActive(true);
+            _session.Walker?.UnlockCursor();
+            if (_chatPrompt != null) _chatPrompt.style.display = DisplayStyle.None;
+            _chatInput.style.display = DisplayStyle.Flex;
+            _chatInput.SetValueWithoutNotify(string.Empty);
+            _chatInput.Focus();
+        }
+
+        private void CloseChat(bool submit)
+        {
+            if (!_chatOpen)
+            {
+                return;
+            }
+
+            string text = _chatInput != null ? _chatInput.value : string.Empty;
+            _chatOpen = false;
+            if (_session != null)
+            {
+                _session.NotifyChatInputActive(false);
+            }
+
+            if (_chatInput != null)
+            {
+                _chatInput.Blur();
+                _chatInput.SetValueWithoutNotify(string.Empty);
+                _chatInput.style.display = DisplayStyle.None;
+            }
+
+            if (_session != null && !_session.IsMenuOpen)
+            {
+                _session.Walker?.LockCursor();
+                if (submit && !string.IsNullOrWhiteSpace(text))
+                {
+                    _session.SendChatMessage(text);
+                }
+            }
+
+            RefreshCoopUi();
+        }
+
+        private void OnChatKeyDown(KeyDownEvent evt)
+        {
+            if (!_chatOpen || Time.frameCount == _chatOpenedFrame)
+            {
+                // Ignore the Enter keydown that opened the chat in this same frame.
+                return;
+            }
+
+            if (evt.keyCode == KeyCode.Return || evt.keyCode == KeyCode.KeypadEnter)
+            {
+                evt.StopImmediatePropagation();
+                CloseChat(true);
+            }
+            else if (evt.keyCode == KeyCode.Escape)
+            {
+                evt.StopImmediatePropagation();
+                CloseChat(false);
+            }
+        }
+
+        private void OnChatMessageReceived(string sender, string text)
+        {
+            AddChatLine($"{sender}: {text}", true);
+        }
+
+        private void OnCoopFeedReceived(string text)
+        {
+            AddChatLine(text, false);
+        }
+
+        private void AddChatLine(string text, bool chat)
+        {
+            if (_coopFeed == null || string.IsNullOrEmpty(text))
+            {
+                return;
+            }
+
+            Label line = MakeIgnoreLabel(text, "chat-line");
+            line.AddToClassList(chat ? "chat-line--chat" : "chat-line--feed");
+            _coopFeed.Add(line);
+            while (_coopFeed.childCount > 6)
+            {
+                _coopFeed.RemoveAt(0);
+            }
+        }
+
+        private void RefreshNameplates()
+        {
+            if (_nameplateLayer == null || _session == null)
+            {
+                return;
+            }
+
+            NetworkSession net = _session.Network;
+            Camera camera = _session.PlayerCamera;
+            bool show = net != null && net.IsConnected && camera != null && _root != null && _root.panel != null
+                && !_session.IsMenuOpen && !_session.IsFilmPlaying;
+            if (!show)
+            {
+                HideAllNameplates();
+                return;
+            }
+
+            net.GetRemoteAvatars(_nameplateBuffer);
+            _nameplateSeen.Clear();
+            for (int i = 0; i < _nameplateBuffer.Count; i++)
+            {
+                NetworkSession.RemoteAvatarInfo info = _nameplateBuffer[i];
+                if (!_nameplateLabels.TryGetValue(info.Id, out Label label) || label == null)
+                {
+                    label = MakeIgnoreLabel(info.Name, "nameplate");
+                    label.style.translate = new Translate(new Length(-50f, LengthUnit.Percent), new Length(-100f, LengthUnit.Percent));
+                    _nameplateLayer.Add(label);
+                    _nameplateLabels[info.Id] = label;
+                }
+
+                Vector3 viewport = camera.WorldToViewportPoint(info.HeadPosition);
+                bool visible = viewport.z > 0.15f && viewport.z < 70f;
+                if (!visible)
+                {
+                    if (label.style.display != DisplayStyle.None)
+                    {
+                        label.style.display = DisplayStyle.None;
+                    }
+
+                    continue;
+                }
+
+                if (label.text != info.Name)
+                {
+                    label.text = info.Name;
+                }
+
+                Vector2 panelPoint = RuntimePanelUtils.CameraTransformWorldToPanel(_root.panel, info.HeadPosition, camera);
+                label.style.left = panelPoint.x;
+                label.style.top = panelPoint.y;
+                if (label.style.display != DisplayStyle.Flex)
+                {
+                    label.style.display = DisplayStyle.Flex;
+                }
+
+                _nameplateSeen.Add(info.Id);
+            }
+
+            if (_nameplateLabels.Count != _nameplateSeen.Count)
+            {
+                var stale = new List<int>();
+                foreach (KeyValuePair<int, Label> pair in _nameplateLabels)
+                {
+                    if (!_nameplateSeen.Contains(pair.Key))
+                    {
+                        if (pair.Value != null)
+                        {
+                            pair.Value.RemoveFromHierarchy();
+                        }
+
+                        stale.Add(pair.Key);
+                    }
+                }
+
+                for (int i = 0; i < stale.Count; i++)
+                {
+                    _nameplateLabels.Remove(stale[i]);
+                }
+            }
+        }
+
+        private void HideAllNameplates()
+        {
+            foreach (KeyValuePair<int, Label> pair in _nameplateLabels)
+            {
+                if (pair.Value != null && pair.Value.style.display != DisplayStyle.None)
+                {
+                    pair.Value.style.display = DisplayStyle.None;
+                }
+            }
         }
 
         private void RefreshBackpack()

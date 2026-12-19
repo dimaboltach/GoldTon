@@ -265,15 +265,12 @@ namespace GoldTon.Tests.EditMode
         [Test]
         public void Tools_HaveDistinctEffectiveness_AndEachToolBeatsTheWrongOneOnItsRock()
         {
-            // Soil: shovel scoops more than the pick at the same (modest) power.
+            // Soil: the pick is the universal fallback now that the shovel was removed (v2.23).
             var soilA = new MountainGrid();
             float summit = soilA.GetSurfaceY(0f, 8f);
             Vector3 soilPoint = new Vector3(0f, summit - 0.3f, 8f);
             DigResult pickOnSoil = soilA.DigSphere(soilPoint, 0.36f, 0.8f, ToolId.Pick);
-            var soilB = new MountainGrid();
-            DigResult shovelOnSoil = soilB.DigSphere(soilPoint, 0.36f, 0.8f, ToolId.Shovel);
             Assert.That(pickOnSoil.RemovedVoxels, Is.GreaterThanOrEqualTo(1), "The nearest voxel always chips off.");
-            Assert.That(shovelOnSoil.RemovedVoxels, Is.GreaterThan(pickOnSoil.RemovedVoxels), "The shovel must move loose soil faster than the pick.");
 
             // Granite: the jackhammer crushes it where the pick barely scratches.
             var graniteA = new MountainGrid();
@@ -303,15 +300,14 @@ namespace GoldTon.Tests.EditMode
             Assert.That(cutterOnHeart.HeartVoxels, Is.GreaterThanOrEqualTo(2), "The cutter is the endgame tool for the Heart.");
 
             // Recommendation table used by the HUD hints.
-            Assert.That(ToolCatalog.BestToolFor(RockMaterial.Soil), Is.EqualTo(ToolId.Shovel));
-            Assert.That(ToolCatalog.BestToolFor(RockMaterial.Sandstone), Is.EqualTo(ToolId.Shovel));
-            Assert.That(ToolCatalog.BestToolFor(RockMaterial.Clay), Is.EqualTo(ToolId.Shovel));
+            Assert.That(ToolCatalog.BestToolFor(RockMaterial.Soil), Is.EqualTo(ToolId.Pick));
+            Assert.That(ToolCatalog.BestToolFor(RockMaterial.Sandstone), Is.EqualTo(ToolId.Pick));
+            Assert.That(ToolCatalog.BestToolFor(RockMaterial.Clay), Is.EqualTo(ToolId.Pick));
             Assert.That(ToolCatalog.BestToolFor(RockMaterial.Granite), Is.EqualTo(ToolId.Jackhammer));
             Assert.That(ToolCatalog.BestToolFor(RockMaterial.Basalt), Is.EqualTo(ToolId.Jackhammer));
             Assert.That(ToolCatalog.BestToolFor(RockMaterial.GoldVein), Is.EqualTo(ToolId.Drill));
             Assert.That(ToolCatalog.BestToolFor(RockMaterial.Crystal), Is.EqualTo(ToolId.Drill));
             Assert.That(ToolCatalog.BestToolFor(RockMaterial.HeartGold), Is.EqualTo(ToolId.Cutter));
-            Assert.That(ToolCatalog.IsPoorFit(ToolId.Shovel, RockMaterial.Granite), Is.True);
             Assert.That(ToolCatalog.IsPoorFit(ToolId.Pick, RockMaterial.Granite), Is.False, "The pick is a fair all-rounder, not a poor fit.");
 
             // Hard-rock gate: some rocks simply cannot be broken by a weak tool — the right tool is required.
@@ -320,14 +316,13 @@ namespace GoldTon.Tests.EditMode
             Assert.That(ToolCatalog.CanBreak(ToolId.Pick, RockMaterial.Granite, pickPower), Is.True, "The pick scratches granite, slowly.");
             Assert.That(ToolCatalog.CanBreak(ToolId.Pick, RockMaterial.Basalt, pickPower), Is.False, "Basalt needs the jackhammer or better.");
             Assert.That(ToolCatalog.CanBreak(ToolId.Jackhammer, RockMaterial.Basalt, ToolCatalog.BasePower(ToolId.Jackhammer)), Is.True);
-            Assert.That(ToolCatalog.CanBreak(ToolId.Shovel, RockMaterial.Granite, ToolCatalog.BasePower(ToolId.Shovel)), Is.False);
             Assert.That(ToolCatalog.CanBreak(ToolId.Pick, RockMaterial.HeartGold, pickPower), Is.False, "The Heart cannot be chipped with a pickaxe.");
             Assert.That(ToolCatalog.CanBreak(ToolId.Cutter, RockMaterial.HeartGold, ToolCatalog.BasePower(ToolId.Cutter)), Is.True);
             Assert.That(ToolCatalog.CanBreak(ToolId.Dynamite, RockMaterial.HeartGold, ToolCatalog.BasePower(ToolId.Dynamite)), Is.True);
         }
 
         [Test]
-        public void MountainLayout_PickupsFloatInAir_WithSolidFloorBelow_OnTheBigMountain()
+        public void MountainLayout_PickupsRestOnCaveFloor_OnTheBigMountain()
         {
             var grid = new MountainGrid();
             Vector3[] artifacts = MountainLayout.GetArtifactPositions(grid);
@@ -340,6 +335,7 @@ namespace GoldTon.Tests.EditMode
                 Vector3 p = artifacts[i];
                 Assert.That(grid.IsSolidWorld(p), Is.False, $"Artifact {i} at {p} is buried in rock.");
                 Assert.That(HasFloorBelow(grid, p, 2.0f), Is.True, $"Artifact {i} at {p} has no floor under it.");
+                AssertRestsOnFloor(grid, p, "Artifact " + i);
                 AssertInsideMountain(grid, p, "Artifact " + i);
             }
 
@@ -348,6 +344,7 @@ namespace GoldTon.Tests.EditMode
                 Vector3 p = nuggets[i];
                 Assert.That(grid.IsSolidWorld(p), Is.False, $"Nugget {i} at {p} is buried in rock.");
                 Assert.That(HasFloorBelow(grid, p, 2.0f), Is.True, $"Nugget {i} at {p} has no floor under it.");
+                AssertRestsOnFloor(grid, p, "Nugget " + i);
                 AssertInsideMountain(grid, p, "Nugget " + i);
             }
 
@@ -406,6 +403,15 @@ namespace GoldTon.Tests.EditMode
             Debug.Log($"[Mountain] crystals total={total} shallow(<3.5m)={shallowCount} minDepth={minDepth:0.00} at {worst}");
             Assert.That(total, Is.GreaterThan(800));
             Assert.That(minDepth, Is.GreaterThanOrEqualTo(3.5f), $"Crystal at {worst} is only {minDepth:0.00} m below the surface; crystals must sit deep inside the mountain.");
+        }
+
+        private static void AssertRestsOnFloor(MountainGrid grid, Vector3 position, string what)
+        {
+            // v2.23: pickups no longer hover: the layout point is just above the real top of the solid voxel below it.
+            MountainGrid.WorldToVoxel(position, out int x, out int y, out int z);
+            Assert.That(grid.IsSolid(x, y - 1, z), Is.True, what + " must rest on a solid floor voxel directly below.");
+            float heightAboveVoxelBase = position.y - (y * MountainGrid.VoxelSize);
+            Assert.That(heightAboveVoxelBase, Is.InRange(0f, 0.03f), what + " hovers above the cave floor instead of resting on it.");
         }
 
         private static void AssertInsideMountain(MountainGrid grid, Vector3 position, string what)

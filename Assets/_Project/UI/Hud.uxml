@@ -83,7 +83,16 @@
         <!-- Right: toasts -->
         <ui:VisualElement name="toasts" class="toasts" picking-mode="Ignore" />
 
-        <!-- Bottom-center: 7 tool slots -->
+        <!-- Co-op nicknames floating above remote miners (world-anchored, updated every frame) -->
+        <ui:VisualElement name="nameplate-layer" class="nameplate-layer" picking-mode="Ignore" />
+
+        <!-- Bottom-left in co-op: connect/disconnect feed + chat (Enter opens the input) -->
+        <ui:VisualElement name="chat-panel" class="chat-panel" picking-mode="Ignore">
+            <ui:VisualElement name="coop-feed" class="coop-feed" picking-mode="Ignore" />
+            <ui:Label name="chat-prompt" text="ENTER — чат" class="chat-prompt" picking-mode="Ignore" />
+        </ui:VisualElement>
+
+        <!-- Bottom-center: 6 tool slots -->
         <ui:VisualElement name="slots" class="slots" picking-mode="Ignore" />
 
         <!-- Bottom-left: contextual hint -->

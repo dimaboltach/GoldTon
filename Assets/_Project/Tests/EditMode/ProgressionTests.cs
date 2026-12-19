@@ -17,7 +17,7 @@ namespace GoldTon.Tests.EditMode
         }
 
         [Test]
-        public void Levels_OneToTwenty_GrantNineteenPoints_AndCapAtMax()
+        public void Levels_OneToTwenty_GrantSixPointsPerLevel_AndCapAtMax()
         {
             BalanceConfig balance = CreateBalance();
             var ledger = new GoldLedger();
@@ -29,19 +29,20 @@ namespace GoldTon.Tests.EditMode
             Assert.That(progression.MaxLevel, Is.EqualTo(20));
             progression.AddXp(1299);
             Assert.That(progression.Level, Is.EqualTo(5));
-            Assert.That(progression.EarnedPoints, Is.EqualTo(4));
+            Assert.That(progression.EarnedPoints, Is.EqualTo(4 * PlayerProgression.PointsPerLevel));
             progression.AddXp(1);
             Assert.That(progression.Level, Is.EqualTo(6));
-            Assert.That(progression.EarnedPoints, Is.EqualTo(5));
+            Assert.That(progression.EarnedPoints, Is.EqualTo(5 * PlayerProgression.PointsPerLevel));
             Assert.That(levels, Is.EqualTo(new[] { 2, 3, 4, 5, 6 }));
 
             progression.AddXp(500000);
             Assert.That(progression.Level, Is.EqualTo(20));
             Assert.That(progression.IsMaxLevel, Is.True);
-            Assert.That(progression.EarnedPoints, Is.EqualTo(19), "Levels 2..20 give 19 points.");
+            Assert.That(PlayerProgression.PointsPerLevel, Is.EqualTo(6));
+            Assert.That(progression.EarnedPoints, Is.EqualTo(19 * PlayerProgression.PointsPerLevel), "Levels 2..20 give 6 points each (114 total) — enough to max all 111 skill points.");
             Assert.That(progression.Xp, Is.EqualTo(70000), "XP is capped at the last threshold.");
             progression.AddXp(100);
-            Assert.That(progression.EarnedPoints, Is.EqualTo(19));
+            Assert.That(progression.EarnedPoints, Is.EqualTo(114));
         }
 
         [Test]
@@ -66,18 +67,25 @@ namespace GoldTon.Tests.EditMode
             var progression = new PlayerProgression(balance, ledger);
             Assert.That(PlayerProgression.UpgradeCount, Is.EqualTo(14));
             Assert.That(PlayerProgression.TotalUpgradePurchases, Is.EqualTo(75), "13 cards x 5 levels + backpack x 10 levels.");
-            Assert.That(PlayerProgression.GetUpgradeDef(12).Name, Is.EqualTo("Прыжок"));
-            Assert.That(PlayerProgression.GetUpgradeDef(13).Name, Is.EqualTo("Бег"));
-            Assert.That(PlayerProgression.GetUpgradeDef(12).TabName, Is.EqualTo("Снаряжение"));
-            Assert.That(PlayerProgression.GetUpgradeDef(13).TabName, Is.EqualTo("Снаряжение"));
+            Assert.That(PlayerProgression.GetUpgradeDef(10).Name, Is.EqualTo("Прыжок"));
+            Assert.That(PlayerProgression.GetUpgradeDef(11).Name, Is.EqualTo("Бег"));
+            Assert.That(PlayerProgression.GetUpgradeDef(10).TabName, Is.EqualTo("Снаряжение"));
+            Assert.That(PlayerProgression.GetUpgradeDef(11).TabName, Is.EqualTo("Снаряжение"));
             Assert.That(PlayerProgression.GetUpgradeDef(0).Name, Is.EqualTo("Кирка"));
             Assert.That(PlayerProgression.GetUpgradeDef(0).Tab, Is.EqualTo(UpgradeTab.Tools));
-            Assert.That(PlayerProgression.GetUpgradeDef(7).TabName, Is.EqualTo("Снаряжение"));
-            Assert.That(PlayerProgression.GetUpgradeDef(9).TabName, Is.EqualTo("Удача"));
-            Assert.That(PlayerProgression.GetUpgradeDef(3).Name, Is.EqualTo("Динамит"));
-            Assert.That(PlayerProgression.GetUpgradeDef(5).Name, Is.EqualTo("Резак"));
-            Assert.That(PlayerProgression.GetUpgradeDef(11).Name, Is.EqualTo("Рюкзак"));
-            Assert.That(PlayerProgression.GetUpgradeDef(11).TabName, Is.EqualTo("Снаряжение"));
+            Assert.That(PlayerProgression.GetUpgradeDef(6).TabName, Is.EqualTo("Снаряжение"));
+            Assert.That(PlayerProgression.GetUpgradeDef(12).TabName, Is.EqualTo("Удача"));
+            Assert.That(PlayerProgression.GetUpgradeDef(2).Name, Is.EqualTo("Динамит"));
+            Assert.That(PlayerProgression.GetUpgradeDef(4).Name, Is.EqualTo("Резак"));
+            Assert.That(PlayerProgression.GetUpgradeDef(8).Name, Is.EqualTo("Дробилка"));
+            Assert.That(PlayerProgression.GetUpgradeDef(8).TabName, Is.EqualTo("Снаряжение"));
+            Assert.That(PlayerProgression.GetUpgradeDef(9).Name, Is.EqualTo("Рюкзак"));
+            Assert.That(PlayerProgression.GetUpgradeDef(9).TabName, Is.EqualTo("Снаряжение"));
+            for (int i = 0; i < PlayerProgression.UpgradeCount; i++)
+            {
+                Assert.That(PlayerProgression.GetUpgradeDef(i).Id, Is.Not.EqualTo("shovel"), "The shovel was removed in v2.23.");
+            }
+
             Assert.That(progression.BackpackCapacity, Is.EqualTo(80), "Base backpack holds 80 ore pieces (small on purpose: trips to the crusher are part of the loop).");
 
             ledger.AddGoldSold(100000L); // sells gold: 100 000 dg = 10 kg -> 10 000 coins
@@ -101,52 +109,69 @@ namespace GoldTon.Tests.EditMode
             Assert.That(progression.TryBuyUpgrade(0), Is.False);
             Assert.That(progression.GetToolPowerBp(ToolId.Pick), Is.EqualTo(5000));
 
-            Assert.That(progression.TryBuyUpgrade(3), Is.True, "Dynamite card.");
-            Assert.That(progression.DynamiteRadiusBp, Is.EqualTo(1000));
-            Assert.That(progression.DynamiteCooldownReductionBp, Is.EqualTo(800));
-            Assert.That(progression.TryBuyUpgrade(7), Is.True, "Lamp card.");
+            Assert.That(progression.TryBuyUpgrade(2), Is.True, "Dynamite card (index 2).");
+            Assert.That(progression.DynamiteRadiusBp, Is.EqualTo(800), "Dynamite radius +8 % per level after the v2.23 nerf.");
+            Assert.That(progression.DynamiteCooldownReductionBp, Is.EqualTo(600));
+            Assert.That(progression.TryBuyUpgrade(6), Is.True, "Lamp card (index 6).");
             Assert.That(progression.VeinGoldBp, Is.EqualTo(600));
             Assert.That(progression.SenseRadiusBp, Is.EqualTo(1000));
-            Assert.That(progression.TryBuyUpgrade(9), Is.True, "Luck card.");
+            Assert.That(progression.TryBuyUpgrade(12), Is.True, "Luck card (index 12).");
             Assert.That(progression.RockGoldBp, Is.EqualTo(600));
             Assert.That(progression.TotalUpgradeLevels, Is.EqualTo(8));
-            Assert.That(progression.TryBuyUpgrade(11), Is.True, "Backpack card.");
-            Assert.That(progression.BackpackCapacity, Is.EqualTo(120), "Each backpack level adds 40 pieces.");
-            Assert.That(progression.GetUpgradePrice(11), Is.EqualTo(27), "Backpack card grows x1.5 per level (it has 10 levels, not 5).");
+            Assert.That(progression.TryBuyUpgrade(9), Is.True, "Backpack card (index 9).");
+            Assert.That(progression.BackpackCapacity, Is.EqualTo(110), "Each backpack level adds 30 pieces after the v2.23 nerf.");
+            Assert.That(progression.GetUpgradePrice(9), Is.EqualTo(27), "Backpack card grows x1.5 per level (it has 10 levels, not 5).");
             Assert.That(progression.TotalUpgradeLevels, Is.EqualTo(9));
             Assert.That(progression.TryBuyUpgrade(14), Is.False, "Unknown card index.");
 
-            // Jump and run cards (feedback 20.12.2026): +8 % jump height and +5 % run speed per level.
-            Assert.That(progression.GetUpgradePrice(12), Is.EqualTo(27), "Jump card starts at 27 coins.");
-            Assert.That(progression.TryBuyUpgrade(12), Is.True, "Jump card.");
+            // Jackhammer, drill and crusher cards.
+            Assert.That(progression.TryBuyUpgrade(1), Is.True, "Jackhammer card.");
+            Assert.That(progression.JackhammerSpeedBp, Is.EqualTo(700), "Jackhammer bonuses nerfed to +7 % speed/power.");
+            Assert.That(progression.JackhammerPowerBp, Is.EqualTo(700));
+            Assert.That(progression.TryBuyUpgrade(3), Is.True, "Drill card.");
+            Assert.That(progression.DrillSpeedBp, Is.EqualTo(700));
+            Assert.That(progression.DrillPowerBp, Is.EqualTo(500));
+            Assert.That(progression.TryBuyUpgrade(8), Is.True, "Crusher card.");
+            Assert.That(progression.CrusherLevel, Is.EqualTo(1));
+            Assert.That(progression.CrusherSpeedMultiplier, Is.EqualTo(1.25f).Within(0.0001f), "Crusher +25 % speed per level.");
+
+            // Jump and run cards: +8 % jump height and +5 % run speed per level.
+            Assert.That(progression.GetUpgradePrice(10), Is.EqualTo(27), "Jump card starts at 27 coins.");
+            Assert.That(progression.TryBuyUpgrade(10), Is.True, "Jump card.");
             Assert.That(progression.JumpHeightBp, Is.EqualTo(800));
             Assert.That(progression.JumpHeightMultiplier, Is.EqualTo(1.08f).Within(0.0001f));
-            Assert.That(progression.GetUpgradePrice(13), Is.EqualTo(30), "Run card starts at 30 coins.");
-            Assert.That(progression.TryBuyUpgrade(13), Is.True, "Run card.");
+            Assert.That(progression.GetUpgradePrice(11), Is.EqualTo(30), "Run card starts at 30 coins.");
+            Assert.That(progression.TryBuyUpgrade(11), Is.True, "Run card.");
             Assert.That(progression.RunSpeedBp, Is.EqualTo(500));
             Assert.That(progression.RunSpeedMultiplier, Is.EqualTo(1.05f).Within(0.0001f));
             Assert.That(progression.WalkSpeedBp, Is.EqualTo(500), "Run adds +5 % to walk/run speed on its own.");
-            Assert.That(progression.TotalUpgradeLevels, Is.EqualTo(11));
 
             // Heavy tool penalty is softened by the boots upgrade; boots + run speed stack in WalkSpeedBp.
             Assert.That(progression.HeavyToolMultiplier(ToolId.Cutter, 0.78f), Is.EqualTo(0.78f).Within(0.001f));
-            Assert.That(progression.TryBuyUpgrade(8), Is.True);
+            Assert.That(progression.TryBuyUpgrade(7), Is.True);
             Assert.That(progression.HeavyToolMultiplier(ToolId.Cutter, 0.78f), Is.EqualTo(1f - (0.22f * 0.85f)).Within(0.001f));
             Assert.That(progression.WalkSpeedBp, Is.EqualTo(1100), "Boots (+6 %) and Run (+5 %) stack.");
             Assert.That(progression.WalkSpeedMultiplier, Is.EqualTo(1.11f).Within(0.0001f));
 
-            // v2.22: the backpack card can be upgraded to level 10: 80 + 10 x 40 = 480 ore pieces.
-            Assert.That(progression.GetUpgradeMaxLevel(11), Is.EqualTo(10));
+            // Backpack card goes to level 10: 80 + 10 x 30 = 380 ore pieces.
+            Assert.That(progression.GetUpgradeMaxLevel(9), Is.EqualTo(10));
             Assert.That(progression.GetUpgradeMaxLevel(0), Is.EqualTo(5), "All other cards keep 5 levels.");
             for (int i = 0; i < 9; i++)
             {
-                Assert.That(progression.TryBuyUpgrade(11), Is.True, "Backpack level " + (i + 2) + " must be buyable.");
+                Assert.That(progression.TryBuyUpgrade(9), Is.True, "Backpack level " + (i + 2) + " must be buyable.");
             }
 
-            Assert.That(progression.GetUpgradeLevel(11), Is.EqualTo(10));
-            Assert.That(progression.BackpackCapacity, Is.EqualTo(480), "Max backpack holds 480 ore pieces.");
-            Assert.That(progression.GetUpgradePrice(11), Is.EqualTo(-1), "Backpack card is maxed at level 10.");
-            Assert.That(progression.TryBuyUpgrade(11), Is.False);
+            Assert.That(progression.GetUpgradeLevel(9), Is.EqualTo(10));
+            Assert.That(progression.BackpackCapacity, Is.EqualTo(380), "Max backpack holds 380 ore pieces after the v2.23 nerf.");
+            Assert.That(progression.GetUpgradePrice(9), Is.EqualTo(-1), "Backpack card is maxed at level 10.");
+            Assert.That(progression.TryBuyUpgrade(9), Is.False);
+
+            // Unique findings give permanent boosts through the artifact mask.
+            Assert.That(progression.PickPowerBp, Is.EqualTo(5000));
+            progression.SetArtifactMask(1 << 0);
+            Assert.That(progression.PickPowerBp, Is.EqualTo(5800), "Golden pick finding adds +8 % pick power.");
+            progression.SetArtifactMask((1 << 0) | (1 << 7));
+            Assert.That(progression.XpBonusBp, Is.EqualTo(1000), "Wisdom ingot finding adds +10 % XP.");
         }
 
         [Test]
@@ -155,9 +180,9 @@ namespace GoldTon.Tests.EditMode
             BalanceConfig balance = CreateBalance();
             var ledger = new GoldLedger();
             var progression = new PlayerProgression(balance, ledger);
-            progression.AddXp(1950); // level 7: 6 points
+            progression.AddXp(1950); // level 7: 6 levels x 6 = 36 points
             Assert.That(progression.Level, Is.EqualTo(7));
-            Assert.That(progression.FreePoints, Is.EqualTo(6));
+            Assert.That(progression.FreePoints, Is.EqualTo(36));
             Assert.That(progression.IsCrownAvailable(4), Is.False, "A crown needs 4 points in its branch.");
             Assert.That(progression.TryInvestSkill(4), Is.False);
 
@@ -172,7 +197,7 @@ namespace GoldTon.Tests.EditMode
             Assert.That(progression.IsCrownAvailable(4), Is.True);
             Assert.That(progression.TryInvestSkill(4), Is.True);
             Assert.That(progression.IsCrownLearned(4), Is.True);
-            Assert.That(progression.FreePoints, Is.EqualTo(1));
+            Assert.That(progression.FreePoints, Is.EqualTo(31));
             Assert.That(progression.TryInvestSkill(4), Is.False, "Crown is one-time.");
 
             // Passive effects: pickup, gold, XP bonus, sense, nugget chance.
@@ -181,12 +206,12 @@ namespace GoldTon.Tests.EditMode
             Assert.That(progression.TryInvestSkill(5), Is.True);
             Assert.That(progression.SenseRadiusBp, Is.EqualTo(2000));
             Assert.That(progression.TryResetSkills(), Is.True);
-            Assert.That(progression.FreePoints, Is.EqualTo(6));
+            Assert.That(progression.FreePoints, Is.EqualTo(36));
             Assert.That(progression.GetSkillRank(0), Is.EqualTo(0));
             Assert.That(progression.TryInvestSkill(9), Is.False, "Crown unavailable after reset.");
 
             progression.GrantBonusPoint();
-            Assert.That(progression.EarnedPoints, Is.EqualTo(7));
+            Assert.That(progression.EarnedPoints, Is.EqualTo(37));
         }
 
         [Test]
@@ -195,9 +220,9 @@ namespace GoldTon.Tests.EditMode
             BalanceConfig balance = CreateBalance();
             var ledger = new GoldLedger();
             var progression = new PlayerProgression(balance, ledger);
-            progression.AddXp(50000); // level 18: 17 points
+            progression.AddXp(50000); // level 18: 17 levels x 6 = 102 points
             int startPoints = progression.FreePoints;
-            Assert.That(startPoints, Is.EqualTo(17));
+            Assert.That(startPoints, Is.EqualTo(102));
             Assert.That(PlayerProgression.GetSkillDef(0).MaxRank, Is.EqualTo(5), "Passive skills have 5 ranks, like upgrade cards.");
             Assert.That(PlayerProgression.GetSkillDef(4).MaxRank, Is.EqualTo(1), "Crowns stay one-time.");
             Assert.That(PlayerProgression.GetSkillDef(5).MaxRank, Is.EqualTo(5));
@@ -224,7 +249,8 @@ namespace GoldTon.Tests.EditMode
 
             // Not enough points for a 2-point rank: the skill refuses and reports the cost.
             var poor = new PlayerProgression(balance, new GoldLedger());
-            poor.AddXp(100); // level 2: 1 point
+            poor.RestoreState(0, 2, 1, 0, 0, null, null); // exactly 1 point for the edge case below
+            Assert.That(poor.FreePoints, Is.EqualTo(1));
             Assert.That(poor.TryInvestSkill(1), Is.True, "Rank 1 costs 1 point.");
             Assert.That(poor.FreePoints, Is.EqualTo(0));
             Assert.That(poor.GetNextSkillCost(1), Is.EqualTo(1));
@@ -331,9 +357,10 @@ namespace GoldTon.Tests.EditMode
             var ledger = new GoldLedger();
             var progression = new PlayerProgression(balance, ledger);
             Assert.That(progression.GetUpgradePrice(0), Is.EqualTo(24), "Pick starts at 24 coins.");
-            Assert.That(progression.GetUpgradePrice(2), Is.EqualTo(84), "Jackhammer starts at 84 coins — the key to hard rock.");
-            Assert.That(progression.GetUpgradePrice(5), Is.EqualTo(360), "Cutter starts at 360 coins for the Heart.");
-            Assert.That(progression.GetUpgradeLevel(1), Is.EqualTo(0), "The shovel is locked until its card is bought.");
+            Assert.That(progression.GetUpgradePrice(1), Is.EqualTo(84), "Jackhammer starts at 84 coins — the key to hard rock.");
+            Assert.That(progression.GetUpgradePrice(4), Is.EqualTo(360), "Cutter starts at 360 coins for the Heart.");
+            Assert.That(progression.GetUpgradePrice(8), Is.EqualTo(60), "Crusher card starts at 60 coins.");
+            Assert.That(progression.GetUpgradeLevel(1), Is.EqualTo(0), "The jackhammer is locked until its card is bought.");
 
             ledger.AddGoldSold(1000000L); // 100 kg of gold -> 100 000 coins, plenty for the whole shop
             long total = 0L;
@@ -350,13 +377,14 @@ namespace GoldTon.Tests.EditMode
             }
 
             Assert.That(purchases, Is.EqualTo(PlayerProgression.TotalUpgradePurchases), "All 75 upgrades (13 cards x 5 + backpack x 10) can be bought.");
-            Assert.That(total, Is.EqualTo(33816L), "Full upgrade set costs 33 816 coins (x2.0 growth, backpack x1.5).");
+            Assert.That(total, Is.EqualTo(35025L), "Full upgrade set costs 35 025 coins (x2.0 growth, backpack x1.5, crusher 60 base).");
             Assert.That(progression.TotalUpgradeLevels, Is.EqualTo(75));
-            Assert.That(progression.BackpackCapacity, Is.EqualTo(480), "Fully upgraded backpack holds 480 ore pieces.");
+            Assert.That(progression.BackpackCapacity, Is.EqualTo(380), "Fully upgraded backpack holds 380 ore pieces.");
+            Assert.That(progression.CrusherSpeedMultiplier, Is.EqualTo(2.25f).Within(0.0001f));
 
             var grid = new GoldTon.World.MountainGrid();
             Debug.Log($"[Economy] totalUpgradeCostCoins={total} mountainGoldDg={grid.InitialGoldDg} ratioKg={(grid.InitialGoldDg / (double)(total * EconomyRules.MoneyCoinDg)):0.00}");
-            Assert.That(grid.InitialGoldDg, Is.GreaterThanOrEqualTo(total * EconomyRules.MoneyCoinDg * 8L), "The mountain holds far more gold than all upgrades cost in gold-equivalent (30,6 kg): a real mountain to work through.");
+            Assert.That(grid.InitialGoldDg, Is.GreaterThanOrEqualTo(total * EconomyRules.MoneyCoinDg * 8L), "The mountain holds far more gold than all upgrades cost in gold-equivalent: a real mountain to work through.");
             Assert.That(grid.InitialGoldDg, Is.LessThanOrEqualTo(total * EconomyRules.MoneyCoinDg * 12L), "But not an absurdly bottomless pile either.");
         }
 
@@ -364,24 +392,26 @@ namespace GoldTon.Tests.EditMode
         public void UpgradeCards_HaveRoleLines_ForToolsAndGear()
         {
             Assert.That(PlayerProgression.GetUpgradeDef(0).Role, Does.Contain("Универсальная"));
-            Assert.That(PlayerProgression.GetUpgradeDef(1).Role, Does.Contain("Рыхлое"));
-            Assert.That(PlayerProgression.GetUpgradeDef(2).Role, Does.Contain("Твёрдое"));
-            Assert.That(PlayerProgression.GetUpgradeDef(4).Role, Does.Contain("Жилы"));
-            Assert.That(PlayerProgression.GetUpgradeDef(5).Role, Does.Contain("Сердце"));
+            Assert.That(PlayerProgression.GetUpgradeDef(1).Role, Does.Contain("Твёрдое"));
+            Assert.That(PlayerProgression.GetUpgradeDef(2).Role, Does.Contain("поштучно"));
+            Assert.That(PlayerProgression.GetUpgradeDef(3).Role, Does.Contain("Жилы"));
+            Assert.That(PlayerProgression.GetUpgradeDef(4).Role, Does.Contain("Сердце"));
             for (int i = 0; i < PlayerProgression.UpgradeCount; i++)
             {
                 Assert.That(PlayerProgression.GetUpgradeDef(i).Role, Is.Not.Null.And.Not.Empty, "Card " + i + " needs a role line.");
             }
 
             // Tool slots map to their upgrade cards (the card that unlocks them is not the slot index).
-            Assert.That(ToolCatalog.UpgradeCardIndex(ToolId.Shovel), Is.EqualTo(1));
-            Assert.That(ToolCatalog.UpgradeCardIndex(ToolId.Dynamite), Is.EqualTo(3));
-            Assert.That(ToolCatalog.UpgradeCardIndex(ToolId.Cutter), Is.EqualTo(5));
-            Assert.That(ToolCatalog.UpgradeCardIndex(ToolId.Hands), Is.EqualTo(6));
-            Assert.That(ToolCatalog.ToolForUpgradeCard(1), Is.EqualTo(ToolId.Shovel));
-            Assert.That(ToolCatalog.ToolForUpgradeCard(3), Is.EqualTo(ToolId.Dynamite));
-            Assert.That(ToolCatalog.ToolForUpgradeCard(5), Is.EqualTo(ToolId.Cutter));
-            Assert.That(ToolCatalog.ToolForUpgradeCard(7), Is.Null, "Lamp is gear, not a tool slot.");
+            Assert.That(ToolCatalog.UpgradeCardIndex(ToolId.Jackhammer), Is.EqualTo(1));
+            Assert.That(ToolCatalog.UpgradeCardIndex(ToolId.Dynamite), Is.EqualTo(2));
+            Assert.That(ToolCatalog.UpgradeCardIndex(ToolId.Drill), Is.EqualTo(3));
+            Assert.That(ToolCatalog.UpgradeCardIndex(ToolId.Cutter), Is.EqualTo(4));
+            Assert.That(ToolCatalog.UpgradeCardIndex(ToolId.Hands), Is.EqualTo(5));
+            Assert.That(ToolCatalog.ToolForUpgradeCard(1), Is.EqualTo(ToolId.Jackhammer));
+            Assert.That(ToolCatalog.ToolForUpgradeCard(2), Is.EqualTo(ToolId.Dynamite));
+            Assert.That(ToolCatalog.ToolForUpgradeCard(4), Is.EqualTo(ToolId.Cutter));
+            Assert.That(ToolCatalog.ToolForUpgradeCard(6), Is.Null, "Lamp is gear, not a tool slot.");
+            Assert.That(ToolCatalog.ToolForUpgradeCard(8), Is.Null, "Crusher is a machine card, not a tool slot.");
             for (int t = 0; t < ToolCatalog.ToolCount; t++)
             {
                 ToolId tool = (ToolId)t;
@@ -390,7 +420,7 @@ namespace GoldTon.Tests.EditMode
         }
 
         [Test]
-        public void SaveStore_Version7_RoundTrip_MigratesV4V5V6_RejectsOldAndFutureVersions_AndFallsBackToBackup()
+        public void SaveStore_Version8_RoundTrip_MigratesV4V5V6V7_RejectsOldAndFutureVersions_AndFallsBackToBackup()
         {
             string directory = Path.Combine(Application.dataPath, "..", "Temp", "GoldTonSaveTests");
             if (Directory.Exists(directory)) Directory.Delete(directory, true);
@@ -398,17 +428,17 @@ namespace GoldTon.Tests.EditMode
             try
             {
                 var store = new SaveStore(directory);
-                Assert.That(SaveStore.CurrentVersion, Is.EqualTo(7));
+                Assert.That(SaveStore.CurrentVersion, Is.EqualTo(8));
                 var data = new SaveData
                 {
                     totalGoldDg = 12345L,
                     coins = 6789L,
                     level = 7,
                     xp = 2600,
-                    earnedPoints = 6,
+                    earnedPoints = 36,
                     spentPoints = 2,
                     goldXpApplied = 1000,
-                    upgradeLevels = new[] { 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 },
+                    upgradeLevels = new[] { 2, 1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 2, 3 },
                     skillRanks = new[] { 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
                     goalActiveIndex = 4,
                     goalCompleted = new[] { true, true, true, false, false, false, false, false, false, false },
@@ -417,6 +447,7 @@ namespace GoldTon.Tests.EditMode
                     mountainBlocksBroken = 42,
                     backpackCount = 37,
                     backpackGoldDg = 1234L,
+                    dynamiteCharges = 5,
                     shippedGoldDg = 450000L,
                     godRestored = true,
                     finaleSeen = true,
@@ -424,6 +455,7 @@ namespace GoldTon.Tests.EditMode
                     tutorialStep = 3,
                     artifactCollected = new[] { true, false },
                     nuggetCollected = new[] { false, true },
+                    toolUsed = new[] { true, true, false, true, false, true },
                     playerX = 1.5f,
                     playerY = 0.1f,
                     playerZ = -8f
@@ -432,14 +464,15 @@ namespace GoldTon.Tests.EditMode
                 SaveLoadResult loaded = store.Load();
                 Assert.That(loaded.Loaded, Is.True);
                 Assert.That(loaded.Data.totalGoldDg, Is.EqualTo(12345L));
-                Assert.That(loaded.Data.coins, Is.EqualTo(6789L), "Money coins are saved as they are in v7.");
+                Assert.That(loaded.Data.coins, Is.EqualTo(6789L), "Money coins are saved as they are in v8.");
                 Assert.That(loaded.Data.upgradeLevels[0], Is.EqualTo(2));
                 Assert.That(loaded.Data.mountainData, Is.EqualTo(new byte[] { 0, 10, 2, 5, 9, 1 }));
                 Assert.That(loaded.Data.mountainOpenedCaveMask, Is.EqualTo(3));
-                Assert.That(loaded.Data.version, Is.EqualTo(7));
+                Assert.That(loaded.Data.version, Is.EqualTo(8));
                 Assert.That(loaded.Data.backpackCount, Is.EqualTo(37));
                 Assert.That(loaded.Data.backpackGoldDg, Is.EqualTo(1234L));
-                Assert.That(loaded.Data.upgradeLevels[11], Is.EqualTo(1));
+                Assert.That(loaded.Data.dynamiteCharges, Is.EqualTo(5));
+                Assert.That(loaded.Data.upgradeLevels[9], Is.EqualTo(1));
                 Assert.That(loaded.Data.shippedGoldDg, Is.EqualTo(450000L));
                 Assert.That(loaded.Data.godRestored, Is.True);
                 Assert.That(loaded.Data.finaleSeen, Is.True);
@@ -455,26 +488,51 @@ namespace GoldTon.Tests.EditMode
                 Assert.That(backup.UsedBackup, Is.True);
                 Assert.That(backup.Data.totalGoldDg, Is.EqualTo(12345L));
 
-                // Old river-era saves (v3) and future versions (v8) are rejected: a new game starts.
+                // Old river-era saves (v3) and future versions (v9) are rejected: a new game starts.
                 store.Save(data);
                 string json = File.ReadAllText(store.SavePath);
-                File.WriteAllText(store.SavePath, json.Replace("\"version\": 7", "\"version\": 3"));
+                File.WriteAllText(store.SavePath, json.Replace("\"version\": 8", "\"version\": 3"));
                 SaveLoadResult old = store.Load();
                 Assert.That(old.Loaded, Is.False);
                 Assert.That(old.Failed, Is.True, "A v3 save belongs to the river-era game and is rejected.");
 
                 File.Delete(store.BackupPath);
-                File.WriteAllText(store.SavePath, json.Replace("\"version\": 7", "\"version\": 8"));
+                File.WriteAllText(store.SavePath, json.Replace("\"version\": 8", "\"version\": 9"));
                 SaveLoadResult future = store.Load();
                 Assert.That(future.Loaded, Is.False);
                 Assert.That(future.Failed, Is.True);
 
-                // v4 (before the backpack) migrates all the way to v7 with an empty backpack and an old-player intro skip.
+                // v7 -> v8 migration: removes the shovel card, remaps upgrades & toolUsed, adds crusher = 0 and
+                // grants 6 skill points per level.
                 File.Delete(store.BackupPath);
-                File.WriteAllText(store.SavePath, json.Replace("\"version\": 7", "\"version\": 4"));
+                var v7 = new SaveData
+                {
+                    version = 7,
+                    level = 7,
+                    earnedPoints = 6,
+                    spentPoints = 2,
+                    goalCompleted = new[] { true, false, false, false, false, false, false, false, false, false },
+                    upgradeLevels = new[] { 2, 3, 1, 2, 3, 4, 1, 2, 3, 2, 3, 1, 2, 3 },
+                    toolUsed = new[] { true, true, true, true, false, true, false },
+                    backpackCount = 20,
+                    coins = 500
+                };
+                File.WriteAllText(store.SavePath, JsonUtility.ToJson(v7, true));
+                SaveLoadResult migratedV7 = store.Load();
+                Assert.That(migratedV7.Loaded, Is.True);
+                Assert.That(migratedV7.Data.version, Is.EqualTo(8));
+                Assert.That(migratedV7.Data.upgradeLevels, Is.EqualTo(new[] { 2, 1, 2, 3, 4, 1, 2, 3, 0, 1, 2, 3, 2, 3 }), "v7 card indices are remapped; the removed shovel level is dropped and crusher starts at 0.");
+                Assert.That(migratedV7.Data.toolUsed, Is.EqualTo(new[] { true, true, true, false, true, false }), "v7 toolUsed is remapped without the shovel.");
+                Assert.That(migratedV7.Data.earnedPoints, Is.EqualTo(36), "Level 7 now earns 6 points per level (36).");
+                Assert.That(migratedV7.Data.dynamiteCharges, Is.EqualTo(0));
+                Assert.That(migratedV7.Data.backpackCount, Is.EqualTo(20));
+
+                // v4 (before the backpack) migrates all the way to v8 with an empty backpack and an old-player intro skip.
+                File.Delete(store.BackupPath);
+                File.WriteAllText(store.SavePath, json.Replace("\"version\": 8", "\"version\": 4"));
                 SaveLoadResult migrated = store.Load();
                 Assert.That(migrated.Loaded, Is.True, "A v4 save of the same mountain game keeps working.");
-                Assert.That(migrated.Data.version, Is.EqualTo(7));
+                Assert.That(migrated.Data.version, Is.EqualTo(8));
                 Assert.That(migrated.Data.backpackCount, Is.EqualTo(0));
                 Assert.That(migrated.Data.backpackGoldDg, Is.EqualTo(0L));
                 Assert.That(migrated.Data.introSeen, Is.True);
@@ -483,9 +541,9 @@ namespace GoldTon.Tests.EditMode
                 Assert.That(migrated.Data.coins, Is.EqualTo(678L), "Old dg-coins are re-based to money coins (/10) by the v6 -> v7 migration.");
                 Assert.That(migrated.Data.tutorialStep, Is.EqualTo(4), "Old players skip the coach tips.");
 
-                // v5 (backpack era, before the story) migrates to v7: keeps the backpack, skips the intro.
+                // v5 (backpack era, before the story) migrates to v8: keeps the backpack, skips the intro.
                 File.Delete(store.BackupPath);
-                string v5Json = json.Replace("\"version\": 7", "\"version\": 5")
+                string v5Json = json.Replace("\"version\": 8", "\"version\": 5")
                     .Replace("\"shippedGoldDg\": 450000", "\"shippedGoldDg\": 0")
                     .Replace("\"godRestored\": true", "\"godRestored\": false")
                     .Replace("\"finaleSeen\": true", "\"finaleSeen\": false")
@@ -493,7 +551,7 @@ namespace GoldTon.Tests.EditMode
                 File.WriteAllText(store.SavePath, v5Json);
                 SaveLoadResult v5 = store.Load();
                 Assert.That(v5.Loaded, Is.True);
-                Assert.That(v5.Data.version, Is.EqualTo(7));
+                Assert.That(v5.Data.version, Is.EqualTo(8));
                 Assert.That(v5.Data.introSeen, Is.True, "Old saves do not replay the intro film.");
                 Assert.That(v5.Data.shippedGoldDg, Is.EqualTo(0L));
                 Assert.That(v5.Data.godRestored, Is.False);
@@ -501,13 +559,13 @@ namespace GoldTon.Tests.EditMode
                 Assert.That(v5.Data.coins, Is.EqualTo(678L));
                 Assert.That(v5.Data.tutorialStep, Is.EqualTo(4));
 
-                // v6 (story era, coins still in dg) -> v7: coins are re-based (/10), everything else is kept.
+                // v6 (story era, coins still in dg) -> v8: coins are re-based (/10), everything else is kept.
                 File.Delete(store.BackupPath);
-                string v6Json = json.Replace("\"version\": 7", "\"version\": 6").Replace("\"tutorialStep\": 3", "\"tutorialStep\": 0");
+                string v6Json = json.Replace("\"version\": 8", "\"version\": 6").Replace("\"tutorialStep\": 3", "\"tutorialStep\": 0");
                 File.WriteAllText(store.SavePath, v6Json);
                 SaveLoadResult v6 = store.Load();
                 Assert.That(v6.Loaded, Is.True);
-                Assert.That(v6.Data.version, Is.EqualTo(7));
+                Assert.That(v6.Data.version, Is.EqualTo(8));
                 Assert.That(v6.Data.coins, Is.EqualTo(678L), "v6 coins were dg-scaled: 6789 dg -> 678 money coins.");
                 Assert.That(v6.Data.shippedGoldDg, Is.EqualTo(450000L));
                 Assert.That(v6.Data.godRestored, Is.True);

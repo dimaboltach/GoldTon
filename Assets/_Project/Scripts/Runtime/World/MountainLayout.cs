@@ -59,27 +59,38 @@ namespace GoldTon.World
             return null;
         }
 
-        /// <summary>Point just above the floor of a cave at the given horizontal offset from its centre.</summary>
+        /// <summary>
+        /// Top surface of the highest solid voxel directly under the given cave column (the real voxel floor, not the
+        /// analytic sphere bottom): pickups rest ON the cave floor instead of hovering above the stepped voxels.
+        /// </summary>
         private static Vector3 CaveFloorPosition(MountainGrid grid, int caveIndex, float dx, float dz)
         {
             CaveInfo cave = FindCave(grid, caveIndex);
             if (cave == null)
             {
-                return new Vector3(dx, 1.35f, 8f + dz);
+                return new Vector3(dx, 1.01f, 8f + dz);
             }
 
-            float floorY;
-            if (caveIndex == 4)
+            float x = cave.Center.x + dx;
+            float z = cave.Center.z + dz;
+            float radiusSq = cave.Radius * cave.Radius;
+            float analytic = caveIndex == 4
+                ? MountainGrid.ChamberFloorY
+                : cave.Center.y - Mathf.Sqrt(Mathf.Max(0.05f, radiusSq - (dx * dx) - (dz * dz)));
+            // Start a bit above the analytic sphere bottom (inside the cave air — never inside the Heart core) and
+            // scan down to the highest solid voxel directly below: its top is the real stepped cave floor.
+            MountainGrid.WorldToVoxel(new Vector3(x, analytic + 0.9f, z), out int vx, out int startY, out int vz);
+            startY = Mathf.Clamp(startY, 0, MountainGrid.NY - 1);
+            for (int y = startY; y >= 0; y--)
             {
-                floorY = MountainGrid.ChamberFloorY;
-            }
-            else
-            {
-                float radiusSq = cave.Radius * cave.Radius;
-                floorY = cave.Center.y - Mathf.Sqrt(Mathf.Max(0.05f, radiusSq - (dx * dx) - (dz * dz)));
+                if (grid.IsSolid(vx, y, vz))
+                {
+                    float floorTop = (y + 1) * MountainGrid.VoxelSize;
+                    return new Vector3(x, floorTop + 0.01f, z);
+                }
             }
 
-            return new Vector3(cave.Center.x + dx, floorY + 0.35f, cave.Center.z + dz);
+            return new Vector3(x, analytic + 0.01f, z);
         }
 
         public static Vector3[] GetArtifactPositions(MountainGrid grid)
@@ -100,9 +111,7 @@ namespace GoldTon.World
             for (int i = 0; i < CaveNuggets.Length; i++)
             {
                 var c = CaveNuggets[i];
-                Vector3 floor = CaveFloorPosition(grid, c.CaveIndex, c.Dx, c.Dz);
-                floor.y -= 0.05f;
-                positions[i] = floor;
+                positions[i] = CaveFloorPosition(grid, c.CaveIndex, c.Dx, c.Dz);
             }
 
             return positions;

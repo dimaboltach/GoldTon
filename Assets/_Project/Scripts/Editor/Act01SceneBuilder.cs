@@ -53,8 +53,8 @@ namespace GoldTon.Editor
             100, 250, 500, 850, 1300, 1900, 2700, 3700, 5000, 6700, 8900, 11700, 15200, 19500, 25000, 32000, 41000, 53000, 70000
         };
 
-        // Money coins (1 kg of gold = 1 000 coins), not grams of gold.
-        private static readonly int[] UpgradeBasePrices = { 24, 21, 84, 120, 210, 360, 14, 33, 24, 33, 45, 18, 27, 30 };
+        // Money coins (1 kg of gold = 1 000 coins), not grams of gold (v2.23 layout without the removed shovel card).
+        private static readonly int[] UpgradeBasePrices = { 24, 84, 120, 210, 360, 14, 33, 24, 60, 18, 27, 30, 33, 45 };
 
         // The big mountain (base radius 23 m around (0, 0, 8)) leaves the old small-world layout inside its foot,
         // so the camp, trees, boulders, decorations and the spawn are scaled around the mountain centre.
@@ -95,7 +95,7 @@ namespace GoldTon.Editor
 
             PlayerSettings.productName = "Сердце горы";
             PlayerSettings.companyName = "GoldTon";
-            PlayerSettings.bundleVersion = "2.22.0";
+            PlayerSettings.bundleVersion = "2.23.0";
 
             BalanceConfig balance = EnsureBalanceConfig();
             Dictionary<string, Material> materials = EnsureMaterials();
@@ -166,6 +166,8 @@ namespace GoldTon.Editor
             session.ConfigurePlaceables(torchTemplate, ladderTemplate);
             session.ConfigureYard(yard, CrusherPosition);
             session.ConfigureStory(village);
+            ArtifactStandView artifactStand = BuildArtifactStand(environment, materials);
+            session.ConfigureArtifactStand(artifactStand);
             BuildMerchant(environment, materials, session);
             sessionObject.AddComponent<PilotPerfProbe>();
             viewTools.Configure(session, pickPivot, toolModels);
@@ -1160,38 +1162,174 @@ namespace GoldTon.Editor
             return root.transform;
         }
 
-        private static ArtifactView BuildArtifact(Transform parent, string name, int index, Vector3 position, Dictionary<string, Material> materials)
+        private static readonly Vector3 ArtifactStandPosition = new Vector3(0.6f, 0f, -18.0f);
+
+        private static ArtifactView BuildArtifact(Transform parent, string name, int index, Vector3 floorContact, Dictionary<string, Material> materials)
         {
             var artifactObject = new GameObject(name);
             artifactObject.transform.SetParent(parent, false);
-            artifactObject.transform.position = position;
+            // The model is centered around its local origin (~0.5 m tall): lift the root so it rests on the voxel floor.
+            artifactObject.transform.position = floorContact + (Vector3.up * 0.26f);
             SphereCollider collider = artifactObject.AddComponent<SphereCollider>();
             collider.center = Vector3.zero;
             collider.radius = 0.34f;
             ArtifactView view = artifactObject.AddComponent<ArtifactView>();
             view.Configure(index, materials["Highlight"]);
-
-            // A glowing golden miner's token: two crossed discs.
-            GameObject discA = CreateBox(artifactObject.transform, "TokenA", new Vector3(0f, 0f, 0f), new Vector3(0.34f, 0.06f, 0.34f), materials["Gold"], false, Quaternion.Euler(24f, 0f, 18f));
-            GameObject discB = CreateBox(artifactObject.transform, "TokenB", new Vector3(0f, 0.02f, 0f), new Vector3(0.3f, 0.05f, 0.3f), materials["Highlight"], false, Quaternion.Euler(-30f, 30f, -12f));
-            SetLayerRecursive(discA, LayerMask.NameToLayer("Ignore Raycast"));
-            SetLayerRecursive(discB, LayerMask.NameToLayer("Ignore Raycast"));
+            GameObject model = BuildArtifactModel(artifactObject.transform, index, materials);
+            SetLayerRecursive(model, LayerMask.NameToLayer("Ignore Raycast"));
             return view;
         }
 
-        private static NuggetView BuildNugget(Transform parent, string name, Vector3 worldPosition, long goldDg, Dictionary<string, Material> materials, Dictionary<string, Material> palette)
+        /// <summary>
+        /// Eight unique low-poly finding models (v2.23): golden pick, compass, crystal lamp, golden scales, lucky
+        /// horseshoe, wind feather, drill talisman and wisdom ingot. Centered around local origin, ~0.5 m tall.
+        /// </summary>
+        private static GameObject BuildArtifactModel(Transform parent, int index, Dictionary<string, Material> m)
         {
+            var model = new GameObject("ArtifactModel_" + index);
+            model.transform.SetParent(parent, false);
+            model.transform.localPosition = Vector3.zero;
+            model.transform.localRotation = Quaternion.identity;
+            Transform t = model.transform;
+            Material gold = m["Gold"];
+            Material highlight = m["Highlight"];
+            Material dark = m["IronDark"];
+            Material steel = m["Steel"];
+            Material crystal = m["RockCrystal"];
+            Material wood = m["WoodDark"];
+            Material red = m["AccentRed"];
+            switch (index)
+            {
+                case 0: // Золотая кирка
+                    CreateBox(t, "Shaft", new Vector3(-0.02f, -0.02f, 0f), new Vector3(0.055f, 0.4f, 0.055f), gold, false, Quaternion.Euler(0f, 0f, 24f));
+                    CreateBox(t, "Head", new Vector3(0.06f, 0.16f, 0f), new Vector3(0.34f, 0.07f, 0.075f), highlight, false, Quaternion.Euler(0f, 0f, 8f));
+                    CreateBox(t, "TipL", new Vector3(-0.12f, 0.18f, 0f), new Vector3(0.1f, 0.05f, 0.055f), gold, false, Quaternion.Euler(0f, 0f, 24f));
+                    CreateBox(t, "TipR", new Vector3(0.24f, 0.11f, 0f), new Vector3(0.1f, 0.05f, 0.055f), gold, false, Quaternion.Euler(0f, 0f, 24f));
+                    break;
+                case 1: // Компас старателя
+                    CreatePrimitive(t, "Case", PrimitiveType.Cylinder, new Vector3(0f, -0.08f, 0f), new Vector3(0.4f, 0.035f, 0.4f), Quaternion.identity, gold, false);
+                    CreatePrimitive(t, "Rim", PrimitiveType.Cylinder, new Vector3(0f, -0.045f, 0f), new Vector3(0.3f, 0.02f, 0.3f), Quaternion.identity, m["EyeWhite"], false);
+                    CreateBox(t, "Needle", new Vector3(0.02f, -0.02f, 0f), new Vector3(0.28f, 0.03f, 0.045f), red, false, Quaternion.Euler(0f, 38f, 0f));
+                    CreatePrimitive(t, "Pivot", PrimitiveType.Sphere, new Vector3(0f, 0.0f, 0f), new Vector3(0.07f, 0.05f, 0.07f), Quaternion.identity, highlight, false);
+                    CreatePrimitive(t, "Ring", PrimitiveType.Sphere, new Vector3(0f, 0.09f, -0.17f), new Vector3(0.08f, 0.08f, 0.06f), Quaternion.identity, highlight, false);
+                    break;
+                case 2: // Фонарь-кристалл
+                    CreateBox(t, "Base", new Vector3(0f, -0.21f, 0f), new Vector3(0.26f, 0.07f, 0.26f), dark, false);
+                    CreateBox(t, "Top", new Vector3(0f, 0.21f, 0f), new Vector3(0.22f, 0.06f, 0.22f), dark, false);
+                    for (int c = 0; c < 4; c++)
+                    {
+                        float sx = (c == 0 || c == 3) ? -0.115f : 0.115f;
+                        float sz = (c < 2) ? -0.115f : 0.115f;
+                        CreateBox(t, "Bar" + c, new Vector3(sx, 0f, sz), new Vector3(0.035f, 0.4f, 0.035f), steel, false);
+                    }
+
+                    CreatePrimitive(t, "Crystal", PrimitiveType.Sphere, new Vector3(0f, 0.0f, 0f), new Vector3(0.19f, 0.3f, 0.19f), Quaternion.identity, crystal, false);
+                    CreateBox(t, "Glow", new Vector3(0f, 0.02f, 0f), new Vector3(0.05f, 0.16f, 0.24f), highlight, false);
+                    break;
+                case 3: // Золотые весы
+                    CreateBox(t, "Base", new Vector3(0f, -0.21f, 0f), new Vector3(0.36f, 0.06f, 0.18f), gold, false);
+                    CreatePrimitive(t, "Post", PrimitiveType.Cylinder, new Vector3(0f, -0.02f, 0f), new Vector3(0.055f, 0.21f, 0.055f), Quaternion.identity, highlight, false);
+                    CreateBox(t, "Beam", new Vector3(0f, 0.17f, 0f), new Vector3(0.44f, 0.045f, 0.045f), gold, false);
+                    CreatePrimitive(t, "PanL", PrimitiveType.Cylinder, new Vector3(-0.2f, -0.01f, 0f), new Vector3(0.17f, 0.025f, 0.17f), Quaternion.identity, highlight, false);
+                    CreatePrimitive(t, "PanR", PrimitiveType.Cylinder, new Vector3(0.2f, -0.01f, 0f), new Vector3(0.17f, 0.025f, 0.17f), Quaternion.identity, highlight, false);
+                    CreateBox(t, "ChainL", new Vector3(-0.2f, 0.08f, 0f), new Vector3(0.025f, 0.17f, 0.025f), gold, false);
+                    CreateBox(t, "ChainR", new Vector3(0.2f, 0.08f, 0f), new Vector3(0.025f, 0.17f, 0.025f), gold, false);
+                    break;
+                case 4: // Подкова удачи
+                    CreateBox(t, "LegL", new Vector3(-0.14f, 0.02f, 0f), new Vector3(0.075f, 0.3f, 0.075f), gold, false);
+                    CreateBox(t, "LegR", new Vector3(0.14f, 0.02f, 0f), new Vector3(0.075f, 0.3f, 0.075f), gold, false);
+                    CreateBox(t, "Arc", new Vector3(0f, -0.14f, 0f), new Vector3(0.35f, 0.085f, 0.075f), gold, false);
+                    CreateBox(t, "TipL", new Vector3(-0.14f, 0.19f, 0f), new Vector3(0.09f, 0.07f, 0.085f), highlight, false);
+                    CreateBox(t, "TipR", new Vector3(0.14f, 0.19f, 0f), new Vector3(0.09f, 0.07f, 0.085f), highlight, false);
+                    CreatePrimitive(t, "NailA", PrimitiveType.Sphere, new Vector3(-0.14f, 0.03f, 0.05f), new Vector3(0.045f, 0.045f, 0.03f), Quaternion.identity, highlight, false);
+                    CreatePrimitive(t, "NailB", PrimitiveType.Sphere, new Vector3(0.14f, 0.03f, 0.05f), new Vector3(0.045f, 0.045f, 0.03f), Quaternion.identity, highlight, false);
+                    break;
+                case 5: // Перо ветра
+                    CreateBox(t, "Quill", new Vector3(-0.01f, -0.01f, 0f), new Vector3(0.035f, 0.44f, 0.035f), highlight, false, Quaternion.Euler(0f, 0f, 30f));
+                    CreateBox(t, "VaneL", new Vector3(0.07f, 0.04f, 0f), new Vector3(0.12f, 0.26f, 0.03f), m["EyeWhite"], false, Quaternion.Euler(0f, 0f, 30f));
+                    CreateBox(t, "VaneR", new Vector3(0.0f, 0.08f, 0f), new Vector3(0.1f, 0.24f, 0.028f), crystal, false, Quaternion.Euler(0f, 0f, 30f));
+                    CreateBox(t, "VaneTip", new Vector3(0.16f, 0.23f, 0f), new Vector3(0.08f, 0.1f, 0.025f), m["EyeWhite"], false, Quaternion.Euler(0f, 0f, 30f));
+                    break;
+                case 6: // Буровой талисман
+                    CreatePrimitive(t, "Shaft", PrimitiveType.Cylinder, new Vector3(0f, 0.0f, 0f), new Vector3(0.09f, 0.3f, 0.09f), Quaternion.Euler(0f, 0f, 22f), steel, false);
+                    CreatePrimitive(t, "Ring", PrimitiveType.Cylinder, new Vector3(0.05f, 0.12f, 0f), new Vector3(0.13f, 0.035f, 0.13f), Quaternion.Euler(0f, 0f, 22f), highlight, false);
+                    CreatePrimitive(t, "Ring2", PrimitiveType.Cylinder, new Vector3(-0.03f, -0.08f, 0f), new Vector3(0.12f, 0.03f, 0.12f), Quaternion.Euler(0f, 0f, 22f), dark, false);
+                    CreatePrimitive(t, "Tip", PrimitiveType.Sphere, new Vector3(-0.13f, -0.21f, 0f), new Vector3(0.09f, 0.12f, 0.09f), Quaternion.identity, crystal, false);
+                    CreateBox(t, "Spiral", new Vector3(0.01f, 0.0f, 0f), new Vector3(0.16f, 0.05f, 0.16f), dark, false, Quaternion.Euler(0f, 0f, 22f));
+                    break;
+                default: // Слиток мудрости
+                    CreateBox(t, "IngotL", new Vector3(-0.13f, -0.12f, 0f), new Vector3(0.25f, 0.11f, 0.19f), gold, false);
+                    CreateBox(t, "IngotR", new Vector3(0.13f, -0.12f, 0f), new Vector3(0.25f, 0.11f, 0.19f), highlight, false);
+                    CreateBox(t, "IngotTop", new Vector3(0f, 0.0f, 0f), new Vector3(0.26f, 0.11f, 0.19f), gold, false, Quaternion.Euler(0f, 12f, 0f));
+                    CreatePrimitive(t, "Gem", PrimitiveType.Sphere, new Vector3(0f, 0.17f, 0f), new Vector3(0.16f, 0.16f, 0.16f), Quaternion.identity, crystal, false);
+                    break;
+            }
+
+            return model;
+        }
+
+        private static ArtifactStandView BuildArtifactStand(Transform parent, Dictionary<string, Material> materials)
+        {
+            var root = new GameObject("ArtifactStand");
+            root.transform.SetParent(parent, false);
+            root.transform.position = ArtifactStandPosition;
+            Vector3 toSpawn = SpawnPosition - ArtifactStandPosition;
+            toSpawn.y = 0f;
+            if (toSpawn.sqrMagnitude > 0.01f)
+            {
+                root.transform.rotation = Quaternion.LookRotation(toSpawn.normalized, Vector3.up);
+            }
+
+            Transform t = root.transform;
+            Material wood = materials["Wood"];
+            Material woodDark = materials["WoodDark"];
+            Material woodInner = materials["WoodInner"];
+            Material gold = materials["Gold"];
+            Material highlight = materials["Highlight"];
+            // Base platform, back board, posts, roof beam and eight pedestals facing the spawn.
+            CreateBox(t, "Platform", new Vector3(0f, 0.125f, 0f), new Vector3(5.6f, 0.25f, 1.4f), wood, false);
+            CreateBox(t, "Board", new Vector3(0f, 1.45f, -0.46f), new Vector3(5.3f, 2.35f, 0.14f), woodDark, false);
+            CreateBox(t, "PostL", new Vector3(-2.68f, 1.48f, -0.46f), new Vector3(0.2f, 2.96f, 0.2f), wood, false);
+            CreateBox(t, "PostR", new Vector3(2.68f, 1.48f, -0.46f), new Vector3(0.2f, 2.96f, 0.2f), wood, false);
+            CreateBox(t, "RoofBeam", new Vector3(0f, 2.98f, -0.34f), new Vector3(6.0f, 0.2f, 0.9f), woodDark, false);
+            CreateBox(t, "TitlePlate", new Vector3(0f, 2.68f, -0.37f), new Vector3(2.2f, 0.34f, 0.08f), gold, false);
+            CreateBox(t, "TitleMark", new Vector3(0f, 2.68f, -0.32f), new Vector3(1.7f, 0.07f, 0.05f), highlight, false);
+            var displays = new GameObject[ArtifactCatalog.Count];
+            for (int i = 0; i < ArtifactCatalog.Count; i++)
+            {
+                float x = -2.45f + (i * 0.70f);
+                CreateBox(t, "Pedestal_" + i, new Vector3(x, 0.625f, 0.12f), new Vector3(0.5f, 0.75f, 0.5f), woodInner, false);
+                CreateBox(t, "PedestalCap_" + i, new Vector3(x, 1.0f, 0.12f), new Vector3(0.56f, 0.06f, 0.56f), wood, false);
+                CreateBox(t, "Plaque_" + i, new Vector3(x, 0.56f, 0.385f), new Vector3(0.36f, 0.14f, 0.03f), gold, false);
+                var display = new GameObject("ArtifactDisplay_" + i);
+                display.transform.SetParent(t, false);
+                display.transform.localPosition = new Vector3(x, 1.3f, 0.12f);
+                display.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+                display.transform.localScale = Vector3.one * 0.8f;
+                BuildArtifactModel(display.transform, i, materials);
+                display.SetActive(false);
+                displays[i] = display;
+            }
+
+            ArtifactStandView view = root.AddComponent<ArtifactStandView>();
+            view.Configure(displays);
+            return view;
+        }
+
+        private static NuggetView BuildNugget(Transform parent, string name, Vector3 floorContact, long goldDg, Dictionary<string, Material> materials, Dictionary<string, Material> palette)
+        {
+            float targetHeight = Mathf.Min(0.42f, 0.16f + ((goldDg - 25L) * 0.0016f));
             var nuggetObject = new GameObject(name);
             nuggetObject.transform.SetParent(parent, false);
-            nuggetObject.transform.position = worldPosition;
+            // Rest the gold rock ON the cave floor (its center is half the model height above the voxel floor).
+            nuggetObject.transform.position = floorContact + (Vector3.up * ((targetHeight * 0.5f) + 0.005f));
             SphereCollider sphere = nuggetObject.AddComponent<SphereCollider>();
             sphere.center = Vector3.zero;
-            sphere.radius = 0.26f;
+            sphere.radius = Mathf.Max(0.2f, (targetHeight * 0.5f) + 0.06f);
             NuggetView view = nuggetObject.AddComponent<NuggetView>();
             view.Configure(goldDg);
             view.ConfigureHighlight(materials["Highlight"]);
-            float targetHeight = Mathf.Min(0.42f, 0.16f + ((goldDg - 25L) * 0.0016f));
-            PlaceModel(nuggetObject.transform, QuaterniusModelFolder + "GoldRocks.obj", "GoldRocks_Visual", new Vector3(worldPosition.x, worldPosition.y - 0.11f, worldPosition.z), targetHeight, goldDg * 2.3f, palette, materials["Stone"]);
+            PlaceModel(nuggetObject.transform, QuaterniusModelFolder + "GoldRocks.obj", "GoldRocks_Visual", nuggetObject.transform.position, targetHeight, goldDg * 2.3f, palette, materials["Stone"]);
             return view;
         }
 
@@ -1442,7 +1580,6 @@ namespace GoldTon.Editor
             var models = new GameObject[ToolCatalog.ToolCount];
             models[(int)ToolId.Hands] = BuildHandsViewModel(pivot, m, layer);
             models[(int)ToolId.Pick] = BuildPickViewModel(pivot, m, layer);
-            models[(int)ToolId.Shovel] = BuildShovelViewModel(pivot, m, layer);
             models[(int)ToolId.Jackhammer] = BuildJackhammerViewModel(pivot, m, layer);
             models[(int)ToolId.Dynamite] = BuildDynamiteViewModel(pivot, m, layer);
             models[(int)ToolId.Drill] = BuildDrillViewModel(pivot, m, layer);
@@ -1512,18 +1649,6 @@ namespace GoldTon.Editor
             root.transform.localRotation = Quaternion.Inverse(pivotRotation) * cameraRotation;
             var palette = new Dictionary<string, Material> { { "Atlas", m["PickaxeWoodMat"] } };
             InstantiateLocalModel(root.transform, QuaterniusModelFolder + "PickaxeWood.obj", "PickaxeWood_Visual", 0.66f, palette, m["PickaxeWoodMat"], layer);
-            return FinishModel(root, layer);
-        }
-
-        private static GameObject BuildShovelViewModel(Transform pivot, Dictionary<string, Material> m, int layer)
-        {
-            // Quaternius «Shovel» (CC0, poly.pizza): D-grip, red shaft, steel spade. Held diagonally: blade low-left, shaft to the right hand.
-            GameObject root = NewModelRoot(pivot, "Shovel", new Vector3(-0.14f, 0.22f, 0.10f), new Vector3(4f, -20f, -68f));
-            var palette = new Dictionary<string, Material>
-            {
-                { "DarkWood", m["Wood"] }, { "Red", m["AccentRed"] }, { "Grey", m["Steel"] }
-            };
-            InstantiateLocalModel(root.transform, QuaterniusModelFolder + "Shovel.obj", "Shovel_Visual", 0.95f, palette, m["Steel"], layer);
             return FinishModel(root, layer);
         }
 

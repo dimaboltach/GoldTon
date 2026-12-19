@@ -10,19 +10,18 @@ using UnityEngine.InputSystem;
 namespace GoldTon.Player
 {
     /// <summary>
-    /// Gameplay input of the mountain game: tool slots 1-7, crown keys Q/F/R, hand pickups, digging tools
-    /// (pick / shovel / jackhammer / drill / cutter; RMB hold-and-release heavy swing for the pick) and dynamite charges.
+    /// Gameplay input of the mountain game: tool slots 1-6, crown keys Q/F/R, hand pickups, digging tools
+    /// (pick / jackhammer / drill / cutter; RMB hold-and-release heavy swing for the pick) and dynamite charges.
     /// Tick is driven by GameSession; HUD state is pushed as an event only when it changes.
     /// </summary>
     public sealed class PlayerTools : MonoBehaviour
     {
-        private const string MessageShovelLocked = "Лопата: купите улучшение «Лопата» в лавке торговца (E)";
         private const string MessageJackhammerLocked = "Отбойный молоток: купите улучшение в лавке торговца (E)";
-        private const string MessageDynamiteLocked = "Динамит: купите улучшение в лавке торговца (E)";
         private const string MessageDrillLocked = "Алмазный бур: купите улучшение в лавке торговца (E)";
         private const string MessageCutterLocked = "Плазменный резак: купите улучшение в лавке торговца (E)";
+        private const string MessageNoDynamiteCharges = "Динамит: купите заряд в лавке торговца (E) — 30 монет за штуку";
         private const string MessageChargePlaced = "Заряд установлен — отходите!";
-        private const string MessagePickAxe = "Возьмите инструмент (2–7)";
+        private const string MessagePickAxe = "Возьмите инструмент (2–6)";
         private const string MessageBackpackFull = "Рюкзак полон — отнесите руду к дробилке у лагеря (E)";
         private const float CrusherInteractRange = 3.4f;
         private const float TorchRange = 4.6f;
@@ -237,10 +236,31 @@ namespace GoldTon.Player
                 _walker.ActionSpeedMultiplier = 1f;
             }
 
-            if (_session.IsMenuOpen || _session.IsCutsceneActive)
+            if (_session.IsMenuOpen || _session.IsCutsceneActive || _session.IsChatInputActive)
             {
                 ResetTransient();
                 ReportIdle();
+                return;
+            }
+
+            if (_session.IsPouringCrusher)
+            {
+                // Standing still at the crusher while the backpack pours into its hopper; the walk is locked until done.
+                _nearCrusher = true;
+                _nearMerchant = false;
+                ClearAimHighlight();
+                CancelPickCharge();
+                _cycleTimer = 0f;
+                if (_walker != null)
+                {
+                    _walker.ActionSpeedMultiplier = 0f;
+                }
+
+                _draft.Reset();
+                _draft.IsRing = true;
+                _draft.RingProgress = _session.CrusherPourProgress;
+                _draft.SetSimpleRow(new HudHintRow(HudHintSegment.PlainText("Засыпаю руду в корзину… стойте на месте")));
+                Report();
                 return;
             }
 
@@ -288,7 +308,7 @@ namespace GoldTon.Player
             TickMerchant();
             if (_session.SelectedTool != ToolId.Hands && (aim.Nugget != null || aim.Artifact != null))
             {
-                // Feedback 20.12.2026: finding/nugget aimed at with a tool was silent ("выберите 2–7") — tell the
+                // Feedback 20.12.2026: finding/nugget aimed at with a tool was silent ("выберите 2–6") — tell the
                 // player explicitly to take it with bare hands (slot 1) and highlight the pickup itself.
                 _pickupTarget = null;
                 _pickupProgressSeconds = 0f;
@@ -322,9 +342,6 @@ namespace GoldTon.Player
                     break;
                 case ToolId.Pick:
                     TickDigging(aim, deltaTime, ToolId.Pick);
-                    break;
-                case ToolId.Shovel:
-                    TickDigging(aim, deltaTime, ToolId.Shovel);
                     break;
                 case ToolId.Jackhammer:
                     TickDigging(aim, deltaTime, ToolId.Jackhammer);
@@ -465,9 +482,9 @@ namespace GoldTon.Player
             }
 
             _nearCrusher = true;
-            if (_interactAction != null && _interactAction.WasPressedThisFrame() && !_session.IsCrushing)
+            if (_interactAction != null && _interactAction.WasPressedThisFrame() && !_session.IsCrushing && !_session.IsPouringCrusher)
             {
-                _session.TryStartCrushing();
+                _session.TryStartPouring();
             }
         }
 
@@ -594,12 +611,11 @@ namespace GoldTon.Player
                 _draft.IsRing = true;
                 _draft.RingProgress = _session.CrushProgress;
                 int pending = Mathf.Max(1, _session.CrushPendingCount);
-                int processed = Mathf.Clamp(pending - _session.BackpackCount, 0, pending);
-                _draft.SetSimpleRow(new HudHintRow(HudHintSegment.PlainText($"Дробилка перерабатывает руду… {processed} / {pending} шт.")));
+                _draft.SetSimpleRow(new HudHintRow(HudHintSegment.PlainText($"Дробилка перерабатывает руду… {pending} шт. · можно уходить")));
             }
             else if (_session.BackpackCount > 0)
             {
-                _draft.SetSimpleRow(new HudHintRow(HudHintSegment.KeyText("E", $"переработать руду ({_session.BackpackCount} шт.)")));
+                _draft.SetSimpleRow(new HudHintRow(HudHintSegment.KeyText("E", $"засыпать руду в корзину ({_session.BackpackCount} шт.)")));
             }
             else
             {
@@ -747,9 +763,7 @@ namespace GoldTon.Player
 
             switch (tool)
             {
-                case ToolId.Shovel: _session.Notify(MessageShovelLocked); break;
                 case ToolId.Jackhammer: _session.Notify(MessageJackhammerLocked); break;
-                case ToolId.Dynamite: _session.Notify(MessageDynamiteLocked); break;
                 case ToolId.Drill: _session.Notify(MessageDrillLocked); break;
                 case ToolId.Cutter: _session.Notify(MessageCutterLocked); break;
             }
@@ -1013,9 +1027,6 @@ namespace GoldTon.Player
                         }
 
                         break;
-                    case ToolId.Shovel:
-                        _draft.SetSimpleRow(new HudHintRow(HudHintSegment.KeyText("ЛКМ", "копать")));
-                        break;
                     case ToolId.Jackhammer:
                         _draft.SetSimpleRow(new HudHintRow(HudHintSegment.KeyText("ЛКМ", "долбить")));
                         break;
@@ -1201,6 +1212,12 @@ namespace GoldTon.Player
                 return;
             }
 
+            if (_session.DynamiteCharges <= 0)
+            {
+                _draft.SetWarningRow(MessageNoDynamiteCharges);
+                return;
+            }
+
             if (_session.IsBackpackFull)
             {
                 _draft.SetWarningRow(_session.IsCrushing ? "Рюкзак полон — руда уже перерабатывается" : MessageBackpackFull);
@@ -1212,12 +1229,19 @@ namespace GoldTon.Player
                 return;
             }
 
-            _draft.SetSimpleRow(new HudHintRow(HudHintSegment.KeyText("ЛКМ", "заложить заряд динамита")));
+            _draft.SetSimpleRow(new HudHintRow(HudHintSegment.KeyText("ЛКМ", $"заложить заряд динамита (осталось: {_session.DynamiteCharges} шт.)")));
             if (_primaryAction.WasPressedThisFrame())
             {
-                Vector3 position = aim.HitPoint + (aim.HitNormal * 0.12f);
+                if (!_session.ConsumeDynamiteCharge())
+                {
+                    _draft.SetWarningRow(MessageNoDynamiteCharges);
+                    return;
+                }
+
+                Vector3 normal = aim.HitNormal.sqrMagnitude < 0.0001f ? Vector3.up : aim.HitNormal.normalized;
+                Vector3 position = aim.HitPoint + (normal * 0.045f);
                 _chargePosition = position;
-                _chargeObject = _session.SpawnDynamiteCharge(position);
+                _chargeObject = _session.SpawnDynamiteCharge(position, normal);
                 _pendingFuse = ToolCatalog.DynamiteFuseSeconds;
                 _session.NotifyToolFirstUse(ToolId.Dynamite);
                 _draft.IsRing = true;

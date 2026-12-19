@@ -149,6 +149,28 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_net.PlayerCount, Is.EqualTo(2), "Host counts itself and one client.");
             Assert.That(_net.Status, Does.Contain("игроков: 2"));
 
+            // Nickname (v2.23): the client sets its name; host learns it and broadcasts PNAME + a connect feed line.
+            _writer.WriteLine("NICK|Вася");
+            string pnameLine = null;
+            string joinFeedLine = null;
+            deadline = Time.realtimeSinceStartup + 4f;
+            while (Time.realtimeSinceStartup < deadline && (pnameLine == null || joinFeedLine == null))
+            {
+                while (_lines.TryDequeue(out string line))
+                {
+                    if (line.StartsWith("PNAME|1|")) pnameLine = line;
+                    else if (line.StartsWith("FEED|")) joinFeedLine = line;
+                }
+
+                yield return null;
+            }
+
+            Assert.That(pnameLine, Is.EqualTo("PNAME|1|Вася"), "The host broadcasts the client's nickname to everyone.");
+            Assert.That(joinFeedLine, Is.EqualTo("FEED|Вася подключился"), "Connect events are broadcast as FEED lines.");
+            var roster = _net.GetPlayers();
+            Assert.That(roster.Count, Is.EqualTo(2), "The co-op roster lists host and client.");
+            Assert.That(roster.Exists(p => p.Name == "Вася" && !p.IsHost), Is.True, "The roster contains the client's nickname.");
+
             // Client announces its miner: the host spawns a visible remote player at that position.
             _writer.WriteLine("P|1|-2.000|0.060|-20.000|45.0|10.0|2|0.50");
             deadline = Time.realtimeSinceStartup + 4f;
@@ -170,14 +192,50 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(Vector3.Distance(remote.transform.position, new Vector3(-2f, 0.06f, -20f)), Is.LessThan(0.6f), "The remote avatar moves toward the position sent by the client.");
             Transform toolAnchor = remote.transform.Find("RightArmPivot/Tool");
             Assert.That(toolAnchor, Is.Not.Null, "Remote avatar has a tool anchor in the right hand.");
-            Assert.That(toolAnchor.Find("Shovel"), Is.Not.Null);
-            Assert.That(toolAnchor.Find("Shovel").gameObject.activeSelf, Is.True, "The tool the remote player selected (shovel, ToolId 2) is shown in their hand.");
+            Assert.That(toolAnchor.Find("Jackhammer"), Is.Not.Null);
+            Assert.That(toolAnchor.Find("Shovel"), Is.Null, "The shovel was removed in v2.23.");
+            Assert.That(toolAnchor.Find("Jackhammer").gameObject.activeSelf, Is.True, "The tool the remote player selected (jackhammer, ToolId 2) is shown in their hand.");
             Assert.That(toolAnchor.Find("Pick").gameObject.activeSelf, Is.False, "A different tool model is hidden.");
             _writer.WriteLine("P|1|-1.000|0.060|-19.000|90.0|0.0|1|0.00");
             yield return new WaitForSeconds(0.35f);
             Assert.That(remote.transform.position.x, Is.GreaterThan(before.x - 0.05f), "Avatar follows the client's updates.");
             Assert.That(toolAnchor.Find("Pick").gameObject.activeSelf, Is.True, "Switching the remote player to the pick shows the pickaxe in their hand.");
-            Assert.That(toolAnchor.Find("Shovel").gameObject.activeSelf, Is.False);
+            Assert.That(toolAnchor.Find("Jackhammer").gameObject.activeSelf, Is.False);
+            var nameplates = new System.Collections.Generic.List<NetworkSession.RemoteAvatarInfo>();
+            _net.GetRemoteAvatars(nameplates);
+            Assert.That(nameplates.Count, Is.EqualTo(1));
+            Assert.That(nameplates[0].Name, Is.EqualTo("Вася"), "The remote avatar carries the nickname for the nameplate above its head.");
+
+            // Chat: host messages go to every client with the host's nickname; client messages are relayed with the client's name.
+            string hostNick = _net.Nickname;
+            _session.SendChatMessage("Привет всем");
+            string hostChatLine = null;
+            deadline = Time.realtimeSinceStartup + 3f;
+            while (Time.realtimeSinceStartup < deadline && hostChatLine == null)
+            {
+                while (_lines.TryDequeue(out string line))
+                {
+                    if (line.StartsWith("CHAT|0|")) hostChatLine = line;
+                }
+
+                yield return null;
+            }
+
+            Assert.That(hostChatLine, Is.EqualTo("CHAT|0|" + hostNick + "|Привет всем"), "Host chat is broadcast with the host's nickname.");
+            _writer.WriteLine("CHAT|Привет от Васи");
+            string clientChatLine = null;
+            deadline = Time.realtimeSinceStartup + 3f;
+            while (Time.realtimeSinceStartup < deadline && clientChatLine == null)
+            {
+                while (_lines.TryDequeue(out string line))
+                {
+                    if (line.StartsWith("CHAT|1|")) clientChatLine = line;
+                }
+
+                yield return null;
+            }
+
+            Assert.That(clientChatLine, Is.EqualTo("CHAT|1|Вася|Привет от Васи"), "Client chat is relayed to everyone with the sender's nickname.");
 
             // The client asks the host to dig at the mountain slope. The host applies the strike to its authoritative grid
             // and broadcasts the deterministic DIG event back, so every peer carves the same voxels.
@@ -361,7 +419,7 @@ namespace GoldTon.Tests.PlayMode
             }
 
             Assert.That(dynamiteLine, Is.Not.Null, "The host broadcasts DYNAMITE so clients see the placed charge.");
-            Assert.That(dynamiteLine, Is.EqualTo("DYNAMITE|3.000|1.000|-5.000"));
+            Assert.That(dynamiteLine, Is.EqualTo("DYNAMITE|3.000|1.000|-5.000|0.000|1.000|0.000"), "DYNAMITE also carries the surface normal so the bundle lies on the surface for everyone.");
             UnityEngine.Object.Destroy(hostCharge);
 
             // Shared torches and ladders: a client's placement request spawns on the host and is broadcast to every peer.
@@ -457,16 +515,52 @@ namespace GoldTon.Tests.PlayMode
 
             Assert.That(gotCloudyBroadcast, Is.True, "The changed global weather is broadcast to every client.");
 
+            // God's mid-game visit and mountain restore are global: GODVISIT opens the screen on clients, MOUNTAINRESTORE rebuilds the mountain.
+            Assert.That(_session.TryCollectArtifact(_session.Artifacts[0]), Is.True, "Collect finding 0 before the God restore.");
+            _session.QaTriggerGodVisit();
+            string godVisitLine = null;
+            deadline = Time.realtimeSinceStartup + 4f;
+            while (Time.realtimeSinceStartup < deadline && godVisitLine == null)
+            {
+                while (_lines.TryDequeue(out string line))
+                {
+                    if (line == "GODVISIT") godVisitLine = line;
+                }
+
+                yield return null;
+            }
+
+            Assert.That(godVisitLine, Is.EqualTo("GODVISIT"), "The host announces God's visit to every client.");
+            Assert.That(_session.CompleteGodRestore(), Is.True, "Host accepts God's restore.");
+            string restoreLine = null;
+            deadline = Time.realtimeSinceStartup + 4f;
+            while (Time.realtimeSinceStartup < deadline && restoreLine == null)
+            {
+                while (_lines.TryDequeue(out string line))
+                {
+                    if (line.StartsWith("MOUNTAINRESTORE|")) restoreLine = line;
+                }
+
+                yield return null;
+            }
+
+            Assert.That(restoreLine, Is.Not.Null, "The host broadcasts MOUNTAINRESTORE so clients rebuild the fresh mountain too.");
+            Assert.That(restoreLine.StartsWith("MOUNTAINRESTORE|" + MountainGrid.DefaultSeed + "|0"), Is.True);
+            Assert.That(_session.Artifacts[0].IsCollected, Is.True, "Collected findings stay collected after the God restore.");
+
             // The client leaves: host removes the peer and its avatar, and can host again later.
+            string leaveFeedLocal = null;
+            _session.CoopFeedReceived += text => { if (text == "Вася отключился") leaveFeedLocal = text; };
             _writer.Dispose();
             _reader.Dispose();
             _tcp.Close();
             deadline = Time.realtimeSinceStartup + 5f;
-            while (Time.realtimeSinceStartup < deadline && (_net.PlayerCount > 1 || _net.RemoteAvatarCount > 0))
+            while (Time.realtimeSinceStartup < deadline && (_net.PlayerCount > 1 || _net.RemoteAvatarCount > 0 || leaveFeedLocal == null))
             {
                 yield return null;
             }
 
+            Assert.That(leaveFeedLocal, Is.EqualTo("Вася отключился"), "The host shows a disconnect feed line for the leaving player.");
             Assert.That(_net.PlayerCount, Is.EqualTo(1), "Disconnected peer is removed from the player count.");
             Assert.That(_net.RemoteAvatarCount, Is.EqualTo(0), "The remote miner disappears when the friend leaves.");
             yield return null;
@@ -487,11 +581,12 @@ namespace GoldTon.Tests.PlayMode
                 "123450", "6789", "450000", "37", "1234", "2600", "7", "6", "2", "1000", "3", "7",
                 "42", "12345", "3", "1", "2", "25", "6", "0"
             };
-            // 14 upgrade cards: pick = 2, shovel = 1, sense = 1 (card 10), jump = 0, run = 0.
-            fields.AddRange(new[] { "2", "1", "0", "0", "0", "0", "0", "0", "0", "0", "1", "0", "0", "0" });
+            // 14 upgrade cards (v2.23 layout): pick = 2, jackhammer = 1, jump = 0, run = 0.
+            fields.AddRange(new[] { "2", "1", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "1" });
             // 15 skill ranks: Хват = 1, crown of the «Руки» branch (index 4) = 1.
             fields.AddRange(new[] { "1", "0", "0", "0", "1", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0" });
             fields.AddRange(new[] { "1", "0", "0" }); // godRestored, finaleSeen, crushing
+            fields.AddRange(new[] { "4", "1", "0" }); // dynamiteCharges, artifactMask (finding 0), nuggetMask
             string payload = string.Join("|", fields);
             // Client's own backpack must stay local (the host's STATE backpack fields 37/1234 are ignored).
             _session.QaAddOre(4, 500L);
@@ -503,8 +598,11 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.BackpackGoldDg, Is.EqualTo(500L), "The client's own backpack ore value stays local.");
             Assert.That(_session.Progression.Level, Is.EqualTo(7));
             Assert.That(_session.Progression.GetUpgradeLevel(0), Is.EqualTo(2));
-            Assert.That(_session.Progression.GetUpgradeLevel(10), Is.EqualTo(1));
-            Assert.That(_session.Progression.GetUpgradeLevel(13), Is.EqualTo(0), "14-card layout: the run card index stays aligned.");
+            Assert.That(_session.Progression.GetUpgradeLevel(1), Is.EqualTo(1));
+            Assert.That(_session.Progression.GetUpgradeLevel(13), Is.EqualTo(1), "14-card layout: the sense card index stays aligned.");
+            Assert.That(_session.DynamiteCharges, Is.EqualTo(4), "Shared dynamite charges are mirrored from the host.");
+            Assert.That(_session.Artifacts[0].IsCollected, Is.True, "Shared collected findings are mirrored from the host.");
+            Assert.That(_session.Progression.PickPowerBp, Is.EqualTo(2800), "Finding 0 adds +8 % pick power on top of the 2 pick card levels.");
             Assert.That(_session.Progression.GetSkillRank(4), Is.EqualTo(1), "Crown learned on the host is mirrored on the client (skills parsed after 14 upgrade cards).");
             Assert.That(_session.GodRestored, Is.True, "Flags are parsed after 14 upgrade cards and 15 skills.");
             Assert.That(_session.FinaleSeen, Is.False);
