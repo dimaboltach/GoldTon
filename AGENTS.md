@@ -268,6 +268,14 @@ project-specific instruction wins; call out the override when it matters.
   материалы `MatFlowerYellow/White/Purple/Red`, `MaterialCount = 20`, `BackdropMaterials` + ColorYellow/EyeWhite/
   ColorPurple/ColorRed) и 420 кустов (`MatFoliageDark/Light/Fall`, 2–3 икосаэдровых клубка). EditMode 25/25,
   PlayMode 21/21; Release/Pilot v2.13.2; скриншоты `v13-2-*.png`.
+- **«Сердце горы» v2.14 (19.12.2026):** карта «Руки» → **«Ловкие руки»** (id `hands`, 14 монет, 5 ур.):
+  ур. 1 включает автоподбор (магнит) самородков и находок в радиусе 2,2 м (+0,4 м/ур. → 3,8 м), +10 % к золоту
+  самородков и кристаллов за ур. (`HandsAutoPickupBaseMeters/StepMeters`, `HandsAutoPickupRadiusMeters`,
+  `NuggetCrystalGoldBp += hands*1000`; `PickupRadiusBp/SpeedBp` только от навыков); `PlayerTools.TickMagnet` +
+  `MagnetReachable` (луч от груди, только открытый воздух) → `TryCollectNugget/TryCollectArtifact`; тексты
+  `DescribeUpgradeEffect(6, …)` и «Справочник» обновлены; `NetworkSession.AddPart` — `DestroyImmediate(collider)`
+  (фикс флейка кооп-теста). EditMode 25/25, PlayMode 21/21; Release/Pilot v2.14.0; архив
+  `Builds/GoldTon-v2.14.0-win64.zip`.
 - **Открытые вопросы к человеку:** принять пивот и допущения (размеры горы и
   баланс ≈160 кг, 10 целей, 11 карточек, формулировки «Фонарь»/«Крепкая
   обувь», езда по пещерам, звуки прежние); что дальше — визуальный/звуковой

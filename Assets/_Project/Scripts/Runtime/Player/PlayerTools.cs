@@ -213,6 +213,7 @@ namespace GoldTon.Player
             HandleHotkeys(deltaTime);
             TickCrusher();
             TickMerchant();
+            TickMagnet();
 
             if (_session.SelectedTool == ToolId.Dynamite)
             {
@@ -248,6 +249,92 @@ namespace GoldTon.Player
 
             ApplyCrusherHint();
             Report();
+        }
+
+        /// <summary>
+        /// «Ловкие руки» card (feedback 19.12.2026): nuggets and findings within the card's magnet radius are collected
+        /// automatically — no aiming and no holding LMB. Only items reachable in open air are pulled (not through solid
+        /// rock), and only while the player is in control (not in menus/cutscenes, which Tick already filters out).
+        /// </summary>
+        private void TickMagnet()
+        {
+            if (_session == null || _walker == null)
+            {
+                return;
+            }
+
+            float radius = _session.Progression.HandsAutoPickupRadiusMeters;
+            if (radius <= 0f)
+            {
+                return;
+            }
+
+            Vector3 origin = _walker.transform.position;
+            Vector3 chest = origin + (Vector3.up * 1.15f);
+            float radiusSq = radius * radius;
+
+            NuggetView[] nuggets = _session.Nuggets;
+            for (int i = 0; i < nuggets.Length; i++)
+            {
+                NuggetView nugget = nuggets[i];
+                if (nugget == null || nugget.IsCollected || !nugget.isActiveAndEnabled)
+                {
+                    continue;
+                }
+
+                Vector3 pos = nugget.transform.position;
+                Vector3 to = pos - origin;
+                if ((to.x * to.x) + (to.z * to.z) > radiusSq || Mathf.Abs(to.y) > 2.6f)
+                {
+                    continue;
+                }
+
+                if (MagnetReachable(chest, pos))
+                {
+                    _session.TryCollectNugget(nugget);
+                }
+            }
+
+            ArtifactView[] artifacts = _session.Artifacts;
+            for (int i = 0; i < artifacts.Length; i++)
+            {
+                ArtifactView artifact = artifacts[i];
+                if (artifact == null || artifact.IsCollected || !artifact.isActiveAndEnabled)
+                {
+                    continue;
+                }
+
+                Vector3 pos = artifact.transform.position;
+                Vector3 to = pos - origin;
+                if ((to.x * to.x) + (to.z * to.z) > radiusSq || Mathf.Abs(to.y) > 2.6f)
+                {
+                    continue;
+                }
+
+                if (MagnetReachable(chest, pos))
+                {
+                    _session.TryCollectArtifact(artifact);
+                }
+            }
+        }
+
+        private static bool MagnetReachable(Vector3 from, Vector3 targetPos)
+        {
+            Vector3 dir = targetPos - from;
+            float dist = dir.magnitude;
+            if (dist < 0.05f)
+            {
+                return true;
+            }
+
+            dir /= dist;
+            if (!Physics.Raycast(from, dir, out RaycastHit hit, dist, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            {
+                return true;
+            }
+
+            // Clear line of sight: the first thing hit is the pickup itself (nugget / finding collider).
+            return hit.collider.GetComponentInParent<NuggetView>() != null || hit.collider.GetComponentInParent<ArtifactView>() != null;
         }
 
         private void TickMerchant()

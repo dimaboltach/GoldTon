@@ -897,7 +897,9 @@ namespace GoldTon.Network
             Collider collider = part.GetComponent<Collider>();
             if (collider != null)
             {
-                Destroy(collider);
+                // DestroyImmediate (not deferred Destroy): the remote-miner part must never exist with a collider for
+                // even a single frame, otherwise it could block a digging raycast on the frame it spawns.
+                DestroyImmediate(collider);
             }
 
             part.layer = LayerMask.NameToLayer("Ignore Raycast");

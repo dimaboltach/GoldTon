@@ -106,7 +106,7 @@ namespace GoldTon.Progression
             new UpgradeDef(3, "dynamite", "Динамит", UpgradeTab.Tools, "card-icon--tool-dynamite", "Взрыв: сразу большой объём породы"),
             new UpgradeDef(4, "drill", "Бур", UpgradeTab.Tools, "card-icon--tool-drill", "Жилы и кристаллы: быстро и точно"),
             new UpgradeDef(5, "cutter", "Резак", UpgradeTab.Tools, "card-icon--tool-cutter", "Гранит, базальт и Сердце горы"),
-            new UpgradeDef(6, "hands", "Руки", UpgradeTab.Tools, "card-icon--tool-hands", "Подбор находок и самородков"),
+            new UpgradeDef(6, "hands", "Ловкие руки", UpgradeTab.Tools, "card-icon--tool-hands", "Автоподбор самородков и находок; золото из них"),
             new UpgradeDef(7, "lamp", "Фонарь", UpgradeTab.Mechanization, "card-icon--miner", "Шире чутьё к жилам, больше золота из жил"),
             new UpgradeDef(8, "boots", "Крепкая обувь", UpgradeTab.Mechanization, "card-icon--beach", "Быстрее ходьба, легче тяжёлые инструменты"),
             new UpgradeDef(9, "luck", "Старательская жилка", UpgradeTab.Washing, "card-icon--gold", "Больше золота из любой породы"),
@@ -213,6 +213,23 @@ namespace GoldTon.Progression
 
         public float PickupRadiusMeters => _balance.NuggetPickupRadiusMeters * (1f + (PickupRadiusBp / 10000f));
         public float PickupSeconds => EconomyRules.CalculateDurationSeconds(_balance.NuggetPickupSeconds, PickupSpeedBp);
+
+        /// <summary>Level of the «Ловкие руки» card (0 = magnet off).</summary>
+        public int HandsAutoPickupLevel => _upgradeLevels[6];
+
+        /// <summary>Base magnet radius of «Ловкие руки» at card level 1 (metres).</summary>
+        public const float HandsAutoPickupBaseMeters = 2.2f;
+
+        /// <summary>Extra magnet radius per «Ловкие руки» level above the first (metres).</summary>
+        public const float HandsAutoPickupStepMeters = 0.4f;
+
+        /// <summary>
+        /// Magnet radius of «Ловкие руки»: 0 when the card is not bought; 2,2 m at level 1 plus 0,4 m per extra level
+        /// (up to 3,8 m at level 5). Nuggets and findings inside it are collected automatically without aiming/LMB.
+        /// </summary>
+        public float HandsAutoPickupRadiusMeters => _upgradeLevels[6] <= 0
+            ? 0f
+            : HandsAutoPickupBaseMeters + ((_upgradeLevels[6] - 1) * HandsAutoPickupStepMeters);
         public float WalkSpeedMultiplier => 1f + (WalkSpeedBp / 10000f);
         public int HoldDurationBonusBp => _skillRanks[12] * 800;
 
@@ -393,7 +410,15 @@ namespace GoldTon.Progression
                 case 3: return level <= 0 ? "базовый радиус взрыва и перезарядка" : $"+{10 * next} % к радиусу взрыва, −{8 * next} % к перезарядке";
                 case 4: return level <= 0 ? "базовая скорость и сила бура" : $"+{8 * next} % к скорости бурения, +{6 * next} % к силе";
                 case 5: return level <= 0 ? "базовая скорость и радиус резака" : $"+{8 * next} % к скорости, +{6 * next} % к радиусу";
-                case 6: return level <= 0 ? "базовый радиус и скорость подбора" : $"+{10 * next} % к радиусу, +{8 * next} % к скорости подбора";
+                case 6:
+                    if (level <= 0)
+                    {
+                        return "автоподбор самородков и находок выключен";
+                    }
+
+                    float radiusMeters = HandsAutoPickupBaseMeters + ((next - 1) * HandsAutoPickupStepMeters);
+                    int tenths = (int)((radiusMeters * 10f) + 0.5f);
+                    return $"автоподбор в радиусе {tenths / 10},{tenths % 10} м · +{10 * next} % к золоту самородков и кристаллов";
                 case 7: return level <= 0 ? "базовое чутьё к жилам и кристаллам" : $"+{10 * next} % к радиусу чутья, +{6 * next} % к золоту жил, кристаллов и Сердца";
                 case 8: return level <= 0 ? "обычная скорость ходьбы и полный вес инструментов" : $"+{6 * next} % к скорости ходьбы, −{Math.Min(100, 15 * next)} % к тяжести инструментов";
                 case 9: return level <= 0 ? "золото из породы без бонуса" : $"+{6 * next} % ко всему добытому золоту";
@@ -647,14 +672,16 @@ namespace GoldTon.Progression
             int fastHands = _skillRanks[11];
             int courage = _skillRanks[13];
 
-            PickupRadiusBp = (hands * 1000) + (grip * 1200);
-            PickupSpeedBp = (hands * 800) + (grip * 800) + (fastHands * 1000);
+            // «Ловкие руки» no longer tweak the manual pickup radius/speed (that felt pointless): the card now
+            // enables automatic magnet pickup (HandsAutoPickupRadiusMeters) and boosts gold from nuggets & crystals.
+            PickupRadiusBp = grip * 1200;
+            PickupSpeedBp = (grip * 800) + (fastHands * 1000);
             DigRadiusBp = wide * 500;
             ToolSpeedSkillBp = swing * 800;
             ToolPowerSkillBp = swing * 600;
             RockGoldBp = (careful * 200) + (luck * 600) + (courage * 200);
             VeinGoldBp = lamp * 600;
-            NuggetCrystalGoldBp = (sense * 1000) + (luckSkill * 800) + (courage * 200);
+            NuggetCrystalGoldBp = (sense * 1000) + (luckSkill * 800) + (courage * 200) + (hands * 1000);
             WalkSpeedBp = (lightStep * 300) + (boots * 600);
             HeavyPenaltyReductionBp = boots * 1500;
             XpBonusBp = savvy * 1000;
