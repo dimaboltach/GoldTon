@@ -65,6 +65,8 @@ namespace GoldTon.Editor
         private static readonly Vector3 CrusherPosition = new Vector3(-4.5f, 0f, -27.5f);
         private static readonly Vector3 TruckParkedPosition = new Vector3(0.6f, 0f, -29.2f);
         private static readonly Vector3 TruckExitPosition = new Vector3(0.6f, 0f, -46f);
+        // Standalone style pavilion in the camp (v2.26): independent from the co-op window, E opens character customization.
+        private static readonly Vector3 StylePavilionPosition = new Vector3(4.8f, 0f, -23.2f);
 
         private static Vector3 WorldPos(float x, float z)
         {
@@ -95,7 +97,7 @@ namespace GoldTon.Editor
 
             PlayerSettings.productName = "Сердце горы";
             PlayerSettings.companyName = "GoldTon";
-            PlayerSettings.bundleVersion = "2.25.0";
+            PlayerSettings.bundleVersion = "2.26.0";
 
             BalanceConfig balance = EnsureBalanceConfig();
             Dictionary<string, Material> materials = EnsureMaterials();
@@ -168,6 +170,8 @@ namespace GoldTon.Editor
             session.ConfigureStory(village);
             ArtifactStandView artifactStand = BuildArtifactStand(environment, materials);
             session.ConfigureArtifactStand(artifactStand);
+            BuildStylePavilion(environment, materials);
+            session.ConfigureStylePavilion(StylePavilionPosition);
             BuildMerchant(environment, materials, session);
             sessionObject.AddComponent<PilotPerfProbe>();
             viewTools.Configure(session, pickPivot, toolModels);
@@ -1314,6 +1318,107 @@ namespace GoldTon.Editor
             ArtifactStandView view = root.AddComponent<ArtifactStandView>();
             view.Configure(displays);
             return view;
+        }
+
+        /// <summary>
+        /// v2.26: standalone «Павильон стиля» in the camp (east of the spawn, between the artifact stand and the yard
+        /// road) — an open purple-roofed gazebo with gold trim, a big mirror, a mannequin in a red hat, folded clothes
+        /// and glowing lanterns. Walking up shows «E — сменить внешность»; E opens the character customization screen.
+        /// </summary>
+        private static void BuildStylePavilion(Transform parent, Dictionary<string, Material> materials)
+        {
+            var root = new GameObject("StylePavilion").transform;
+            root.SetParent(parent, false);
+            root.position = StylePavilionPosition;
+            Vector3 toSpawn = SpawnPosition - StylePavilionPosition;
+            toSpawn.y = 0f;
+            if (toSpawn.sqrMagnitude > 0.01f)
+            {
+                root.rotation = Quaternion.LookRotation(toSpawn.normalized, Vector3.up);
+            }
+
+            Material wood = materials["Wood"];
+            Material woodDark = materials["WoodDark"];
+            Material woodInner = materials["WoodInner"];
+            Material purple = materials["ColorPurple"];
+            Material yellow = materials["ColorYellow"];
+            Material tan = materials["ColorTan"];
+            Material gold = materials["Gold"];
+            Material highlight = materials["Highlight"];
+            Material iron = materials["Iron"];
+            Material accent = materials["AccentRed"];
+            Material glow = materials["EmissionSpark"];
+            Material dirt = materials["PathDirt"];
+
+            // Dirt pad, wooden platform and gold front trim.
+            CreateBox(root, "Pad", new Vector3(0f, 0.004f, 0f), new Vector3(5.8f, 0.008f, 4.4f), dirt, false);
+            CreateBox(root, "Platform", new Vector3(0f, 0.09f, 0f), new Vector3(4.0f, 0.18f, 3.0f), wood, false);
+            CreateBox(root, "PlatformTrim", new Vector3(0f, 0.19f, 1.48f), new Vector3(4.08f, 0.06f, 0.12f), gold, false);
+
+            // Four corner posts.
+            float px = 1.78f;
+            float pz = 1.28f;
+            CreateBox(root, "PostFL", new Vector3(-px, 1.58f, pz), new Vector3(0.16f, 3.0f, 0.16f), woodDark, false);
+            CreateBox(root, "PostFR", new Vector3(px, 1.58f, pz), new Vector3(0.16f, 3.0f, 0.16f), woodDark, false);
+            CreateBox(root, "PostBL", new Vector3(-px, 1.58f, -pz), new Vector3(0.16f, 3.0f, 0.16f), woodDark, false);
+            CreateBox(root, "PostBR", new Vector3(px, 1.58f, -pz), new Vector3(0.16f, 3.0f, 0.16f), woodDark, false);
+
+            // Purple backdrop curtains with gold trim; side curtains are pulled back with gold ties.
+            CreateBox(root, "BackCurtain", new Vector3(0f, 1.56f, -pz + 0.06f), new Vector3(3.45f, 2.65f, 0.08f), purple, false);
+            CreateBox(root, "BackTrimTop", new Vector3(0f, 2.86f, -pz + 0.11f), new Vector3(3.5f, 0.14f, 0.08f), gold, false);
+            CreateBox(root, "BackTrimBottom", new Vector3(0f, 0.28f, -pz + 0.11f), new Vector3(3.5f, 0.12f, 0.08f), gold, false);
+            CreateBox(root, "SideCurtainL", new Vector3(-px + 0.1f, 1.56f, -0.88f), new Vector3(0.08f, 2.65f, 0.62f), purple, false);
+            CreateBox(root, "SideCurtainR", new Vector3(px - 0.1f, 1.56f, -0.88f), new Vector3(0.08f, 2.65f, 0.62f), purple, false);
+            CreateBox(root, "SideTieL", new Vector3(-px + 0.1f, 1.42f, -0.7f), new Vector3(0.12f, 0.12f, 0.42f), gold, false);
+            CreateBox(root, "SideTieR", new Vector3(px - 0.1f, 1.42f, -0.7f), new Vector3(0.12f, 0.12f, 0.42f), gold, false);
+
+            // Tall gold-framed mirror on the left half of the back curtain with two glints.
+            CreateBox(root, "MirrorFrame", new Vector3(-0.72f, 1.62f, -1.19f), new Vector3(1.12f, 2.08f, 0.1f), gold, false);
+            CreateBox(root, "MirrorGlass", new Vector3(-0.72f, 1.62f, -1.125f), new Vector3(0.9f, 1.86f, 0.035f), iron, false);
+            CreateBox(root, "MirrorGlintA", new Vector3(-0.95f, 2.02f, -1.095f), new Vector3(0.46f, 0.055f, 0.025f), highlight, false, Quaternion.Euler(0f, 0f, -32f));
+            CreateBox(root, "MirrorGlintB", new Vector3(-1.02f, 1.86f, -1.095f), new Vector3(0.2f, 0.04f, 0.025f), highlight, false, Quaternion.Euler(0f, 0f, -32f));
+
+            // Style mannequin on the right: stand, tan torso, red scarf, wooden head and a big red hat with a gold band.
+            CreateBox(root, "MannequinBase", new Vector3(0.92f, 0.25f, -0.82f), new Vector3(0.46f, 0.08f, 0.46f), woodDark, false);
+            CreateBox(root, "MannequinPole", new Vector3(0.92f, 0.78f, -0.82f), new Vector3(0.08f, 1.08f, 0.08f), woodDark, false);
+            CreateBox(root, "MannequinTorso", new Vector3(0.92f, 1.45f, -0.82f), new Vector3(0.46f, 0.62f, 0.28f), tan, false);
+            CreateBox(root, "MannequinScarf", new Vector3(0.92f, 1.72f, -0.82f), new Vector3(0.5f, 0.09f, 0.31f), accent, false);
+            CreateBox(root, "MannequinHead", new Vector3(0.92f, 1.92f, -0.82f), new Vector3(0.28f, 0.28f, 0.28f), woodInner, false);
+            CreateBox(root, "HatBrim", new Vector3(0.92f, 2.09f, -0.82f), new Vector3(0.58f, 0.045f, 0.58f), accent, false);
+            CreateBox(root, "HatCrown", new Vector3(0.92f, 2.19f, -0.82f), new Vector3(0.32f, 0.17f, 0.32f), accent, false);
+            CreateBox(root, "HatBand", new Vector3(0.92f, 2.125f, -0.82f), new Vector3(0.335f, 0.045f, 0.335f), gold, false);
+
+            // Accessory crate with folded clothes (left front).
+            CreateBox(root, "StyleCrate", new Vector3(-1.35f, 0.42f, 0.55f), new Vector3(0.56f, 0.48f, 0.56f), woodInner, false);
+            CreateBox(root, "StyleClothPurple", new Vector3(-1.35f, 0.72f, 0.55f), new Vector3(0.46f, 0.14f, 0.46f), purple, false);
+            CreateBox(root, "StyleClothYellow", new Vector3(-1.36f, 0.83f, 0.55f), new Vector3(0.36f, 0.1f, 0.36f), yellow, false);
+
+            // Front beam, hanging gold sign with a hat + sparkle emblem, and glowing lanterns on the front posts.
+            CreateBox(root, "FrontBeam", new Vector3(0f, 2.96f, pz), new Vector3(3.92f, 0.2f, 0.2f), woodDark, false);
+            CreateBox(root, "SignHangerL", new Vector3(-0.85f, 2.85f, pz + 0.14f), new Vector3(0.05f, 0.14f, 0.05f), woodDark, false);
+            CreateBox(root, "SignHangerR", new Vector3(0.85f, 2.85f, pz + 0.14f), new Vector3(0.05f, 0.14f, 0.05f), woodDark, false);
+            CreateBox(root, "SignBack", new Vector3(0f, 2.56f, pz + 0.14f), new Vector3(2.35f, 0.52f, 0.1f), woodDark, false);
+            CreateBox(root, "SignPlate", new Vector3(0f, 2.56f, pz + 0.2f), new Vector3(2.05f, 0.34f, 0.05f), gold, false);
+            CreateBox(root, "SignHatBrim", new Vector3(-0.62f, 2.52f, pz + 0.235f), new Vector3(0.34f, 0.045f, 0.02f), woodDark, false);
+            CreateBox(root, "SignHatCrown", new Vector3(-0.62f, 2.585f, pz + 0.235f), new Vector3(0.2f, 0.085f, 0.02f), woodDark, false);
+            CreateBox(root, "SignSparkA", new Vector3(0f, 2.56f, pz + 0.235f), new Vector3(0.42f, 0.07f, 0.02f), woodDark, false);
+            CreateBox(root, "SignSparkB", new Vector3(0f, 2.56f, pz + 0.235f), new Vector3(0.07f, 0.24f, 0.02f), woodDark, false);
+            CreateBox(root, "SignSparkC", new Vector3(0.58f, 2.56f, pz + 0.235f), new Vector3(0.22f, 0.06f, 0.02f), woodDark, false, Quaternion.Euler(0f, 0f, 35f));
+            CreateBox(root, "SignSparkD", new Vector3(0.58f, 2.56f, pz + 0.235f), new Vector3(0.22f, 0.06f, 0.02f), woodDark, false, Quaternion.Euler(0f, 0f, -35f));
+            CreateBox(root, "LanternFrameL", new Vector3(-px, 2.38f, pz + 0.06f), new Vector3(0.3f, 0.36f, 0.3f), woodDark, false);
+            CreateBox(root, "LanternGlowL", new Vector3(-px, 2.38f, pz + 0.1f), new Vector3(0.2f, 0.26f, 0.24f), glow, false);
+            CreateBox(root, "LanternFrameR", new Vector3(px, 2.38f, pz + 0.06f), new Vector3(0.3f, 0.36f, 0.3f), woodDark, false);
+            CreateBox(root, "LanternGlowR", new Vector3(px, 2.38f, pz + 0.1f), new Vector3(0.2f, 0.26f, 0.24f), glow, false);
+
+            // Purple pitched roof with a gold valance, dark ridge beam and gold finials.
+            const float roofPitch = 28f;
+            CreateBox(root, "RoofFront", new Vector3(0f, 3.38f, 0.83f), new Vector3(4.6f, 0.12f, 1.95f), purple, false, Quaternion.Euler(roofPitch, 0f, 0f));
+            CreateBox(root, "RoofBack", new Vector3(0f, 3.38f, -0.83f), new Vector3(4.6f, 0.12f, 1.95f), purple, false, Quaternion.Euler(-roofPitch, 0f, 0f));
+            CreateBox(root, "RoofValance", new Vector3(0f, 2.86f, 1.68f), new Vector3(4.64f, 0.2f, 0.08f), yellow, false);
+            CreateBox(root, "RoofValanceBack", new Vector3(0f, 2.86f, -1.68f), new Vector3(4.64f, 0.2f, 0.08f), yellow, false);
+            CreateBox(root, "RidgeBeam", new Vector3(0f, 3.86f, 0f), new Vector3(4.8f, 0.16f, 0.2f), woodDark, false);
+            CreateBox(root, "RidgeFinialL", new Vector3(-2.35f, 3.94f, 0f), new Vector3(0.22f, 0.22f, 0.24f), gold, false);
+            CreateBox(root, "RidgeFinialR", new Vector3(2.35f, 3.94f, 0f), new Vector3(0.22f, 0.22f, 0.24f), gold, false);
         }
 
         private static NuggetView BuildNugget(Transform parent, string name, Vector3 floorContact, long goldDg, Dictionary<string, Material> materials, Dictionary<string, Material> palette)

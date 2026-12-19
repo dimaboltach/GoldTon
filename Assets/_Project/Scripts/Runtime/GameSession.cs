@@ -79,6 +79,9 @@ namespace GoldTon
         private WeatherView _weather;
         [SerializeField] private MerchantNpcView _merchant;
         [SerializeField] private Vector3 _merchantPosition;
+        // Standalone style pavilion in the camp (v2.26): E opens the character customization screen.
+        [SerializeField] private bool _hasStylePavilion;
+        [SerializeField] private Vector3 _stylePavilionPosition;
         private int _merchantTalkIndex;
         private float _shopOpenDelay;
         private float _shopHintCooldown;
@@ -192,6 +195,9 @@ namespace GoldTon
         /// <summary>Raised when the player talks to the camp merchant: MenuView opens the shop / upgrades screen.</summary>
         public event Action ShopRequested;
 
+        /// <summary>Raised at the camp style pavilion (E): MenuView opens the character customization screen.</summary>
+        public event Action StyleRequested;
+
         public BalanceConfig Balance => _balance;
         public PlayerProgression Progression => _progression;
         public GoalSystem Goals => _goals;
@@ -266,6 +272,22 @@ namespace GoldTon
         public bool HasMerchant => _merchant != null;
 
         public Vector3 MerchantPosition => _merchantPosition;
+
+        /// <summary>Standalone camp style pavilion (v2.26): controls proximity E interaction hint and opening the screen.</summary>
+        public bool HasStylePavilion => _hasStylePavilion;
+
+        public Vector3 StylePavilionPosition => _stylePavilionPosition;
+
+        public void ConfigureStylePavilion(Vector3 position)
+        {
+            _stylePavilionPosition = position;
+            _hasStylePavilion = true;
+        }
+
+        public void OpenStylePavilion()
+        {
+            StyleRequested?.Invoke();
+        }
 
         /// <summary>What the merchant is saying right now (shown in a speech bubble above his head, not as a side toast).</summary>
         public string MerchantPhraseText => _merchantPhraseTimer > 0f ? _merchantPhraseText : string.Empty;
@@ -1750,6 +1772,7 @@ namespace GoldTon
 
             _crushActive = false;
             _crushRemaining = 0f;
+            _yard?.StopCrush();
             int crushedPieces = Mathf.Min(_backpackCount, _crushPendingCount);
             long crushedGold = Math.Min(_backpackGoldDg, _crushPendingGoldDg);
             _backpackCount = Mathf.Max(0, _backpackCount - crushedPieces);

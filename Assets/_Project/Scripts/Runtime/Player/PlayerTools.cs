@@ -24,6 +24,7 @@ namespace GoldTon.Player
         private const string MessagePickAxe = "Возьмите инструмент (2–6)";
         private const string MessageBackpackFull = "Рюкзак полон — отнесите руду к дробилке у лагеря (E)";
         private const float CrusherInteractRange = 3.4f;
+        private const float StylePavilionInteractRange = 5.2f;
         private const float TorchRange = 4.6f;
         private const float LadderRange = 4.8f;
         private const float PlaceableCooldownSeconds = 0.25f;
@@ -123,6 +124,7 @@ namespace GoldTon.Player
         private bool _isInitialized;
         private bool _nearCrusher;
         private bool _nearMerchant;
+        private bool _nearStylePavilion;
         private bool _chargingPick;
         private float _pickCharge;
         private float _heavyCooldown;
@@ -248,6 +250,7 @@ namespace GoldTon.Player
                 // Standing still at the crusher while the backpack pours into its hopper; the walk is locked until done.
                 _nearCrusher = true;
                 _nearMerchant = false;
+                _nearStylePavilion = false;
                 ClearAimHighlight();
                 CancelPickCharge();
                 _cycleTimer = 0f;
@@ -277,6 +280,7 @@ namespace GoldTon.Player
             {
                 _nearCrusher = false;
                 _nearMerchant = false;
+                _nearStylePavilion = false;
                 _pickupTarget = null;
                 _pickupProgressSeconds = 0f;
                 _cycleTimer = 0f;
@@ -306,6 +310,7 @@ namespace GoldTon.Player
 
             TickCrusher();
             TickMerchant();
+            TickStylePavilion();
             if (_session.SelectedTool != ToolId.Hands && (aim.Nugget != null || aim.Artifact != null))
             {
                 // Feedback 20.12.2026: finding/nugget aimed at with a tool was silent ("выберите 2–6") — tell the
@@ -323,6 +328,7 @@ namespace GoldTon.Player
                 string pickupLabel = aim.Artifact != null ? "взять руки (1) и подобрать находку" : "взять руки (1) и подобрать самородок";
                 _draft.SetSimpleRow(new HudHintRow(HudHintSegment.KeyText("1", pickupLabel)));
                 ApplyCrusherHint();
+                ApplyStylePavilionHint();
                 Report();
                 return;
             }
@@ -331,6 +337,7 @@ namespace GoldTon.Player
             {
                 TickDynamite(aim, deltaTime);
                 ApplyCrusherHint();
+                ApplyStylePavilionHint();
                 Report();
                 return;
             }
@@ -355,6 +362,7 @@ namespace GoldTon.Player
             }
 
             ApplyCrusherHint();
+            ApplyStylePavilionHint();
             Report();
         }
 
@@ -463,6 +471,32 @@ namespace GoldTon.Player
             if (_interactAction != null && _interactAction.WasPressedThisFrame() && !_nearCrusher)
             {
                 _session.TalkToMerchant();
+            }
+        }
+
+        /// <summary>
+        /// v2.26: the standalone style pavilion in the camp. Approaching it shows «E — сменить внешность»; E opens the
+        /// character customization screen (no longer hidden inside the co-op network window).
+        /// </summary>
+        private void TickStylePavilion()
+        {
+            _nearStylePavilion = false;
+            if (_session == null || _walker == null || !_session.HasStylePavilion)
+            {
+                return;
+            }
+
+            Vector3 to = _session.StylePavilionPosition - _walker.transform.position;
+            to.y = 0f;
+            if (to.magnitude > StylePavilionInteractRange)
+            {
+                return;
+            }
+
+            _nearStylePavilion = true;
+            if (_interactAction != null && _interactAction.WasPressedThisFrame() && !_nearCrusher && !_nearMerchant)
+            {
+                _session.OpenStylePavilion();
             }
         }
 
@@ -597,6 +631,16 @@ namespace GoldTon.Player
             Vector3 pRay = ray.origin + (u * s);
             Vector3 pSeg = a + (v * t);
             return Vector3.Distance(pRay, pSeg);
+        }
+
+        private void ApplyStylePavilionHint()
+        {
+            if (!_nearStylePavilion || _nearCrusher || _nearMerchant || _session == null)
+            {
+                return;
+            }
+
+            _draft.SetSimpleRow(new HudHintRow(HudHintSegment.KeyText("E", "сменить внешность")));
         }
 
         private void ApplyCrusherHint()

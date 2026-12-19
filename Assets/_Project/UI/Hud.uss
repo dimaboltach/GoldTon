@@ -1613,7 +1613,8 @@
 .rock-dot--heartgold { background-color: #FFD24A; }
 
 /* ---------- N: Co-op network screen ---------- */
-.win-network { width: 1080px; }
+.win-network { width: 900px; }
+.win-character { width: 1080px; }
 .net-card {
     padding: 14px 16px 14px 16px;
     margin-bottom: 14px;
@@ -1639,10 +1640,8 @@
 }
 .net-actions { flex-direction: row; align-items: center; margin-top: 4px; }
 .net-btn { flex-grow: 1; flex-basis: 0; margin-right: 10px; height: 46px; font-size: 16px; }
-.net-tabs { margin-bottom: 14px; }
-.net-tabs .tab { height: 38px; padding-left: 18px; padding-right: 18px; font-size: 15px; }
 
-/* ---------- v2.24: character customization tab (N → Персонаж) ---------- */
+/* ---------- v2.26: standalone character customization screen (camp style pavilion → E) ---------- */
 .char-layout { flex-direction: row; align-items: flex-start; }
 .char-preview-card {
     width: 304px;

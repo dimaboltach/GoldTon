@@ -26,7 +26,8 @@ namespace GoldTon.UI
         God,
         Quests,
         Almanac,
-        Network
+        Network,
+        Character
     }
 
     /// <summary>
@@ -77,7 +78,6 @@ namespace GoldTon.UI
         private InputAction _resetAction;
         private bool _endSubscribed;
         private int _almanacTab;
-        private int _networkTab;
         private string _networkIp = "127.0.0.1";
 
         // Short texts only (feedback 16.12.2026: «текста намного меньше надо», без озвучки).
@@ -287,6 +287,7 @@ namespace GoldTon.UI
             _session.IntroFilmFinished += OnIntroFilmFinished;
             _session.CoopStateChanged += OnCoopStateChanged;
             _session.ShopRequested += OnShopRequested;
+            _session.StyleRequested += OnStyleRequested;
             _endSubscribed = true;
         }
 
@@ -304,6 +305,7 @@ namespace GoldTon.UI
             _session.IntroFilmFinished -= OnIntroFilmFinished;
             _session.CoopStateChanged -= OnCoopStateChanged;
             _session.ShopRequested -= OnShopRequested;
+            _session.StyleRequested -= OnStyleRequested;
             _endSubscribed = false;
         }
 
@@ -349,6 +351,29 @@ namespace GoldTon.UI
                 OpenScreen(MenuScreen.Inventory);
             }
             else if (CurrentScreen == MenuScreen.Inventory)
+            {
+                Rebuild();
+            }
+        }
+
+        /// <summary>The player pressed E at the camp style pavilion: open the standalone character customization screen.</summary>
+        private void OnStyleRequested()
+        {
+            if (_session == null)
+            {
+                return;
+            }
+
+            if (CurrentScreen == MenuScreen.Pause)
+            {
+                CloseScreen();
+            }
+
+            if (CurrentScreen == MenuScreen.None)
+            {
+                OpenScreen(MenuScreen.Character);
+            }
+            else if (CurrentScreen == MenuScreen.Character)
             {
                 Rebuild();
             }
@@ -551,7 +576,6 @@ namespace GoldTon.UI
                     Time.timeScale = 0f;
                     break;
                 case MenuScreen.Network:
-                    _networkTab = 0;
                     Time.timeScale = 0f;
                     break;
             }
@@ -605,7 +629,8 @@ namespace GoldTon.UI
             layer.RegisterCallback<ClickEvent>(evt =>
             {
                 if (evt.target == layer && (CurrentScreen == MenuScreen.Inventory || CurrentScreen == MenuScreen.Skills
-                    || CurrentScreen == MenuScreen.Quests || CurrentScreen == MenuScreen.Almanac || CurrentScreen == MenuScreen.Network))
+                    || CurrentScreen == MenuScreen.Quests || CurrentScreen == MenuScreen.Almanac || CurrentScreen == MenuScreen.Network
+                    || CurrentScreen == MenuScreen.Character))
                 {
                     CloseScreen();
                 }
@@ -924,7 +949,8 @@ namespace GoldTon.UI
                 case MenuScreen.Quests:
                 case MenuScreen.Almanac:
                 case MenuScreen.Network:
-                    // Static reading screens: Esc / click outside closes them; the almanac tabs are clicked or switched with A/D.
+                case MenuScreen.Character:
+                    // Static reading/customization screens: Esc / click outside closes them; options are clicked.
                     if (CurrentScreen == MenuScreen.Almanac && horizontal)
                     {
                         _almanacTab = (((_almanacTab + direction) % 5) + 5) % 5;
@@ -1341,6 +1367,9 @@ namespace GoldTon.UI
                     break;
                 case MenuScreen.Network:
                     _overlayRoot.Add(BuildNetworkScreen());
+                    break;
+                case MenuScreen.Character:
+                    _overlayRoot.Add(BuildCharacterScreen());
                     break;
             }
         }
@@ -1959,7 +1988,7 @@ namespace GoldTon.UI
             Button continueButton = MakeButton("Продолжить", "btn-primary btn-lg", CloseScreen);
             continueButton.AddToClassList("menu-continue");
             top.Add(continueButton);
-            top.Add(Lbl("Сердце горы · v2.25", "menu-version"));
+            top.Add(Lbl("Сердце горы · v2.26", "menu-version"));
             window.Add(top);
 
             window.Add(Lbl("ЗВУК", "menu-section-title"));
@@ -2554,40 +2583,8 @@ namespace GoldTon.UI
             VisualElement window = El("window");
             window.AddToClassList("win-network");
             window.Add(BuildHead("СЕТЬ · КООП", "Хост и друзья по локальной сети или IP · порт 7777", BuildCoinsChip(_session.Coins)));
-
-            VisualElement tabs = Decor("tabs");
-            tabs.AddToClassList("net-tabs");
-            Button networkTab = MakeButton("Сеть", null, () =>
-            {
-                _networkTab = 0;
-                Rebuild();
-            });
-            networkTab.name = "network-tab-network";
-            networkTab.AddToClassList("tab");
-            networkTab.EnableInClassList("is-active", _networkTab == 0);
-            tabs.Add(networkTab);
-            Button characterTab = MakeButton("Персонаж", null, () =>
-            {
-                _networkTab = 1;
-                Rebuild();
-            });
-            characterTab.name = "network-tab-character";
-            characterTab.AddToClassList("tab");
-            characterTab.EnableInClassList("is-active", _networkTab == 1);
-            tabs.Add(characterTab);
-            window.Add(tabs);
-
-            if (_networkTab == 1)
-            {
-                window.Add(BuildCharacterTab());
-                window.Add(BuildFoot("Изменения сохраняются сразу · подключённые игроки сразу видят новый образ", new[] { "N", "Закрыть" }, new[] { "ESC", "Назад" }));
-            }
-            else
-            {
-                window.Add(BuildNetworkTabContent(net));
-                window.Add(BuildFoot("N / ESC — закрыть · ENTER в игре — чат · вкладка «Персонаж» — внешность и форма", new[] { "N", "Закрыть" }, new[] { "ESC", "Назад" }));
-            }
-
+            window.Add(BuildNetworkTabContent(net));
+            window.Add(BuildFoot("N / ESC — закрыть · ENTER в игре — чат · подключённые видят друг друга, ники и копают одну гору", new[] { "N", "Закрыть" }, new[] { "ESC", "Назад" }));
             layer.Add(window);
             return layer;
         }
@@ -2667,7 +2664,24 @@ namespace GoldTon.UI
             return content;
         }
 
-        private VisualElement BuildCharacterTab()
+        /// <summary>
+        /// v2.26: standalone character customization screen opened at the camp style pavilion (E), no longer inside
+        /// the co-op network window. Live preview + seven palette rows; changes save immediately and sync to co-op.
+        /// </summary>
+        private VisualElement BuildCharacterScreen()
+        {
+            VisualElement layer = El("overlay-layer");
+            RegisterBackdropClose(layer, true);
+            VisualElement window = El("window");
+            window.AddToClassList("win-character");
+            window.Add(BuildHead("ПАВИЛЬОН СТИЛЯ", "Соберите свой образ · изменения сохраняются и сразу видны друзьям в коопе"));
+            window.Add(BuildCharacterLayout());
+            window.Add(BuildFoot("Изменения сохраняются сразу · подключённые игроки сразу видят новый образ", new[] { "ESC", "Назад" }));
+            layer.Add(window);
+            return layer;
+        }
+
+        private VisualElement BuildCharacterLayout()
         {
             CharacterLook look = _session.LocalLook.Sanitized();
             VisualElement layout = Decor("char-layout");

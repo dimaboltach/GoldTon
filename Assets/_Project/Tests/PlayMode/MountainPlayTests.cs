@@ -1538,23 +1538,47 @@ namespace GoldTon.Tests.PlayMode
         }
 
         [UnityTest]
-        public IEnumerator CharacterCustomization_NetworkTab_PreviewAndOptionsApplyLook()
+        public IEnumerator CharacterCustomization_StylePavilion_OpensScreenAndAppliesLook()
         {
             yield return null;
             Assert.That(_session.LocalLook, Is.EqualTo(CharacterLook.Default), "A fresh profile starts with the default blue-jacket miner look.");
+            Assert.That(_session.HasStylePavilion, Is.True, "The camp scene is configured with the standalone style pavilion.");
+            GameObject pavilion = GameObject.Find("StylePavilion");
+            Assert.That(pavilion, Is.Not.Null, "A standalone StylePavilion object stands in the camp, separate from the network window.");
+            Assert.That(Vector3.Distance(pavilion.transform.position, _session.StylePavilionPosition), Is.LessThan(0.05f), "The pavilion is configured at its scene position.");
+            Assert.That(pavilion.transform.Find("RoofFront"), Is.Not.Null, "The pavilion has its purple roof.");
+            Assert.That(pavilion.transform.Find("MirrorGlass"), Is.Not.Null, "The pavilion has a big mirror.");
+            Assert.That(pavilion.transform.Find("MannequinTorso"), Is.Not.Null, "The pavilion has a style mannequin.");
+            Assert.That(pavilion.transform.Find("SignPlate"), Is.Not.Null, "The pavilion has a gold sign.");
 
+            // Character customization is NOT in the co-op network window anymore.
             _menuView.OpenScreen(MenuScreen.Network);
             yield return null;
-            Assert.That(_root.Q<TextField>("nickname-field"), Is.Not.Null, "The network tab opens by default with the nickname field.");
-            Button characterTab = _root.Q<Button>("network-tab-character");
-            Assert.That(characterTab, Is.Not.Null, "The co-op window has a «Персонаж» tab.");
-            Assert.That(characterTab.text, Is.EqualTo("Персонаж"));
-            SubmitButton(characterTab);
+            Assert.That(_root.Q<TextField>("nickname-field"), Is.Not.Null, "The network screen still has the nickname field.");
+            Assert.That(_root.Q<Button>("network-tab-character"), Is.Null, "The network window no longer has a «Персонаж» tab.");
+            Assert.That(_root.Q("character-preview"), Is.Null, "The character preview is not inside the network window.");
+            Assert.That(_root.Q("look-eye-0"), Is.Null, "Appearance chips are not inside the network window.");
+            _menuView.CloseScreen();
             yield return null;
 
-            Assert.That(_root.Q("nickname-field"), Is.Null, "Switching to the character tab replaces the network form.");
-            Assert.That(_root.Q("character-preview"), Is.Not.Null, "The character tab shows a live preview.");
-            Assert.That(_root.Q("character-preview").childCount, Is.GreaterThan(30), "The preview draws a full-body miner (legs, arms, torso, head, hair, headwear).");
+            // Walk up to the standalone pavilion and press E: the dedicated character screen opens.
+            Vector3 towardSpawn = _session.StartPosition - _session.StylePavilionPosition;
+            towardSpawn.y = 0f;
+            towardSpawn.Normalize();
+            Vector3 standPoint = _session.StylePavilionPosition + (towardSpawn * 2.2f);
+            _walker.RestorePose(new Vector3(standPoint.x, 0.06f, standPoint.z), 180f, 0f);
+            Physics.SyncTransforms();
+            yield return null;
+            yield return null;
+            yield return PressKey(Key.E);
+            yield return null;
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Character), "Pressing E at the style pavilion opens the standalone character customization screen.");
+            Assert.That(Time.timeScale, Is.EqualTo(1f), "The style pavilion screen keeps the world running like the shop.");
+            Assert.That(_root.Q<Label>(className: "win-title").text, Is.EqualTo("ПАВИЛЬОН СТИЛЯ"), "The dedicated screen is titled «Павильон стиля».");
+            Assert.That(_root.Q("character-preview"), Is.Not.Null, "The pavilion screen shows a live preview.");
+            Assert.That(_root.Q("character-preview").childCount, Is.GreaterThan(30), "The preview draws a full-body miner (legs, arms, torso, head, hair, headwear, backpack straps).");
+            Assert.That(_root.Q("nickname-field"), Is.Null, "The character screen has no network controls.");
+            Assert.That(_root.Q("network-ip-field"), Is.Null, "The character screen has no host IP field.");
             Assert.That(_root.Q("look-skin-0"), Is.Not.Null);
             Assert.That(_root.Q("look-eye-0"), Is.Not.Null);
             Assert.That(_root.Q("look-hairstyle-0"), Is.Not.Null);
@@ -1564,7 +1588,7 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_root.Q("look-eye-5"), Is.Not.Null, "Six eye colours are offered.");
             Assert.That(_root.Q("look-headwear-5"), Is.Not.Null, "Six headwear options are offered.");
             Assert.That(_root.Q("look-uniform-7"), Is.Not.Null, "Eight uniform colours are offered.");
-            Assert.That(_root.Q("look-backpack-0"), Is.Not.Null, "The character tab has a backpack colour row.");
+            Assert.That(_root.Q("look-backpack-0"), Is.Not.Null, "The pavilion screen has a backpack colour row.");
             Assert.That(_root.Q("look-backpack-7"), Is.Not.Null, "Eight backpack colours are offered.");
             Assert.That(_root.Q("look-headwear-1").ClassListContains("is-active"), Is.True, "The default hard hat is highlighted.");
 
@@ -1595,14 +1619,12 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_root.Q("look-headwear-2").ClassListContains("is-active"), Is.True);
             Assert.That(_root.Q("look-uniform-5").ClassListContains("is-active"), Is.True);
             Assert.That(_root.Q("look-backpack-4").ClassListContains("is-active"), Is.True);
-            Assert.That(_root.Q("character-preview"), Is.Not.Null, "The preview survives every option click (the tab rebuilds in place).");
-            Assert.That(_root.Q("nickname-field"), Is.Null, "Changing appearance keeps the character tab open.");
+            Assert.That(_root.Q("character-preview"), Is.Not.Null, "The preview survives every option click (the screen rebuilds in place).");
+            Assert.That(_root.Q("nickname-field"), Is.Null, "Changing appearance keeps the character screen open.");
 
-            SubmitButton(_root.Q<Button>("network-tab-network"));
-            yield return null;
-            Assert.That(_root.Q<TextField>("nickname-field"), Is.Not.Null, "The «Сеть» tab can be reopened.");
             _menuView.CloseScreen();
             yield return null;
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None));
         }
 
         [UnityTest]

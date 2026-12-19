@@ -269,6 +269,26 @@ namespace GoldTon.World
             }
         }
 
+        /// <summary>Stops the crushing visuals immediately when the matching crush batch completes (hides the bar).</summary>
+        public void StopCrush()
+        {
+            _crushRemaining = 0f;
+            if (_progressBack != null && _progressBack.gameObject.activeSelf)
+            {
+                SetProgressVisible(false);
+            }
+
+            if (_crusherDust != null)
+            {
+                _crusherDust.Stop();
+            }
+
+            if (_crusherSparks != null)
+            {
+                _crusherSparks.Stop();
+            }
+        }
+
         /// <summary>Sends the single truck away with a full load of gold: it drives around the loop, on down the country
         /// road to the far horizon, disappears there, and after a short pause another truck arrives from the horizon
         /// empty along the same road and parks at the yard.</summary>
