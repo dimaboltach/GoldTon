@@ -45,6 +45,15 @@ namespace GoldTon
         public const float HeavyCooldownMinSeconds = 1.2f;
         /// <summary>One dynamite charge is consumed per placement and bought per piece in the merchant shop.</summary>
         public const int DynamiteChargePriceCoins = 30;
+        /// <summary>Each purchased charge raises the next price by this many coins (v2.28 dynamic pricing).</summary>
+        public const int DynamitePriceStepCoins = 15;
+
+        /// <summary>Current price of one dynamite charge after the given number of previous purchases.</summary>
+        public static int DynamitePrice(int purchasedCount)
+        {
+            int bought = Mathf.Clamp(purchasedCount, 0, 9999);
+            return DynamiteChargePriceCoins + (bought * DynamitePriceStepCoins);
+        }
 
         private static readonly string[] ToolNames =
         {

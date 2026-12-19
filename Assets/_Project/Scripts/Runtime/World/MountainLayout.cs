@@ -17,9 +17,9 @@ namespace GoldTon.World
         // horizontal metres from the cave centre; the floor height is derived from the cave sphere.
         private static readonly (int CaveIndex, float Dx, float Dz)[] CaveArtifacts =
         {
-            (4, -1.7f, 0.2f),
-            (4, 1.6f, -0.4f),
-            (4, 0.1f, 1.9f),
+            (4, -2.2f, -1.2f),
+            (4, 2.2f, -1.2f),
+            (5, -2.6f, 1.4f),
             (1, 0.6f, -0.2f),
             (1, -1.1f, 0.6f),
             (2, -0.5f, 0.3f),
@@ -29,9 +29,9 @@ namespace GoldTon.World
 
         private static readonly (int CaveIndex, float Dx, float Dz)[] CaveNuggets =
         {
-            (4, -0.9f, 0.7f),
-            (4, 0.9f, -0.6f),
-            (4, -0.4f, -1.6f),
+            (4, 0.0f, 2.5f),
+            (4, 2.0f, 1.6f),
+            (5, 2.4f, -1.8f),
             (1, 1.0f, -0.6f),
             (1, -0.9f, -0.8f),
             (2, -0.8f, 0.5f),
@@ -76,7 +76,9 @@ namespace GoldTon.World
             float radiusSq = cave.Radius * cave.Radius;
             float analytic = caveIndex == 4
                 ? MountainGrid.ChamberFloorY
-                : cave.Center.y - Mathf.Sqrt(Mathf.Max(0.05f, radiusSq - (dx * dx) - (dz * dz)));
+                : caveIndex == 5
+                    ? MountainGrid.HallFloorY
+                    : cave.Center.y - Mathf.Sqrt(Mathf.Max(0.05f, radiusSq - (dx * dx) - (dz * dz)));
             // Start a bit above the analytic sphere bottom (inside the cave air — never inside the Heart core) and
             // scan down to the highest solid voxel directly below: its top is the real stepped cave floor.
             MountainGrid.WorldToVoxel(new Vector3(x, analytic + 0.9f, z), out int vx, out int startY, out int vz);
@@ -85,7 +87,7 @@ namespace GoldTon.World
             {
                 if (grid.IsSolid(vx, y, vz))
                 {
-                    float floorTop = (y + 1) * MountainGrid.VoxelSize;
+                    float floorTop = MountainGrid.VoxelBaseY(y + 1);
                     return new Vector3(x, floorTop + 0.01f, z);
                 }
             }

@@ -124,6 +124,9 @@ namespace GoldTon
         private string _pendingBackpackOverflowToast;
         private bool _chatInputActive;
         private int _dynamiteCharges;
+        private int _dynamiteBought;
+        private readonly List<DroppedOreView> _droppedOres = new List<DroppedOreView>();
+        private int _droppedOreVariantCounter;
         private bool _pourActive;
         private float _pourRemaining;
         private float _pourTotal;
@@ -346,6 +349,14 @@ namespace GoldTon
         public int CrushPendingCount => _crushPendingCount;
         /// <summary>Shared stock of single-use dynamite charges bought in the merchant shop (v2.23).</summary>
         public int DynamiteCharges => _dynamiteCharges;
+        /// <summary>How many dynamite charges were bought in total: every purchase raises the next price (v2.28).</summary>
+        public int DynamiteBought => _dynamiteBought;
+        /// <summary>Current price of one dynamite charge: base 30 coins + 15 coins per previous purchase.</summary>
+        public int DynamitePriceCoins => ToolCatalog.DynamitePrice(_dynamiteBought);
+        /// <summary>Ore piles lying on the ground (dynamite overflow beyond the backpack), pickable with bare hands.</summary>
+        public IReadOnlyList<DroppedOreView> DroppedOres => _droppedOres;
+        public int DroppedOreCount => _droppedOres.Count;
+        public int MountainSeed => _grid != null ? _grid.Seed : 0;
         /// <summary>True while the player stands at the crusher pouring the backpack into its hopper.</summary>
         public bool IsPouringCrusher => _pourActive;
         /// <summary>True while the co-op chat TextField has keyboard focus: gameplay input and menus are suppressed.</summary>
@@ -1084,41 +1095,6 @@ namespace GoldTon
             }
         }
 
-        // ------------------------------------------------------------------ Co-op weather control
-
-        /// <summary>Player pressed T: host/single-player cycles the global weather; a co-op client asks the host.</summary>
-        public void RequestCycleWeather()
-        {
-            if (_weather == null)
-            {
-                return;
-            }
-
-            if (_network != null && _network.IsConnectedClient)
-            {
-                _network.SendWeatherCycleRequest();
-                Notify("Запрос смены погоды отправлен хосту…");
-                return;
-            }
-
-            _weather.CycleWeather();
-            Notify("Погода: " + _weather.WeatherLabel);
-            _network?.NotifyHostWeatherChanged();
-        }
-
-        /// <summary>Host handles a client's weather-cycle request: change the weather for everyone and broadcast it.</summary>
-        public void NetHostHandleWeatherCycle()
-        {
-            if (_weather == null)
-            {
-                return;
-            }
-
-            _weather.CycleWeather();
-            Notify("Погода: " + _weather.WeatherLabel);
-            _network?.NotifyHostWeatherChanged();
-        }
-
         private bool SpawnLadderObject(Vector3 basePosition, Vector3 outwardNormal, int ownerId)
         {
             if (_ladderTemplate == null)
@@ -1499,7 +1475,7 @@ namespace GoldTon
             // Per-player backpacks in co-op: the client that swung receives the ore produced by its own strike.
             if (_network != null && _network.IsConnectedClient && ownerId == _network.LocalPlayerId)
             {
-                AddOreToLocalBackpack(result);
+                AddOreToLocalBackpack(result, center);
             }
 
             FlushBackpackOverflowToast();
@@ -1515,8 +1491,11 @@ namespace GoldTon
             }
         }
 
-        /// <summary>Puts the ore produced by a strike into this player's own backpack (bonuses baked in), never above capacity.</summary>
-        private void AddOreToLocalBackpack(DigResult result)
+        /// <summary>
+        /// Puts the ore produced by a strike into this player's own backpack (bonuses baked in), never above capacity.
+        /// v2.28: whatever does not fit falls to the ground at <paramref name="dropCenter"/> as a pickable ore pile.
+        /// </summary>
+        private void AddOreToLocalBackpack(DigResult result, Vector3 dropCenter = default)
         {
             bool oreStrike = result.VeinVoxels > 0 || result.CrystalVoxels > 0 || result.HeartVoxels > 0;
             int orePieces = result.RemovedVoxels + result.CollapsedVoxels;
@@ -1526,35 +1505,33 @@ namespace GoldTon
             }
 
             _pendingBackpackOverflowToast = null;
-            // v2.22: a dynamite blast can remove hundreds of voxels in one strike; the backpack must never show more
-            // pieces than its capacity (80..480). Accept only what fits and scale the gold value proportionally.
             int capacity = Mathf.Max(1, BackpackCapacity);
             int freeSpace = Mathf.Max(0, capacity - _backpackCount);
-            if (freeSpace <= 0)
-            {
-                return;
-            }
-
             int acceptedPieces = Mathf.Min(orePieces, freeSpace);
             int bonusBp = _progression.RockGoldBp + (oreStrike ? _progression.VeinGoldBp : 0);
             long oreValue = result.GoldDg > 0L ? EconomyRules.CalculateCreditedDg(result.GoldDg, bonusBp, false) : 0L;
             long acceptedValue = orePieces > 0 && acceptedPieces < orePieces
                 ? (long)Math.Round(oreValue * (acceptedPieces / (double)orePieces), MidpointRounding.AwayFromZero)
                 : oreValue;
-            if (acceptedPieces <= 0 && acceptedValue <= 0L)
+            int rejectedPieces = Mathf.Max(0, orePieces - acceptedPieces);
+            long rejectedValue = Math.Max(0L, oreValue - acceptedValue);
+
+            if (acceptedPieces > 0 || acceptedValue > 0L)
             {
-                return;
+                _backpackCount += acceptedPieces;
+                _backpackGoldDg += acceptedValue;
+                BackpackChanged?.Invoke();
+                OreGained?.Invoke(acceptedPieces, acceptedValue);
             }
 
-            _backpackCount += acceptedPieces;
-            _backpackGoldDg += acceptedValue;
-            BackpackChanged?.Invoke();
-            OreGained?.Invoke(acceptedPieces, acceptedValue);
-            if (acceptedPieces < orePieces)
+            if (rejectedPieces > 0)
             {
-                // Shown at the very end of the strike (FlushBackpackOverflowToast) so it is not pushed out of the
-                // 5-toast column by the collapse/depth/stratum messages of a big dynamite blast.
-                _pendingBackpackOverflowToast = $"Рюкзак полон — поместилось {acceptedPieces} из {orePieces} руды";
+                // v2.28: dynamite blasts (and huge strikes) can yield far more ore than fits into the backpack — the
+                // remainder is not lost: it spills onto the ground as a pickable ore pile at the blast site.
+                SpawnDroppedOreAt(dropCenter, rejectedPieces, rejectedValue);
+                _pendingBackpackOverflowToast = acceptedPieces > 0
+                    ? $"Рюкзак полон — {acceptedPieces} шт. в рюкзак, {rejectedPieces} шт. упало на землю (подберите)"
+                    : $"Рюкзак полон — {rejectedPieces} шт. руды упало на землю (подберите)";
             }
 
             if (result.CollapsedVoxels > 0 && result.CollapsedGoldDg > 0L && acceptedPieces >= result.CollapsedVoxels)
@@ -1572,7 +1549,7 @@ namespace GoldTon
             // backpack when the client receives the broadcast DIG event (so the host's backpack is untouched).
             if (diggerId == 0)
             {
-                AddOreToLocalBackpack(result);
+                AddOreToLocalBackpack(result, center);
                 if ((result.VeinVoxels > 0 || result.CrystalVoxels > 0 || result.HeartVoxels > 0) && (result.GoldDg > 0L || result.RemovedVoxels + result.CollapsedVoxels > 0))
                 {
                     _fx?.PlayGold(center);
@@ -2072,6 +2049,8 @@ namespace GoldTon
                 _nuggets[i]?.RestoreCollected(false);
             }
 
+            PositionPickupsForGrid();
+            ClearDroppedOres();
             _announcedMeter = 0;
             _crushActive = false;
             _crushRemaining = 0f;
@@ -2272,6 +2251,159 @@ namespace GoldTon
             _network?.OnLocalPickupApplied(1, artifact.Index);
             _network?.NotifyLocalStateChanged();
             return true;
+        }
+
+        // ------------------------------------------------------------------ Dropped ore piles (v2.28)
+
+        /// <summary>
+        /// Spawns an ore pile on the ground at a blast site. A downward raycast finds the real crater/cave floor; if
+        /// nothing is hit (e.g. a test calls this in mid-air), the blast centre is used as a safe fallback.
+        /// </summary>
+        private DroppedOreView SpawnDroppedOreAt(Vector3 blastCenter, int pieces, long goldDg)
+        {
+            if (pieces <= 0)
+            {
+                return null;
+            }
+
+            Vector3 ground = ResolveDropGroundPosition(blastCenter);
+            int variant = _droppedOreVariantCounter++;
+            float angle = variant * 2.39996f;
+            Vector3 offset = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * (0.35f + ((variant % 3) * 0.18f));
+            Vector3 position = ground + offset;
+            position.y = ground.y + 0.02f;
+            return SpawnDroppedOreView(position, pieces, goldDg, variant);
+        }
+
+        private Vector3 ResolveDropGroundPosition(Vector3 center)
+        {
+            // Start above the blast centre and look down for the crater floor / cave floor / ground collider.
+            Vector3 origin = center + (Vector3.up * 2.2f);
+            if (Physics.Raycast(origin, Vector3.down, out RaycastHit hit, 14f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            {
+                return hit.point;
+            }
+
+            // Fallback: if the blast centre was slightly below the floor, scan up a bit.
+            if (Physics.Raycast(center + (Vector3.down * 0.2f), Vector3.up, out RaycastHit upHit, 4f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            {
+                return upHit.point;
+            }
+
+            return center;
+        }
+
+        private DroppedOreView SpawnDroppedOreView(Vector3 position, int pieces, long goldDg, int variant)
+        {
+            Transform parent = _dynamicRoot != null ? _dynamicRoot : transform;
+            DroppedOreView view = DroppedOreView.Spawn(parent, position, pieces, goldDg, variant);
+            _droppedOres.Add(view);
+            return view;
+        }
+
+        /// <summary>Bare-hands pickup of a dropped-ore pile: takes what fits into the backpack, leaves the rest.</summary>
+        public bool TryCollectDroppedOre(DroppedOreView pile)
+        {
+            if (pile == null || pile.IsCollected || pile.Pieces <= 0)
+            {
+                return false;
+            }
+
+            int capacity = Mathf.Max(1, BackpackCapacity);
+            int free = Mathf.Max(0, capacity - _backpackCount);
+            if (free <= 0)
+            {
+                ToastRequested?.Invoke("Рюкзак полон — отнесите руду к дробилке у лагеря (E)", ToastKind.Default);
+                return false;
+            }
+
+            int take = Mathf.Min(pile.Pieces, free);
+            long takenValue = take >= pile.Pieces
+                ? pile.GoldDg
+                : (long)Math.Round(pile.GoldDg * (take / (double)pile.Pieces), MidpointRounding.AwayFromZero);
+            bool emptied = pile.TryTake(take, takenValue);
+            _backpackCount += take;
+            _backpackGoldDg += Math.Max(0L, takenValue);
+            BackpackChanged?.Invoke();
+            OreGained?.Invoke(take, Math.Max(0L, takenValue));
+            if (emptied)
+            {
+                _droppedOres.Remove(pile);
+                if (pile != null)
+                {
+                    Destroy(pile.gameObject);
+                }
+
+                ToastRequested?.Invoke($"Подобран остаток руды: +{take} шт. в рюкзак", ToastKind.Default);
+            }
+            else
+            {
+                ToastRequested?.Invoke($"Подобран остаток руды: +{take} шт. · на земле ещё {pile.Pieces} шт.", ToastKind.Default);
+            }
+
+            SaveNow(false);
+            return true;
+        }
+
+        public void ClearDroppedOres()
+        {
+            for (int i = 0; i < _droppedOres.Count; i++)
+            {
+                DroppedOreView pile = _droppedOres[i];
+                if (pile != null)
+                {
+                    Destroy(pile.gameObject);
+                }
+            }
+
+            _droppedOres.Clear();
+        }
+
+        /// <summary>Serialises the current ground ore piles into the save format.</summary>
+        public DroppedOreSaveData[] EncodeDroppedOres()
+        {
+            var list = new List<DroppedOreSaveData>();
+            int count = _droppedOres.Count;
+            for (int i = 0; i < count; i++)
+            {
+                DroppedOreView pile = _droppedOres[i];
+                if (pile == null || pile.IsCollected || pile.Pieces <= 0)
+                {
+                    continue;
+                }
+
+                Vector3 p = pile.transform.position;
+                list.Add(new DroppedOreSaveData
+                {
+                    x = p.x,
+                    y = p.y,
+                    z = p.z,
+                    pieces = pile.Pieces,
+                    goldDg = pile.GoldDg
+                });
+            }
+
+            return list.ToArray();
+        }
+
+        private void RestoreDroppedOres(DroppedOreSaveData[] saved)
+        {
+            ClearDroppedOres();
+            if (saved == null)
+            {
+                return;
+            }
+
+            for (int i = 0; i < saved.Length; i++)
+            {
+                DroppedOreSaveData item = saved[i];
+                if (item == null || item.pieces <= 0)
+                {
+                    continue;
+                }
+
+                SpawnDroppedOreView(new Vector3(item.x, item.y, item.z), item.pieces, Math.Max(0L, item.goldDg), i);
+            }
         }
 
         /// <summary>Host: a client asked to collect a nugget (kind 0) or finding (kind 1) by index; apply on the shared world.</summary>
@@ -2633,6 +2765,7 @@ namespace GoldTon
                 goalDepthMeters = _goals.DepthMeters,
                 goalCrystalVoxels = _goals.CrystalVoxels,
                 goalHeartBroken = _goals.HeartBroken,
+                mountainSeed = _grid.Seed,
                 mountainData = _grid.EncodeMaterials(),
                 mountainOpenedCaveMask = _grid.OpenedCaveMask,
                 mountainHeartBroken = _grid.HeartBroken,
@@ -2648,6 +2781,8 @@ namespace GoldTon
                 backpackCount = _backpackCount,
                 backpackGoldDg = _backpackGoldDg,
                 dynamiteCharges = _dynamiteCharges,
+                dynamiteBought = _dynamiteBought,
+                droppedOre = EncodeDroppedOres(),
                 shippedGoldDg = _shippedGoldDg,
                 godRestored = _godRestored,
                 finaleSeen = _finaleSeen || _finaleCutsceneActive,
@@ -2682,17 +2817,17 @@ namespace GoldTon
             return data;
         }
 
-        private void LoadSavedGame()
+        private void LoadSavedGame(SaveLoadResult preloaded = null, MountainGrid freshGrid = null)
         {
             if (_saveStore == null)
             {
                 return;
             }
 
-            SaveLoadResult result = _saveStore.Load();
+            SaveLoadResult result = preloaded ?? _saveStore.Load();
             if (result.Loaded && result.Data != null)
             {
-                ApplySaveData(result.Data);
+                ApplySaveData(result.Data, true, freshGrid);
             }
             else if (result.Failed)
             {
@@ -2700,7 +2835,7 @@ namespace GoldTon
             }
         }
 
-        private void ApplySaveData(SaveData data, bool hasSave = true)
+        private void ApplySaveData(SaveData data, bool hasSave = true, MountainGrid freshGrid = null)
         {
             _ledger.Restore(data.totalGoldDg, data.coins);
             _progression.RestoreState(data.xp, data.level, data.earnedPoints, data.spentPoints, data.goldXpApplied, data.upgradeLevels, data.skillRanks);
@@ -2730,12 +2865,17 @@ namespace GoldTon
             }
 
             _dynamiteCharges = Mathf.Clamp(data.dynamiteCharges, 0, 999);
+            _dynamiteBought = Mathf.Clamp(data.dynamiteBought, 0, 9999);
 
-            // Mountain voxel state.
-            var grid = new MountainGrid(_grid != null ? _grid.Seed : MountainGrid.DefaultSeed);
+            // Mountain voxel state (v2.28): a v9 save carries its generation seed; migrated saves (seed == 0) and
+            // new profiles roll a fresh random mountain. Old / malformed snapshots are rejected by ApplySnapshot and
+            // leave the freshly generated mountain intact.
+            int saveSeed = data.mountainSeed > 0 ? data.mountainSeed : (freshGrid != null ? freshGrid.Seed : MountainGrid.RollNewSeed(_grid != null ? _grid.Seed : 0));
+            MountainGrid grid = freshGrid != null && freshGrid.Seed == saveSeed ? freshGrid : new MountainGrid(saveSeed);
+            bool snapshotApplied = false;
             if (data.mountainData != null && data.mountainData.Length > 0)
             {
-                grid.ApplySnapshot(
+                snapshotApplied = grid.ApplySnapshot(
                     data.mountainData,
                     data.mountainOpenedCaveMask,
                     data.mountainHeartBroken,
@@ -2745,12 +2885,18 @@ namespace GoldTon
                     data.mountainDeepestDepth,
                     data.mountainDeepestMaterial);
             }
-
             _grid = grid;
             if (_mountain != null)
             {
-                _mountain.RebuildWithGrid(grid);
+                bool alreadyShown = ReferenceEquals(_mountain.Grid, grid) && _mountain.IsInitialized && !snapshotApplied;
+                if (!alreadyShown)
+                {
+                    _mountain.RebuildWithGrid(grid);
+                }
             }
+
+            PositionPickupsForGrid();
+            RestoreDroppedOres(data.droppedOre);
 
             for (int i = 0; i < _artifacts.Length; i++)
             {
@@ -2851,6 +2997,8 @@ namespace GoldTon
             sb.Append(_godRestored ? '1' : '0').Append('|').Append(_finaleSeen ? '1' : '0').Append('|').Append(_crushActive ? '1' : '0');
             // v2.23 tail: consumable dynamite stock + shared collected pickup masks (artifacts & nuggets).
             sb.Append('|').Append(Inv(_dynamiteCharges)).Append('|').Append(Inv(CollectedArtifactMask)).Append('|').Append(Inv(CollectedNuggetMask));
+            // v2.28 tail: total dynamite purchases (dynamic price) after the pickup masks.
+            sb.Append('|').Append(Inv(_dynamiteBought));
             return sb.ToString();
         }
 
@@ -2919,6 +3067,11 @@ namespace GoldTon
                 ApplyNetworkPickupMasks(Int(tailStart + 1), Int(tailStart + 2));
             }
 
+            if (p.Length > tailStart + 3)
+            {
+                _dynamiteBought = Mathf.Clamp(Int(tailStart + 3), 0, 9999);
+            }
+
             ApplyBonuses();
             GoldChanged?.Invoke(_ledger.TotalGoldDg, _ledger.Coins);
             BackpackChanged?.Invoke();
@@ -2931,8 +3084,8 @@ namespace GoldTon
             CoopStateChanged?.Invoke();
         }
 
-        /// <summary>Client: replaces the local mountain with the host's voxel snapshot (base64 RLE).</summary>
-        public bool NetApplyWorld(string base64)
+        /// <summary>Client: replaces the local mountain with the host's voxel snapshot (base64 compressed RLE) + seed.</summary>
+        public bool NetApplyWorld(string base64, int seed = 0)
         {
             if (string.IsNullOrEmpty(base64))
             {
@@ -2949,17 +3102,17 @@ namespace GoldTon
                 return false;
             }
 
-            var grid = new MountainGrid(_grid != null ? _grid.Seed : MountainGrid.DefaultSeed);
-            if (!grid.ApplySnapshot(bytes, 704, false, 0, 0, 0, 0f, -1))
+            int useSeed = seed > 0 ? seed : (_grid != null ? _grid.Seed : MountainGrid.DefaultSeed);
+            var grid = new MountainGrid(useSeed);
+            if (!grid.ApplySnapshot(bytes, 0, false, 0, 0, 0, 0f, -1))
             {
-                if (!grid.ApplySnapshot(bytes, 0, false, 0, 0, 0, 0f, -1))
-                {
-                    return false;
-                }
+                return false;
             }
 
             _grid = grid;
             _mountain?.RebuildWithGrid(grid);
+            PositionPickupsForGrid();
+            ClearDroppedOres();
             _crushActive = false;
             _crushRemaining = 0f;
             _crushTotal = 0f;
@@ -2981,6 +3134,7 @@ namespace GoldTon
             _backpackCount = 0;
             _backpackGoldDg = 0L;
             _pendingBackpackOverflowToast = null;
+            ClearDroppedOres();
             _crushActive = false;
             _crushRemaining = 0f;
             _crushTotal = 0f;
@@ -3272,7 +3426,7 @@ namespace GoldTon
 
         private bool IsValidPlayerPosition(Vector3 position)
         {
-            if (position.x < -39f || position.x > 39f || position.z < -37f || position.z > 53f || position.y < -2f || position.y > 40f)
+            if (position.x < -47f || position.x > 47f || position.z < -37f || position.z > 75f || position.y < -19.5f || position.y > 78f)
             {
                 return false;
             }
@@ -3297,21 +3451,42 @@ namespace GoldTon
             _activeSkills = new ActiveSkills();
             _activeSkills.ConfigureBonuses(_balance.CrownSpeedBonusBp, _balance.CrownBreathBonusBp);
 
-            if (_mountain != null)
-            {
-                _mountain.Initialize();
-                _grid = _mountain.Grid;
-            }
-            else
-            {
-                _grid = new MountainGrid();
-            }
-
             string[] startupArgs = Environment.GetCommandLineArgs();
             bool qaCoopHost = Array.IndexOf(startupArgs, "-coopHost") >= 0;
             bool qaCoopJoin = Array.IndexOf(startupArgs, "-coopJoin") >= 0;
             _saveStore = qaCoopHost ? new SaveStore(null, "save_coop") : new SaveStore();
             _coopHostProfile = qaCoopHost;
+
+            // v2.28: every new game rolls a fresh random mountain seed; a loaded save keeps its own seed. The grid is
+            // created once here and reused by ApplySaveData (so loading a save does not generate / mesh it twice).
+            SaveLoadResult startupLoad = null;
+            int startupSeed = 0;
+            if (!qaCoopJoin)
+            {
+                startupLoad = _saveStore.Load();
+                if (startupLoad.Loaded && startupLoad.Data != null)
+                {
+                    startupSeed = startupLoad.Data.mountainSeed;
+                }
+            }
+
+            if (startupSeed <= 0)
+            {
+                int qaSeed = ParseQaSeedArg(startupArgs);
+                startupSeed = qaSeed > 0 ? qaSeed : MountainGrid.RollNewSeed();
+            }
+
+            var startupGrid = new MountainGrid(startupSeed);
+            if (_mountain != null)
+            {
+                _mountain.Initialize(startupGrid);
+                _grid = _mountain.Grid;
+            }
+            else
+            {
+                _grid = startupGrid;
+            }
+
             _network = GetComponent<NetworkSession>();
             if (_network == null)
             {
@@ -3338,6 +3513,7 @@ namespace GoldTon
                 _artifacts[i]?.Initialize();
             }
 
+            PositionPickupsForGrid();
             ApplyBonuses();
 
             if (_walker != null)
@@ -3357,7 +3533,51 @@ namespace GoldTon
             }
             else
             {
-                LoadSavedGame();
+                LoadSavedGame(startupLoad, startupGrid);
+            }
+        }
+
+        /// <summary>Optional QA flag `-qaSeed N`: forces a reproducible mountain seed for screenshots / manual checks.</summary>
+        private static int ParseQaSeedArg(string[] args)
+        {
+            int index = Array.IndexOf(args, "-qaSeed");
+            if (index >= 0 && index + 1 < args.Length && int.TryParse(args[index + 1], out int seed) && seed > 0)
+            {
+                return seed;
+            }
+
+            return 0;
+        }
+
+        /// <summary>Moves the scene pickup views onto the cave floors of the current (possibly random) grid.</summary>
+        private void PositionPickupsForGrid()
+        {
+            if (_grid == null)
+            {
+                return;
+            }
+
+            Vector3[] artifactPositions = MountainLayout.GetArtifactPositions(_grid);
+            for (int i = 0; i < _artifacts.Length && i < artifactPositions.Length; i++)
+            {
+                ArtifactView artifact = _artifacts[i];
+                if (artifact != null)
+                {
+                    artifact.transform.position = artifactPositions[i] + (Vector3.up * 0.26f);
+                }
+            }
+
+            Vector3[] nuggetPositions = MountainLayout.GetNuggetPositions(_grid);
+            for (int i = 0; i < _nuggets.Length && i < nuggetPositions.Length; i++)
+            {
+                NuggetView nugget = _nuggets[i];
+                if (nugget == null)
+                {
+                    continue;
+                }
+
+                float targetHeight = Mathf.Min(0.42f, 0.16f + ((nugget.GoldDg - 25L) * 0.0016f));
+                nugget.transform.position = nuggetPositions[i] + (Vector3.up * ((targetHeight * 0.5f) + 0.005f));
             }
         }
 
@@ -3729,15 +3949,19 @@ namespace GoldTon
             ProgressChanged?.Invoke();
         }
 
-        /// <summary>Buys one single-use dynamite charge for coins (host/single-player; co-op client sends a request).</summary>
+        /// <summary>
+        /// Buys one single-use dynamite charge for coins (host/single-player; co-op client sends a request).
+        /// v2.28: every purchase raises the price of the next charge (base 30 + 15 coins per previous purchase).
+        /// </summary>
         public bool TryBuyDynamiteChargeNet()
         {
+            int price = DynamitePriceCoins;
             if (_network != null && _network.IsConnectedClient)
             {
-                if (_ledger.Coins >= ToolCatalog.DynamiteChargePriceCoins)
+                if (_ledger.Coins >= price)
                 {
                     _network.SendBuyDynamiteRequest();
-                    ToastRequested?.Invoke("Покупка заряда динамита…", ToastKind.Default);
+                    ToastRequested?.Invoke("Запрос на покупку динамита отправлен", ToastKind.Default);
                 }
 
                 return false;
@@ -3755,15 +3979,17 @@ namespace GoldTon
 
         private bool TryBuyDynamiteChargeLocal()
         {
-            if (_dynamiteCharges >= 999 || _ledger == null || !_ledger.TrySpendCoins(ToolCatalog.DynamiteChargePriceCoins))
+            int price = DynamitePriceCoins;
+            if (_dynamiteCharges >= 999 || _ledger == null || !_ledger.TrySpendCoins(price))
             {
                 return false;
             }
 
             _dynamiteCharges++;
+            _dynamiteBought = Mathf.Clamp(_dynamiteBought + 1, 0, 9999);
             GoldChanged?.Invoke(_ledger.TotalGoldDg, _ledger.Coins);
             ProgressChanged?.Invoke();
-            ToastRequested?.Invoke($"Куплен заряд динамита (+1) · осталось: {_dynamiteCharges} шт.", ToastKind.Gold);
+            ToastRequested?.Invoke($"Куплен заряд динамита (+1) · осталось: {_dynamiteCharges} шт. · следующий: {DynamitePriceCoins} монет", ToastKind.Gold);
             return true;
         }
 

@@ -707,7 +707,13 @@ namespace GoldTon.Network
                             _localPlayerId = myId;
                         }
 
-                        if (_session != null && _session.NetApplyWorld(parts[2]))
+                        int worldSeed = 0;
+                        if (parts.Length >= 4)
+                        {
+                            int.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out worldSeed);
+                        }
+
+                        if (_session != null && _session.NetApplyWorld(parts[2], worldSeed))
                         {
                             _clientKnownPlayers = Mathf.Max(2, _clientKnownPlayers);
                             _joined = true;
@@ -1043,13 +1049,6 @@ namespace GoldTon.Network
                     }
 
                     break;
-                case "WEATHERCYCLE":
-                    if (_isHost && _session != null && sender >= 0)
-                    {
-                        _session.NetHostHandleWeatherCycle();
-                    }
-
-                    break;
                 case "DIGREQ":
                     if (_isHost && _session != null && parts.Length >= 9 && TryParseDig(parts, 1, out DigRequest req))
                     {
@@ -1265,7 +1264,10 @@ namespace GoldTon.Network
             }
 
             string snapshot = Convert.ToBase64String(_session.MtGrid.EncodeMaterials());
-            SendLine(peer, "WORLD|" + peerId.ToString(CultureInfo.InvariantCulture) + "|" + snapshot);
+            // v2.28: the world snapshot also carries the mountain seed so the client regenerates the exact same
+            // random caves / geodes / layout before applying the voxel snapshot.
+            SendLine(peer, "WORLD|" + peerId.ToString(CultureInfo.InvariantCulture) + "|" + snapshot + "|"
+                + _session.MtGrid.Seed.ToString(CultureInfo.InvariantCulture));
         }
 
         private void SendHostStateToPeer(int peerId, bool force)
@@ -1371,15 +1373,6 @@ namespace GoldTon.Network
             SendLine(peer, BuildWeatherLine());
             _weatherSendTimer = WeatherSendInterval;
             _lastWeatherSentKind = (int)weather.Weather;
-        }
-
-        /// <summary>Host: broadcasts the current weather/time/snow cover immediately (after T or a client request).</summary>
-        public void NotifyHostWeatherChanged()
-        {
-            if (_isHost)
-            {
-                SendWeatherToPeers();
-            }
         }
 
         /// <summary>Client: asks the host to place a torch at the given point (host validates and broadcasts it to everyone).</summary>
@@ -1547,12 +1540,6 @@ namespace GoldTon.Network
             {
                 BroadcastFromHost(-1, "LADDERGONE|" + FormatVec3(position));
             }
-        }
-
-        /// <summary>Client: asks the host to cycle the global weather for everyone.</summary>
-        public void SendWeatherCycleRequest()
-        {
-            SendToHost("WEATHERCYCLE");
         }
 
         private string BuildPlayerLine(int id)

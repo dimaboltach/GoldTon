@@ -23,6 +23,7 @@ namespace GoldTon.Tests.PlayMode
     /// <summary>Integration checks of «Сердце горы»: scene, mountain digging, pickups, goals, final screen, save/load.</summary>
     public sealed class MountainPlayTests
     {
+        private static int _aimAngleOffset;
         private GameSession _session;
         private VisualElement _root;
         private MenuView _menuView;
@@ -177,6 +178,7 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Присесть"));
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Задания"));
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Справочник"));
+            Assert.That(LabelTexts(_root.Q("key-hints")), Does.Not.Contain("Погода"));
             Assert.That(_root.Q<VisualElement>("coach-tip").resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex), "A small coach-mark tip with an arrow is shown at the start.");
             Assert.That(_root.Q<Label>("coach-arrow").text, Is.EqualTo("▼"));
             Assert.That(_root.Q<Label>("coach-text").text, Does.StartWith("Кирка (2)"));
@@ -309,14 +311,25 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(grid.CountSolid(), Is.LessThan(solidBefore - 5));
             Assert.That(result.GoldDg, Is.GreaterThan(0L));
 
-            // A cave strike opens the first cave and counts toward the cave goal chain.
+            // A cave strike opens the first cave and counts toward the cave goal chain. Capture the toast event directly:
+            // the 5-toast HUD column may already be full from the blast's collapse / depth / overflow messages.
             CaveInfo cave = grid.Caves[0];
             _session.CreditGold(300L);
+            string openedCaveToast = null;
+            System.Action<string, ToastKind> caveHandler = (message, kind) =>
+            {
+                if (message.Contains("Открыта пещера"))
+                {
+                    openedCaveToast = message;
+                }
+            };
+            _session.ToastRequested += caveHandler;
             DigResult caveResult = _session.Strike(cave.Center + (Vector3.up * (cave.Radius + 0.25f)), 0.5f, 30f);
             yield return null;
+            _session.ToastRequested -= caveHandler;
             Assert.That((grid.OpenedCaveMask & (1 << cave.Index)) != 0, Is.True, "Breaking the cave wall opens the cave.");
             Assert.That(caveResult.NewlyOpenedCaveMask, Is.Not.EqualTo(0));
-            Assert.That(LabelTexts(_root.Q("toasts")), Does.Contain("Открыта пещера: «Верхняя пещера»"));
+            Assert.That(openedCaveToast, Is.EqualTo("Открыта пещера: «Верхняя пещера»"));
         }
 
         [UnityTest]
@@ -410,7 +423,8 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_root.Q<Label>(className: "god-title").text, Is.EqualTo("Бог проснулся"));
             Assert.That(_root.Q<Label>(className: "god-text").text, Does.Contain("восстановлена"));
 
-            int solidAfterRestore = new MountainGrid().CountSolid();
+            int restoreSeed = _session.MtGrid.Seed;
+            int solidAfterRestore = new MountainGrid(restoreSeed).CountSolid();
             yield return PressKey(Key.Enter);
             Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None));
             Assert.That(_session.GodRestored, Is.True, "God restores the mountain once in the mid-game.");
@@ -620,11 +634,12 @@ namespace GoldTon.Tests.PlayMode
         {
             MountainGrid grid = _session.MtGrid;
             Vector3 center = MountainGrid.MountainCenter;
-            for (float radius = 15f; radius <= 23.5f; radius += 0.5f)
+            int angleOffset = (_aimAngleOffset += 7) % 64;
+            for (float radius = 30f; radius <= 38.2f; radius += 0.5f)
             {
-                for (int step = 0; step < 48; step++)
+                for (int step = 0; step < 64; step++)
                 {
-                    float angle = step * (Mathf.PI * 2f / 48f);
+                    float angle = ((step + angleOffset) % 64) * (Mathf.PI * 2f / 64f);
                     float cos = Mathf.Cos(angle);
                     float sin = Mathf.Sin(angle);
                     float x = center.x + (cos * radius);
@@ -659,11 +674,12 @@ namespace GoldTon.Tests.PlayMode
 
         private static bool TryFindVoxel(MountainGrid grid, RockMaterial material, out int fx, out int fy, out int fz)
         {
-            for (int y = 0; y < MountainGrid.NY; y++)
+            // Stay clear of the unbreakable bedrock border (two voxel rings + bottom layers) of the enlarged grid.
+            for (int y = 6; y < MountainGrid.NY - 6; y++)
             {
-                for (int z = 0; z < MountainGrid.NZ; z++)
+                for (int z = 6; z < MountainGrid.NZ - 6; z++)
                 {
-                    for (int x = 0; x < MountainGrid.NX; x++)
+                    for (int x = 6; x < MountainGrid.NX - 6; x++)
                     {
                         if (grid.GetMaterial(x, y, z) == material)
                         {
@@ -863,7 +879,7 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.Progression.Level, Is.EqualTo(level));
             Assert.That(grid.BlocksBroken, Is.EqualTo(blocks), "Broken voxels and the hole in the mountain are restored.");
             Assert.That(grid.DeepestDepthMeters, Is.EqualTo(depth).Within(0.001f));
-            Assert.That(grid.CountSolid(), Is.LessThan(new MountainGrid().CountSolid()), "The dug crater must stay in the saved mountain.");
+            Assert.That(grid.CountSolid(), Is.LessThan(new MountainGrid(grid.Seed).CountSolid()), "The dug crater must stay in the saved mountain.");
             Assert.That(_session.Nuggets[1].IsCollected, Is.True, "A collected nugget stays collected.");
             Assert.That(_session.Artifacts[4].IsCollected, Is.True, "A collected finding stays collected.");
             Assert.That(_session.Goals.IsCompleted(GoalSystem.GoalBlocks), Is.True);
@@ -1157,12 +1173,12 @@ namespace GoldTon.Tests.PlayMode
         public IEnumerator TorchPlacement_EnforcesSpacingAgainstSpam()
         {
             yield return null;
-            Assert.That(_session.TryPlaceTorch(new Vector3(8f, 0.05f, 20f), Vector3.up), Is.True, "First torch places fine.");
+            Assert.That(_session.TryPlaceTorch(new Vector3(-36f, 0.05f, -34f), Vector3.up), Is.True, "First torch places fine.");
             Assert.That(_session.TorchCount, Is.EqualTo(1));
-            Assert.That(_session.IsTooCloseToTorch(new Vector3(9f, 0.05f, 20f)), Is.True);
-            Assert.That(_session.TryPlaceTorch(new Vector3(9f, 0.05f, 20f), Vector3.up), Is.False, "A torch only 1 m away must be rejected (min spacing 2.5 m).");
+            Assert.That(_session.IsTooCloseToTorch(new Vector3(-35f, 0.05f, -34f)), Is.True);
+            Assert.That(_session.TryPlaceTorch(new Vector3(-35f, 0.05f, -34f), Vector3.up), Is.False, "A torch only 1 m away must be rejected (min spacing 2.5 m).");
             Assert.That(_session.TorchCount, Is.EqualTo(1));
-            Assert.That(_session.TryPlaceTorch(new Vector3(10.6f, 0.05f, 20f), Vector3.up), Is.True, "A torch 2.6 m away is allowed.");
+            Assert.That(_session.TryPlaceTorch(new Vector3(-33.4f, 0.05f, -34f), Vector3.up), Is.True, "A torch 2.6 m away is allowed.");
             Assert.That(_session.TorchCount, Is.EqualTo(2));
             Assert.That(LabelTexts(_root.Q("toasts")), Does.Contain("Слишком близко к другому факелу — между факелами нужно не меньше 2,5 м"));
         }
@@ -1223,12 +1239,12 @@ namespace GoldTon.Tests.PlayMode
         {
             yield return null;
             GameObject support = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            support.transform.position = new Vector3(20f, 2f, 20f);
+            support.transform.position = new Vector3(-36f, 2f, -34f);
             Physics.SyncTransforms();
             yield return null;
 
             // Torch placed on top of the cube (top face y = 2.5, torch root = surface + normal * 0.06).
-            Assert.That(_session.TryPlaceTorch(new Vector3(20f, 2.56f, 20f), Vector3.up), Is.True);
+            Assert.That(_session.TryPlaceTorch(new Vector3(-36f, 2.56f, -34f), Vector3.up), Is.True);
             yield return new WaitForSecondsRealtime(0.45f);
             Assert.That(_session.TorchCount, Is.EqualTo(1), "A torch with a solid support stays in place.");
 
@@ -1289,7 +1305,7 @@ namespace GoldTon.Tests.PlayMode
         public IEnumerator Placeables_SurviveSaveAndReload()
         {
             yield return null;
-            Vector3 torchPos = new Vector3(8f, 0.05f, 20f);
+            Vector3 torchPos = new Vector3(-36f, 0.05f, -34f);
             Vector3 ladderPos = new Vector3(0.94f, 0.02f, -21.5f);
             Assert.That(_session.TryPlaceTorch(torchPos, Vector3.up), Is.True);
             Assert.That(_session.TryPlaceLadder(ladderPos, Vector3.left), Is.True);
@@ -1319,13 +1335,13 @@ namespace GoldTon.Tests.PlayMode
 
             for (int i = 0; i < 10; i++)
             {
-                Vector3 p = new Vector3(-12f + (i * 3f), 0.05f, 20f);
+                Vector3 p = new Vector3(-40f + (i * 3f), 0.05f, -34f);
                 Assert.That(_session.TryPlaceTorch(p, Vector3.up), Is.True, "Torch " + (i + 1) + " of 10 fits the per-player quota.");
             }
 
             Assert.That(_session.TorchCount, Is.EqualTo(10));
             Assert.That(_session.TorchRemaining, Is.EqualTo(0));
-            Assert.That(_session.TryPlaceTorch(new Vector3(21f, 0.05f, 20f), Vector3.up), Is.False, "The 11th torch is rejected: the per-player limit is 10.");
+            Assert.That(_session.TryPlaceTorch(new Vector3(-7f, 0.05f, -34f), Vector3.up), Is.False, "The 11th torch is rejected: the per-player limit is 10.");
             Assert.That(_session.TorchCount, Is.EqualTo(10));
             Assert.That(LabelTexts(_root.Q("toasts")), Does.Contain("Лимит факелов: 10 на игрока — уберите лишний факел (E)"));
 
@@ -1355,7 +1371,7 @@ namespace GoldTon.Tests.PlayMode
         }
 
         [UnityTest]
-        public IEnumerator DynamiteBlast_NeverPutsMoreOreIntoBackpack_ThanCapacity()
+        public IEnumerator DynamiteBlast_OverflowFallsAsPickableOrePile_FillsBackpackAndLeavesRest()
         {
             yield return null;
             int capacity = _session.BackpackCapacity;
@@ -1363,13 +1379,59 @@ namespace GoldTon.Tests.PlayMode
             yield return null;
             MountainGrid grid = _session.MtGrid;
             float surface = grid.GetSurfaceY(-3.0f, 3.0f);
+            Assert.That(surface, Is.GreaterThan(1f), "The blast site on the slope must be solid.");
             DigResult result = _session.Explode(new Vector3(-3.0f, surface - 0.6f, 3.0f), _session.GetToolRadius(ToolId.Dynamite), _session.GetToolPower(ToolId.Dynamite));
             yield return null;
-            Assert.That(result.RemovedVoxels + result.CollapsedVoxels, Is.GreaterThan(5), "A dynamite blast yields far more ore pieces than the 5 free slots left.");
+            int produced = result.RemovedVoxels + result.CollapsedVoxels;
+            Assert.That(produced, Is.GreaterThan(5), "A dynamite blast yields far more ore pieces than the 5 free slots left.");
             Assert.That(_session.BackpackCount, Is.EqualTo(capacity), "The backpack fills up to its capacity but never exceeds it.");
             Assert.That(_session.BackpackCount, Is.LessThanOrEqualTo(_session.BackpackCapacity));
             Assert.That(_root.Q<Label>("backpack-text").text, Does.StartWith("РЮКЗАК " + capacity + " / " + capacity), "The HUD never shows more ore than the backpack can hold.");
-            Assert.That(LabelTexts(_root.Q("toasts")), Has.Some.Contains("Рюкзак полон — поместилось 5 из"), "The player is told that part of the blast ore did not fit.");
+            Assert.That(LabelTexts(_root.Q("toasts")), Has.Some.Contains("упало на землю"), "The player is told that the overflowing blast ore fell to the ground.");
+
+            // v2.28: the remainder beyond the backpack is not lost — it lies on the ground as a pickable ore pile.
+            Assert.That(_session.DroppedOreCount, Is.EqualTo(1), "Exactly one ore pile fell to the ground.");
+            DroppedOreView pile = _session.DroppedOres[0];
+            Assert.That(pile, Is.Not.Null);
+            Assert.That(pile.Pieces, Is.EqualTo(produced - 5), "The pile holds every ore piece that did not fit into the backpack.");
+            Assert.That(pile.GoldDg, Is.GreaterThan(0L), "The pile carries the gold value of the overflowing ore.");
+            int pilePieces = pile.Pieces;
+            long pileGold = pile.GoldDg;
+
+            // While the backpack is full the pile cannot be picked up and stays on the ground.
+            Assert.That(_session.TryCollectDroppedOre(pile), Is.False, "A full backpack cannot pick up a dropped ore pile.");
+            Assert.That(pile.IsCollected, Is.False);
+            Assert.That(pile.Pieces, Is.EqualTo(pilePieces));
+
+            // Empty the backpack at the crusher, then pick the pile up: what fits goes in, the rest remains.
+            Vector3 crusherSpot = new Vector3(_session.CrusherPosition.x, 0.06f, _session.CrusherPosition.z + 2.2f);
+            _walker.RestorePose(crusherSpot, 180f, 0f);
+            Physics.SyncTransforms();
+            yield return null;
+            yield return null;
+            yield return PressKey(Key.E);
+            float pourDeadline = Time.realtimeSinceStartup + 6f;
+            while (_session.IsPouringCrusher && Time.realtimeSinceStartup < pourDeadline) yield return null;
+            if (_session.IsCrushing) _session.FinishCrushingImmediately();
+            yield return null;
+            Assert.That(_session.BackpackCount, Is.EqualTo(0), "The crusher emptied the backpack.");
+
+            Assert.That(_session.TryCollectDroppedOre(pile), Is.True, "Bare hands can pick the dropped ore pile up from the ground.");
+            yield return null;
+            int taken = Mathf.Min(pilePieces, capacity);
+            Assert.That(_session.BackpackCount, Is.EqualTo(taken), "Picked-up ore fills the backpack.");
+            if (pilePieces > capacity)
+            {
+                Assert.That(pile.IsCollected, Is.False, "A pile larger than the free space stays on the ground.");
+                Assert.That(pile.Pieces, Is.EqualTo(pilePieces - taken), "Only what fit was taken; the remainder stays on the ground.");
+                Assert.That(pile.GoldDg, Is.LessThan(pileGold));
+                Assert.That(_session.DroppedOreCount, Is.EqualTo(1));
+            }
+            else
+            {
+                Assert.That(pile.IsCollected, Is.True, "A pile that fits completely disappears after pickup.");
+                Assert.That(_session.DroppedOreCount, Is.EqualTo(0));
+            }
         }
 
         [UnityTest]
@@ -1420,7 +1482,7 @@ namespace GoldTon.Tests.PlayMode
             WeatherView weather = _session.Weather;
             NuggetView nugget = _session.Nuggets[0];
             Vector3 p = nugget.transform.position;
-            _walker.RestorePose(new Vector3(p.x, 1.06f, p.z - 1.6f), 0f, 0f);
+            _walker.RestorePose(new Vector3(p.x - 1.5f, MountainGrid.ChamberFloorY + 0.12f, p.z), 0f, 0f);
             Physics.SyncTransforms();
             weather.SetWeather(WeatherKind.Rain);
             float deadline = Time.realtimeSinceStartup + 2.4f;
@@ -1647,6 +1709,202 @@ namespace GoldTon.Tests.PlayMode
             _menuView.CloseScreen();
             yield return null;
             Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None));
+        }
+
+        [UnityTest]
+        public IEnumerator WeatherInCave_SuppressesAllPrecipitation_AndMufflesWeatherAudio()
+        {
+            yield return null;
+            WeatherView weather = _session.Weather;
+            var audio = Object.FindAnyObjectByType<GoldTon.Audio.StageAudio>();
+            Assert.That(audio, Is.Not.Null);
+
+            // Open meadow in the south-west: no mountain overhead, hail loop and open-air low-pass.
+            _walker.RestorePose(new Vector3(-38f, 0.06f, -30f), 0f, 0f);
+            Physics.SyncTransforms();
+            yield return null;
+            weather.SetWeather(WeatherKind.Hail);
+            float deadline = Time.realtimeSinceStartup + 2.6f;
+            while (Time.realtimeSinceStartup < deadline) yield return null;
+            Assert.That(weather.IsSheltered, Is.False, "The open meadow is not sheltered.");
+            float outsideVolume = audio.HailLoopVolume;
+            Assert.That(outsideVolume, Is.GreaterThan(0.03f), "Hail sounds outdoors.");
+            Assert.That(audio.WeatherLowPassCutoffHz, Is.GreaterThan(15000f), "No low-pass filter in the open air.");
+            Assert.That(weather.IsHailParticlesActive, Is.True, "Hail particles are visible outdoors.");
+
+            // Step into the hidden Heart chamber inside the mountain: all precipitation particles vanish and the
+            // weather audio is dimmed and low-pass filtered.
+            Vector3 nugget = _session.Nuggets[0].transform.position;
+            _walker.RestorePose(new Vector3(nugget.x - 1.5f, MountainGrid.ChamberFloorY + 0.12f, nugget.z), 0f, 0f);
+            Physics.SyncTransforms();
+            deadline = Time.realtimeSinceStartup + 3.2f;
+            while (Time.realtimeSinceStartup < deadline) yield return null;
+            Assert.That(weather.IsSheltered, Is.True, "The cave is under the mountain collider.");
+            Assert.That(weather.IsHailParticlesActive || weather.IsRainParticlesActive || weather.IsSnowParticlesActive, Is.False,
+                "No precipitation particles may be seen while inside the cave.");
+            Assert.That(audio.HailLoopVolume, Is.LessThan(outsideVolume * 0.55f), "Hail audio is muffled/dimmed inside the cave.");
+            Assert.That(audio.WeatherLowPassCutoffHz, Is.LessThan(1500f), "The weather low-pass filter closes inside the cave.");
+            Assert.That(audio.WeatherMuffle, Is.GreaterThan(0.85f), "The cave muffle blend reaches full strength.");
+        }
+
+        [UnityTest]
+        public IEnumerator Weather_NoManualTKey_ChangesAutomaticallyOnly()
+        {
+            yield return null;
+            WeatherView weather = _session.Weather;
+            WeatherKind before = weather.Weather;
+            yield return PressKey(Key.T);
+            yield return null;
+            yield return null;
+            Assert.That(weather.Weather, Is.EqualTo(before), "T no longer cycles the weather: it changes on its own.");
+            Assert.That(LabelTexts(_root.Q("key-hints")), Does.Not.Contain("Погода"), "The HUD no longer advertises a weather hotkey.");
+        }
+
+        [UnityTest]
+        public IEnumerator FirstPersonHands_SleeveAndCuff_FollowChosenUniformColor()
+        {
+            yield return null;
+            FirstPersonViewTools viewTools = Object.FindAnyObjectByType<FirstPersonViewTools>();
+            Assert.That(viewTools, Is.Not.Null);
+            GameObject hands = viewTools.ToolModels[(int)ToolId.Hands];
+            Assert.That(hands, Is.Not.Null, "The bare-hands first-person viewmodel exists.");
+            Renderer sleeveR = hands.transform.Find("SleeveR").GetComponent<Renderer>();
+            Renderer sleeveL = hands.transform.Find("SleeveL").GetComponent<Renderer>();
+            Renderer cuffR = hands.transform.Find("CuffR").GetComponent<Renderer>();
+            Assert.That(sleeveR.sharedMaterial, Is.EqualTo(viewTools.SleeveMaterial), "Sleeves use a dedicated runtime material (not the shared world Jacket).");
+            Assert.That(cuffR.sharedMaterial, Is.EqualTo(viewTools.CuffMaterial));
+
+            Color defaultUniform = CharacterLookCatalog.UniformColors[0];
+            AssertColor(sleeveR.sharedMaterial, defaultUniform, "Default first-person sleeves use the default uniform colour.");
+            AssertColor(sleeveL.sharedMaterial, defaultUniform, "Both sleeves share the chosen uniform colour.");
+
+            // Change the uniform colour at the style pavilion (simulated through the same session API the UI calls).
+            CharacterLook look = CharacterLook.Default;
+            look.UniformColor = 2;
+            _session.SetLocalLook(look);
+            yield return null;
+            yield return null;
+            Color chosen = CharacterLookCatalog.UniformColors[2];
+            Color accent = CharacterLookCatalog.GetUniformAccent(chosen);
+            Assert.That(viewTools.AppliedUniformColor, Is.EqualTo(2));
+            AssertColor(sleeveR.sharedMaterial, chosen, "The first-person sleeve follows the chosen uniform colour.");
+            AssertColor(sleeveL.sharedMaterial, chosen);
+            AssertColor(cuffR.sharedMaterial, accent, "The cuffs use the lighter accent of the chosen uniform.");
+            Color yellow = new Color(0.95f, 0.71f, 0.2f, 1f);
+            Assert.That(Vector4.Distance(new Vector4(sleeveR.sharedMaterial.GetColor("_BaseColor").r, sleeveR.sharedMaterial.GetColor("_BaseColor").g, sleeveR.sharedMaterial.GetColor("_BaseColor").b, 0f), new Vector4(yellow.r, yellow.g, yellow.b, 0f)), Is.GreaterThan(0.2f), "The sleeve is no longer stuck yellow.");
+
+            // The shared world Jacket material stays untouched (only the first-person clone changes colour).
+            foreach (Material material in Resources.FindObjectsOfTypeAll<Material>())
+            {
+                if (material != null && material.name == "Jacket")
+                {
+                    Color worldJacket = material.HasProperty("_BaseColor") ? material.GetColor("_BaseColor") : material.color;
+                    Assert.That(worldJacket.g, Is.LessThan(0.55f), "The shared world Jacket material keeps its original blue colour.");
+                    break;
+                }
+            }
+        }
+
+        private static void AssertColor(Material material, Color expected, string message = null)
+        {
+            Assert.That(material, Is.Not.Null);
+            Color actual = material.HasProperty("_BaseColor") ? material.GetColor("_BaseColor") : material.color;
+            Assert.That(actual.r, Is.EqualTo(expected.r).Within(0.02f), message);
+            Assert.That(actual.g, Is.EqualTo(expected.g).Within(0.02f), message);
+            Assert.That(actual.b, Is.EqualTo(expected.b).Within(0.02f), message);
+        }
+
+        [UnityTest]
+        public IEnumerator CampLandmarks_StandPavilionAndTent_AreFarFromYardRoad()
+        {
+            yield return null;
+            ArtifactStandView stand = Object.FindAnyObjectByType<ArtifactStandView>();
+            GameObject pavilion = GameObject.Find("StylePavilion");
+            GameObject tent = GameObject.Find("Tent");
+            Assert.That(stand, Is.Not.Null);
+            Assert.That(pavilion, Is.Not.Null);
+            Assert.That(tent, Is.Not.Null);
+
+            float minClearance = 12f;
+            Vector3 standPos = stand.transform.position;
+            Vector3 pavilionPos = pavilion.transform.position;
+            Vector3 tentPos = tent.transform.position;
+            float standRoad = GoldTon.World.BackdropView.DistanceToYardLoop(standPos.x, standPos.z) - GoldTon.World.BackdropView.YardLoopHalfWidth;
+            float pavilionRoad = GoldTon.World.BackdropView.DistanceToYardLoop(pavilionPos.x, pavilionPos.z) - GoldTon.World.BackdropView.YardLoopHalfWidth;
+            float tentRoad = GoldTon.World.BackdropView.DistanceToYardLoop(tentPos.x, tentPos.z) - GoldTon.World.BackdropView.YardLoopHalfWidth;
+            Assert.That(standRoad, Is.GreaterThan(minClearance), $"The findings stand must be far from the asphalt loop road (clearance {standRoad:0.0} m).");
+            Assert.That(pavilionRoad, Is.GreaterThan(minClearance), $"The style pavilion must be far from the asphalt loop road (clearance {pavilionRoad:0.0} m).");
+            Assert.That(tentRoad, Is.GreaterThan(minClearance), $"The camp tent must be far from the asphalt loop road (clearance {tentRoad:0.0} m).");
+            Assert.That(Vector3.Distance(pavilionPos, tentPos), Is.GreaterThan(5f), "Pavilion and tent do not crowd each other.");
+            Assert.That(Vector3.Distance(standPos, pavilionPos), Is.GreaterThan(5f), "Findings stand and pavilion do not crowd each other.");
+        }
+
+        [UnityTest]
+        public IEnumerator DroppedOrePile_SurvivesSaveAndReload()
+        {
+            yield return null;
+            int capacity = _session.BackpackCapacity;
+            _session.QaAddOre(capacity - 2, 1000L);
+            MountainGrid grid = _session.MtGrid;
+            float surface = grid.GetSurfaceY(-2.5f, 3.5f);
+            DigResult result = _session.Explode(new Vector3(-2.5f, surface - 0.6f, 3.5f), _session.GetToolRadius(ToolId.Dynamite), _session.GetToolPower(ToolId.Dynamite));
+            yield return null;
+            Assert.That(_session.DroppedOreCount, Is.EqualTo(1), "The blast overflow created one ore pile on the ground.");
+            int piecesBefore = _session.DroppedOres[0].Pieces;
+            long goldBefore = _session.DroppedOres[0].GoldDg;
+            Assert.That(piecesBefore, Is.GreaterThan(0));
+            Assert.That(_session.SaveNow(false), Is.True);
+            int savedSeed = grid.Seed;
+
+            SceneManager.LoadScene("Act01_Verkhovye", LoadSceneMode.Single);
+            yield return null;
+            yield return null;
+            _session = Object.FindAnyObjectByType<GameSession>();
+            Assert.That(_session.MtGrid.Seed, Is.EqualTo(savedSeed), "The random mountain seed survives save/load.");
+            Assert.That(_session.DroppedOreCount, Is.EqualTo(1), "Dropped ore piles survive save/load.");
+            Assert.That(_session.DroppedOres[0].Pieces, Is.EqualTo(piecesBefore));
+            Assert.That(_session.DroppedOres[0].GoldDg, Is.EqualTo(goldBefore));
+            Assert.That(_session.BackpackCount, Is.EqualTo(capacity), "The backpack state is restored too.");
+        }
+
+        [UnityTest]
+        public IEnumerator Hands_AimAndPickUpDroppedOrePile()
+        {
+            yield return null;
+            DroppedOreView pile = DroppedOreView.Spawn(null, new Vector3(-36f, 0.05f, -30f), 7, 500L);
+            yield return null;
+
+            // Stand 1.6 m west of the pile and look down at its collider centre.
+            Vector3 feet = new Vector3(-37.6f, 0.06f, -30f);
+            _walker.RestorePose(feet, 0f, 0f);
+            Physics.SyncTransforms();
+            Vector3 target = pile.transform.position + new Vector3(0f, 0.22f, 0f);
+            Vector3 cam = feet + new Vector3(0f, _session.Balance.EyeHeight, 0f);
+            Vector3 dir = (target - cam).normalized;
+            float yaw = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg;
+            float pitchDown = -Mathf.Asin(Mathf.Clamp(dir.y, -1f, 1f)) * Mathf.Rad2Deg;
+            _walker.RestorePose(feet, yaw, pitchDown);
+            Physics.SyncTransforms();
+            yield return null;
+            yield return null;
+
+            HudState aim = _session.CurrentHudState;
+            Assert.That(aim.IsHandCursorVisible, Is.True, "Aiming at a dropped ore pile shows the open-hand crosshair.");
+            Assert.That(aim.HintRows.Count, Is.GreaterThan(0));
+            Assert.That(aim.HintRows[0].Segments[0].Text, Is.EqualTo("Подобрать руду (7 шт.)"), "The hint shows the pickable ore pile size.");
+
+            InputSystem.QueueStateEvent(_mouse, new MouseState { position = new Vector2(800f, 450f) }.WithButton(InputMouseButton.Left));
+            InputSystem.Update();
+            float deadline = Time.realtimeSinceStartup + 1.5f;
+            while (_session.BackpackCount == 0 && Time.realtimeSinceStartup < deadline) yield return null;
+            InputSystem.QueueStateEvent(_mouse, new MouseState { position = new Vector2(800f, 450f) });
+            InputSystem.Update();
+            yield return null;
+            yield return null;
+
+            Assert.That(_session.BackpackCount, Is.EqualTo(7), "Holding LMB picks all 7 ore pieces from the dropped pile into the backpack.");
+            Assert.That(_session.BackpackGoldDg, Is.EqualTo(500L), "The pile's gold value goes into the backpack ore.");
+            Assert.That(pile == null, Is.True, "The emptied dropped-ore object is removed from the world.");
         }
 
         [UnityTest]

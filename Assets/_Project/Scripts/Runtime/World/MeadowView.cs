@@ -26,12 +26,13 @@ namespace GoldTon.World
         public const int MatWhite = 7;
         public const int MaterialCount = 8;
 
-        private const float XMin = -40.2f;
+        // v2.28: the playable meadow grew with the mountain: x ±48.2, z -38.2..76.2 (96.4 x 114.4 m).
+        private const float XMin = -48.2f;
         private const float ZMin = -38.2f;
-        private const float Width = 80.4f;
-        private const float Depth = 92.4f;
-        private const int CellsX = 30;
-        private const int CellsZ = 35;
+        private const float Width = 96.4f;
+        private const float Depth = 114.4f;
+        private const int CellsX = 36;
+        private const int CellsZ = 43;
         private const float GroundY = 0.014f;
 
         [SerializeField] private Material[] _materials = new Material[MaterialCount];
@@ -39,6 +40,7 @@ namespace GoldTon.World
         private MeshRenderer _groundRenderer;
         private MeshRenderer _grassRenderer;
         private GameSession _session;
+        private MountainGrid _grid;
         private bool _hidden;
         private bool _built;
 
@@ -54,6 +56,18 @@ namespace GoldTon.World
         private void Awake()
         {
             _session = UnityEngine.Object.FindAnyObjectByType<GameSession>();
+        }
+
+        private void Start()
+        {
+            // Built in Start so the session's random mountain grid already exists: the meadow covers the whole
+            // playable rectangle and skips only the actual rock footprint (the voxel grid caps everything else).
+            if (_session == null)
+            {
+                _session = UnityEngine.Object.FindAnyObjectByType<GameSession>();
+            }
+
+            _grid = _session != null ? _session.MtGrid : null;
             EnsureBuilt();
         }
 
@@ -105,16 +119,20 @@ namespace GoldTon.World
 
         // ------------------------------------------------------------------ Zones
 
-        /// <summary>Dirt boxes (camp, yard pads, yard road) and the mountain foot stay free of meadow cover.</summary>
-        private static bool IsExcluded(float x, float z)
+        /// <summary>Dirt boxes (camp, yard pads, yard road, pavilion/tent pads) and the real rock footprint stay clear.</summary>
+        private bool IsExcluded(float x, float z)
         {
-            if (x > -20.25f && x < 0.45f && z > -29.35f && z < -17.3f) return true;     // camp dirt
+            if (x > -25.8f && x < 1.3f && z > -32.6f && z < -18.7f) return true;        // camp dirt
             if (x > -11.25f && x < 10.65f && z > -33.15f && z < -24.15f) return true;   // yard pad + turnaround pad
             if (x > -12.8f && x < 12.8f && z <= -24.15f) return true;                   // asphalt loop road & yard road
-            float fx = x;
-            float fz = z - 8f;
-            if ((fx * fx) + (fz * fz) < 24.6f * 24.6f) return true;                    // mountain foot
-            return false;
+            if (x > -29.0f && x < -21.0f && z > -25.4f && z < -18.6f) return true;      // style pavilion pad
+            if (x > -33.2f && x < -26.8f && z > -29.8f && z < -23.4f) return true;      // camp tent
+            return IsRock(x, z);
+        }
+
+        private bool IsRock(float x, float z)
+        {
+            return _grid != null && _grid.GetSurfaceY(x, z) > 0.75f;
         }
 
         private static int PatchMaterial(float x, float z)
@@ -153,7 +171,7 @@ namespace GoldTon.World
             }
         }
 
-        private static void BuildGroundPatches(MeshBuilder mb)
+        private void BuildGroundPatches(MeshBuilder mb)
         {
             float cellW = Width / CellsX;
             float cellD = Depth / CellsZ;
@@ -202,7 +220,7 @@ namespace GoldTon.World
             var rng = new System.Random(24680);
 
             // Grass tufts: ~5200 clumps of 3-5 double-sided blades, colours matched to the local colour patch.
-            const int targetTufts = 5200;
+            const int targetTufts = 7200;
             int placed = 0;
             int attempts = 0;
             while (placed < targetTufts && attempts < targetTufts * 14)
@@ -245,7 +263,7 @@ namespace GoldTon.World
             GrassTuftCount = placed;
 
             // Wildflowers: clusters of one colour, small stem + four-petal star.
-            const int targetFlowers = 720;
+            const int targetFlowers = 940;
             int flowers = 0;
             attempts = 320;
             while (flowers < targetFlowers && attempts < targetFlowers * 20)

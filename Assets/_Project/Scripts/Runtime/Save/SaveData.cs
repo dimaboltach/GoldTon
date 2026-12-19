@@ -2,14 +2,25 @@ using System;
 
 namespace GoldTon.Save
 {
+    /// <summary>One mine-ore pile resting on the ground (v2.28: dynamite overflow beyond the backpack).</summary>
+    [Serializable]
+    public sealed class DroppedOreSaveData
+    {
+        public float x;
+        public float y;
+        public float z;
+        public int pieces;
+        public long goldDg;
+    }
+
     /// <summary>
-    /// Versioned save snapshot of «Сердце горы» (v8). Plain serializable data: gold/coins in dg (long),
-    /// voxel mountain as RLE bytes, pickups and goals as flags/counters.
+    /// Versioned save snapshot of «Сердце горы» (v9). Plain serializable data: gold/coins in dg (long),
+    /// voxel mountain as compressed RLE bytes + its generation seed, pickups, dropped ore piles and goals.
     /// </summary>
     [Serializable]
     public sealed class SaveData
     {
-        public const int Version = 8;
+        public const int Version = 9;
 
         public int version = SaveStore.CurrentVersion;
         public string savedAtUtc = string.Empty;
@@ -39,6 +50,7 @@ namespace GoldTon.Save
         public bool goalHeartBroken;
 
         // Mountain world
+        public int mountainSeed;
         public byte[] mountainData = Array.Empty<byte>();
         public int mountainOpenedCaveMask;
         public bool mountainHeartBroken;
@@ -59,6 +71,10 @@ namespace GoldTon.Save
         public long backpackGoldDg;
         // Consumable dynamite charges bought per piece in the merchant shop (v8 / game v2.23).
         public int dynamiteCharges;
+        // How many dynamite charges were bought in total: drives the rising price (v9 / game v2.28).
+        public int dynamiteBought;
+        // Ore piles lying on the ground after a blast overflowed the backpack (v9 / game v2.28).
+        public DroppedOreSaveData[] droppedOre = Array.Empty<DroppedOreSaveData>();
 
         // Story, trucks and the finale (added in v6)
         public long shippedGoldDg;

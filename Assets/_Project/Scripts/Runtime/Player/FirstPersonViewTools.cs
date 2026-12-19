@@ -1,3 +1,4 @@
+using GoldTon.Network;
 using UnityEngine;
 
 namespace GoldTon.Player
@@ -51,6 +52,19 @@ namespace GoldTon.Player
         private bool _isSubscribed;
         private ToolId _selectedTool = ToolId.Hands;
         private float _chargeProgress;
+        private Material _sleeveMaterial;
+        private Material _cuffMaterial;
+        private bool _handsMaterialsCached;
+        private int _appliedUniformColor = -1;
+
+        /// <summary>Runtime instance of the first-person sleeve material (recoloured from LocalLook.UniformColor).</summary>
+        public Material SleeveMaterial => _sleeveMaterial;
+
+        /// <summary>Runtime instance of the first-person cuff material (lighter uniform accent).</summary>
+        public Material CuffMaterial => _cuffMaterial;
+
+        /// <summary>Uniform colour index currently applied to the first-person sleeves (-1 before first apply).</summary>
+        public int AppliedUniformColor => _appliedUniformColor;
 
         /// <summary>0..1 swing pose, also used by tests.</summary>
         public float DigPose
@@ -135,6 +149,113 @@ namespace GoldTon.Player
             {
                 ApplyTool(_session.SelectedTool);
             }
+
+            CacheHandMaterials();
+            ApplyFirstPersonLook(true);
+        }
+
+        private void OnDestroy()
+        {
+            if (_sleeveMaterial != null)
+            {
+                Destroy(_sleeveMaterial);
+            }
+
+            if (_cuffMaterial != null)
+            {
+                Destroy(_cuffMaterial);
+            }
+        }
+
+        /// <summary>
+        /// v2.25/v2.24 follow-up: the bare-hands viewmodel had its own copies of the blue «Jacket» and yellow
+        /// «Helmet» materials, so changing the uniform colour in the character screen only affected the remote avatar
+        /// and left the first-person sleeve yellow/blue. Clone these two renderer materials at runtime (never mutating
+        /// the shared world materials) and repaint them from the local look.
+        /// </summary>
+        private void CacheHandMaterials()
+        {
+            if (_handsMaterialsCached || _toolModels == null || _toolModels.Length <= (int)ToolId.Hands)
+            {
+                return;
+            }
+
+            GameObject hands = _toolModels[(int)ToolId.Hands];
+            if (hands == null)
+            {
+                return;
+            }
+
+            _handsMaterialsCached = true;
+            Renderer[] renderers = hands.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                Renderer renderer = renderers[i];
+                if (renderer == null)
+                {
+                    continue;
+                }
+
+                string partName = renderer.gameObject.name;
+                if (partName == "SleeveR" || partName == "SleeveL")
+                {
+                    if (_sleeveMaterial == null)
+                    {
+                        _sleeveMaterial = new Material(renderer.sharedMaterial) { name = "ViewSleeve_Runtime" };
+                    }
+
+                    renderer.sharedMaterial = _sleeveMaterial;
+                }
+                else if (partName == "CuffR" || partName == "CuffL")
+                {
+                    if (_cuffMaterial == null)
+                    {
+                        _cuffMaterial = new Material(renderer.sharedMaterial) { name = "ViewCuff_Runtime" };
+                    }
+
+                    renderer.sharedMaterial = _cuffMaterial;
+                }
+            }
+        }
+
+        private void ApplyFirstPersonLook(bool force)
+        {
+            if (_session == null)
+            {
+                return;
+            }
+
+            CacheHandMaterials();
+            CharacterLook look = _session.LocalLook.Sanitized();
+            int colorIndex = look.UniformColor;
+            if (!force && colorIndex == _appliedUniformColor)
+            {
+                return;
+            }
+
+            Color uniform = CharacterLookCatalog.UniformColors[Mathf.Clamp(colorIndex, 0, CharacterLookCatalog.UniformColorCount - 1)];
+            Color accent = CharacterLookCatalog.GetUniformAccent(uniform);
+            SetMaterialColor(_sleeveMaterial, uniform);
+            SetMaterialColor(_cuffMaterial, accent);
+            _appliedUniformColor = colorIndex;
+        }
+
+        private static void SetMaterialColor(Material material, Color color)
+        {
+            if (material == null)
+            {
+                return;
+            }
+
+            if (material.HasProperty("_BaseColor"))
+            {
+                material.SetColor("_BaseColor", color);
+            }
+
+            if (material.HasProperty("_Color"))
+            {
+                material.SetColor("_Color", color);
+            }
         }
 
         private static SwingStyle StyleFor(ToolId tool)
@@ -182,6 +303,7 @@ namespace GoldTon.Player
                 return;
             }
 
+            ApplyFirstPersonLook(false);
             float dt = Time.deltaTime;
             if (_swingRemaining > 0f)
             {

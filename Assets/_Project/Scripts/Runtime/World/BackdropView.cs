@@ -41,8 +41,9 @@ namespace GoldTon.World
 
         [SerializeField] private Material[] _materials = new Material[MaterialCount];
 
-        // Play area rectangle (the invisible walls); everything outside it is backdrop.
-        private const float PlayMinX = -41f, PlayMaxX = 41f, PlayMinZ = -39f, PlayMaxZ = 55f;
+        // Play area rectangle (the invisible walls); everything outside it is backdrop. v2.28: expanded around the
+        // enlarged mountain (mountain grid spans x ±40, z -18..62; playable meadow x ±48, z -38..76).
+        private const float PlayMinX = -49f, PlayMaxX = 49f, PlayMinZ = -39f, PlayMaxZ = 77f;
         // Water sits just above the flat meadow level (0) instead of towering 0.55 m above it (feedback 18.12.2026:
         // «вода выше, чем деревья»): the lake/river basin is carved below and the lowered world floor hides under it.
         private const float WaterLevel = 0.18f;
@@ -72,6 +73,30 @@ namespace GoldTon.World
             new Vector2(4.6f, -54.3f), new Vector2(7.3f, -51.4f), new Vector2(7.9f, -46.5f), new Vector2(7.7f, -41.0f),
             new Vector2(7.6f, -35.8f), new Vector2(7.1f, -31.9f), new Vector2(5.5f, -29.2f), new Vector2(3.0f, -28.2f)
         };
+
+        /// <summary>
+        /// Distance from a world XZ point to the centreline of the asphalt yard loop road (used by layout tests to keep
+        /// the findings stand, style pavilion and camp tent well away from the road, v2.28).
+        /// </summary>
+        public static float DistanceToYardLoop(float x, float z)
+        {
+            Vector2[] loop = SampleLoop(YardLoopControl, 6);
+            float best = float.MaxValue;
+            var p = new Vector2(x, z);
+            for (int i = 0; i < loop.Length; i++)
+            {
+                float d = Vector2.Distance(p, loop[i]);
+                if (d < best)
+                {
+                    best = d;
+                }
+            }
+
+            return best;
+        }
+
+        /// <summary>Half-width of the asphalt yard loop road in metres (matches BuildYardLoop).</summary>
+        public const float YardLoopHalfWidth = 3.05f;
 
         private struct Massif
         {
@@ -278,11 +303,11 @@ namespace GoldTon.World
             float h = 1.3f + (rolling * 9.6f);
 
             // Rising rim: the horizon is never a flat line. South stays lower so the sun and the lake valley read well.
-            float dx = Mathf.Max(0f, Mathf.Abs(x) - 46f);
-            float dz = Mathf.Max(0f, z < -46f ? -46f - z : (z > 62f ? z - 62f : 0f));
+            float dx = Mathf.Max(0f, Mathf.Max((PlayMinX - 6f) - x, x - (PlayMaxX + 6f)));
+            float dz = Mathf.Max(0f, Mathf.Max((PlayMinZ - 6f) - z, z - (PlayMaxZ + 4f)));
             float rim = Mathf.Sqrt((dx * dx) + (dz * dz * 0.72f));
-            float southFactor = z < -44f ? 0.42f : 1f;
-            h += Mathf.Clamp01((rim - 52f) / 120f) * 13f * (0.55f + (0.45f * n1)) * southFactor;
+            float southFactor = z < PlayMinZ ? 0.42f : 1f;
+            h += Mathf.Clamp01((rim - 40f) / 120f) * 13f * (0.55f + (0.45f * n1)) * southFactor;
             return h;
         }
 
@@ -1314,9 +1339,9 @@ namespace GoldTon.World
 
             // 1) Near forest belt just outside the play walls (gives the meadow a real edge instead of a bare plateau).
             int placed = 0;
-            placed += ScatterTrees(mb, rng, placed, 300, 5.5f, 46f, 0.52f, spots);
+            placed += ScatterTrees(mb, rng, placed, 360, 5.5f, 46f, 0.52f, spots);
             // 2) Rolling hills, forested slopes and mountain feet across the valley.
-            placed += ScatterTrees(mb, rng, placed, 640, 46f, 300f, 0.42f, spots);
+            placed += ScatterTrees(mb, rng, placed, 720, 46f, 300f, 0.42f, spots);
             // 3) Dense conifer skirts around each massif base.
             placed += ScatterAroundMassifs(mb, rng, placed, 16, spots);
             // 4) A tree alley along the continuation road (keeps the road readable and leads the eye into the distance).

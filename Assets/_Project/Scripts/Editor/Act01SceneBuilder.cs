@@ -65,12 +65,18 @@ namespace GoldTon.Editor
         private static readonly Vector3 CrusherPosition = new Vector3(-4.5f, 0f, -27.5f);
         private static readonly Vector3 TruckParkedPosition = new Vector3(0.6f, 0f, -29.2f);
         private static readonly Vector3 TruckExitPosition = new Vector3(0.6f, 0f, -46f);
-        // Standalone style pavilion in the camp (v2.26): independent from the co-op window, E opens character customization.
-        private static readonly Vector3 StylePavilionPosition = new Vector3(4.8f, 0f, -23.2f);
+        // v2.28: the style pavilion, the findings stand and the camp tent were moved far away from the loop road into
+        // the quiet western / north-western part of the camp meadow (previously the pavilion stood ~3 m from asphalt).
+        private static readonly Vector3 StylePavilionPosition = new Vector3(-25.0f, 0f, -22.0f);
+        private static readonly Vector3 TentPosition = new Vector3(-30.0f, 0f, -26.5f);
+
+        // Legacy camp/decor coordinates were authored relative to the old mountain centre (z = 8) and scaled 1.8x.
+        // They deliberately keep that fixed anchor: the camp stays in the south while the mountain itself grew north.
+        private const float LegacyMountainCenterZ = 8f;
 
         private static Vector3 WorldPos(float x, float z)
         {
-            return new Vector3(x * WorldScale, 0f, MountainGrid.MountainCenter.z + ((z - MountainGrid.MountainCenter.z) * WorldScale));
+            return new Vector3(x * WorldScale, 0f, LegacyMountainCenterZ + ((z - LegacyMountainCenterZ) * WorldScale));
         }
 
         [MenuItem("GoldTon/Heart of the Mountain/Rebuild Scene")]
@@ -97,7 +103,7 @@ namespace GoldTon.Editor
 
             PlayerSettings.productName = "Сердце горы";
             PlayerSettings.companyName = "GoldTon";
-            PlayerSettings.bundleVersion = "2.27.0";
+            PlayerSettings.bundleVersion = "2.28.0";
 
             BalanceConfig balance = EnsureBalanceConfig();
             Dictionary<string, Material> materials = EnsureMaterials();
@@ -245,13 +251,18 @@ namespace GoldTon.Editor
         {
             // World floor box is lowered so its top sits at y = -0.8, BELOW the backdrop lake/river water (0.55) and
             // under the carved valleys: it never shows as a flat green plane under the water or makes the water look
-            // raised above the ground (feedback 18.12.2026: «вода выше, чем деревья, деревья в воде»). The playable
-            // meadow gets its own flat pad at y = 0 inside the invisible boundary.
-            CreateBox(parent, "Ground", new Vector3(0f, -1.3f, 8f), new Vector3(380f, 1f, 380f), materials["GroundGrass"], true);
-            CreateBox(parent, "PlayGround", new Vector3(0f, -0.5f, 8f), new Vector3(82.4f, 1f, 95f), materials["GroundGrass"], true);
-            // Trampled dirt patch around the camp and the first steps to the mountain.
-            Vector3 dirtCenter = WorldPos(-5.5f, -9.4f);
-            CreateBox(parent, "CampDirt", new Vector3(dirtCenter.x, 0.004f, dirtCenter.z), new Vector3(11f * WorldScale, 0.008f, 6.2f * WorldScale), materials["PathDirt"], false);
+            // raised above the ground (feedback 18.12.2026: «вода выше, чем деревья, деревья в воде»).
+            CreateBox(parent, "Ground", new Vector3(0f, -1.3f, 22f), new Vector3(380f, 1f, 380f), materials["GroundGrass"], true);
+            // v2.28: the playable meadow (x ±48, z -38..76) is split into four flat slabs AROUND the mountain grid
+            // rectangle (x ±40, z -18..62). The old single solid box would cut straight through tunnels dug under the
+            // mountain at y = 0. The southern slab keeps the historical «PlayGround» name and covers camp/yard/village.
+            CreateBox(parent, "PlayGround", new Vector3(0f, -0.5f, -28.25f), new Vector3(96.8f, 1f, 20.5f), materials["GroundGrass"], true);
+            CreateBox(parent, "PlayGroundNorth", new Vector3(0f, -0.5f, 69.25f), new Vector3(96.8f, 1f, 14.5f), materials["GroundGrass"], true);
+            CreateBox(parent, "PlayGroundWest", new Vector3(-44.2f, -0.5f, 22f), new Vector3(8.4f, 1f, 80f), materials["GroundGrass"], true);
+            CreateBox(parent, "PlayGroundEast", new Vector3(44.2f, -0.5f, 22f), new Vector3(8.4f, 1f, 80f), materials["GroundGrass"], true);
+            // Trampled dirt patch around the camp (covers the spawn, merchant and campfire area).
+            Vector3 dirtCenter = new Vector3(-12.2f, 0.004f, -25.6f);
+            CreateBox(parent, "CampDirt", dirtCenter, new Vector3(26.5f, 0.008f, 13.4f), materials["PathDirt"], false);
 
             // Far scenery (feedback 17.12.2026: «вдалеке пусто, как маленький рабочий участок»): instead of a flat
             // meadow with five isolated rocks, BackdropView procedurally builds low-poly rolling hills covered in
@@ -268,11 +279,11 @@ namespace GoldTon.Editor
             meadowObject.transform.SetParent(parent, false);
             meadowObject.AddComponent<MeadowView>().Configure(MeadowMaterials(materials));
 
-            // Invisible play-area boundary (x -40..40, z -38..54): a wide meadow around the big mountain.
-            CreateInvisibleWall(parent, "Boundary_West", new Vector3(-40f, 5f, 8f), new Vector3(1f, 12f, 94f), Quaternion.identity);
-            CreateInvisibleWall(parent, "Boundary_East", new Vector3(40f, 5f, 8f), new Vector3(1f, 12f, 94f), Quaternion.identity);
-            CreateInvisibleWall(parent, "Boundary_South", new Vector3(0f, 5f, -38f), new Vector3(82f, 12f, 1f), Quaternion.identity);
-            CreateInvisibleWall(parent, "Boundary_North", new Vector3(0f,5f, 54f), new Vector3(82f, 12f, 1f), Quaternion.identity);
+            // Invisible play-area boundary (x -48..48, z -38..76): a wide meadow around the enlarged mountain.
+            CreateInvisibleWall(parent, "Boundary_West", new Vector3(-48f, 5f, 19f), new Vector3(1f, 12f, 116f), Quaternion.identity);
+            CreateInvisibleWall(parent, "Boundary_East", new Vector3(48f, 5f, 19f), new Vector3(1f, 12f, 116f), Quaternion.identity);
+            CreateInvisibleWall(parent, "Boundary_South", new Vector3(0f, 5f, -38f), new Vector3(97f, 12f, 1f), Quaternion.identity);
+            CreateInvisibleWall(parent, "Boundary_North", new Vector3(0f, 5f, 76f), new Vector3(97f, 12f, 1f), Quaternion.identity);
             return backdrop;
         }
 
@@ -290,7 +301,9 @@ namespace GoldTon.Editor
             var camp = new GameObject("Camp").transform;
             camp.SetParent(parent, false);
             Material fallback = materials["DefaultMat"];
-            PlaceModel(camp, QuaterniusModelFolder + "Tent.obj", "Tent", WorldPos(-8.4f, -10.6f), 2.1f, 30f, palette, fallback, true, true);
+            // v2.28: the tent moved away from the yard road to the quiet western camp meadow.
+            CreateBox(camp, "TentPad", new Vector3(TentPosition.x, 0.003f, TentPosition.z), new Vector3(5.8f, 0.006f, 5.4f), materials["PathDirt"], false);
+            PlaceModel(camp, QuaterniusModelFolder + "Tent.obj", "Tent", TentPosition, 2.1f, 30f, palette, fallback, true, true);
             PlaceModel(camp, QuaterniusModelFolder + "Barrel.obj", "Barrel", WorldPos(-6.8f, -11.4f), 1.0f, 15f, palette, fallback, true, true);
             PlaceModel(camp, QuaterniusModelFolder + "Crate.obj", "Crate", WorldPos(-6.0f, -10.9f), 0.68f, -20f, palette, fallback, true, true);
             PlaceModel(camp, QuaterniusModelFolder + "TreeStumpMoss.obj", "Stump", WorldPos(-5.4f, -10.2f), 0.55f, 40f, palette, fallback, true, true);
@@ -320,21 +333,21 @@ namespace GoldTon.Editor
             // root flares, limbs, multi-puff crowns / layered spruce boughs); trunk colliders stay individual objects.
             var treeSpecs = new List<TreeSpec>();
 
-            // A ring of trees around the mountain, keeping the camp and the southern approach clear.
-            (float x, float z, string model, float h, float yaw)[] trees =
+            // A ring of trees just outside the enlarged mountain foot (radius ~40-43 m), keeping the camp, the yard
+            // road and the southern film corridor clear.
+            string[] ringModels = { "tree_tall", "tree_oak", "tree_default_fall", "tree_oak_fall", "tree_default", "tree_detailed" };
+            for (int i = 0; i < 26; i++)
             {
-                (-19.8f, -8.8f, "tree_tall", 7.0f, 20f), (-22.6f, 1.4f, "tree_oak", 6.2f, 110f), (-23.4f, 11.6f, "tree_default_fall", 5.8f, 200f),
-                (-18.2f, 21.8f, "tree_oak_fall", 6.4f, 75f), (-9.6f, 26.6f, "tree_tall", 7.2f, 300f), (0.6f, 29.0f, "tree_detailed", 6.6f, 160f),
-                (10.8f, 27.2f, "tree_default", 6.0f, 40f), (19.8f, 23.0f, "tree_oak", 6.8f, 250f), (23.5f, 12.8f, "tree_tall", 7.0f, 130f),
-                (23.0f, 2.6f, "tree_default_fall", 5.6f, 10f), (20.6f, -8.2f, "tree_oak_fall", 6.4f, 88f), (15.0f, -16.6f, "tree_default", 6.0f, 210f),
-                (6.0f, -19.4f, "tree_tall", 7.4f, 150f), (-2.2f, -18.6f, "tree_simple_fall", 5.0f, 44f), (-16.6f, -17.7f, "tree_oak", 6.2f, 280f)
-            };
-            for (int i = 0; i < trees.Length; i++)
-            {
-                var t = trees[i];
-                var basePosition = WorldPos(t.x, t.z);
-                float treeHeight = t.h * 1.55f;
-                AddDetailedTree(treeSpecs, t.model, basePosition, treeHeight, t.yaw, decor, "Tree_" + i, true);
+                float angle = ((i / 26f) * Mathf.PI * 2f) + 0.23f;
+                float ringRadius = 40.0f + ((i % 3) * 1.55f);
+                float tx = MountainGrid.MountainCenter.x + (Mathf.Cos(angle) * ringRadius);
+                float tz = MountainGrid.MountainCenter.z + (Mathf.Sin(angle) * ringRadius);
+                if (tx < -46.8f || tx > 46.8f || tz < -36.8f || tz > 74.6f) continue;
+                if (tx > -34f && tx < 14.5f && tz < -12.5f) continue;       // camp + yard + southern approach stay open
+                if (tx > 7f && tx < 29f && tz > -36f && tz < -6f) continue;  // village film corridor stays open
+                string ringModel = ringModels[i % ringModels.Length];
+                float treeHeight = (5.8f + ((i % 4) * 0.55f)) * 1.55f;
+                AddDetailedTree(treeSpecs, ringModel, new Vector3(tx, 0f, tz), treeHeight, (i * 47f) % 360f, decor, "Tree_" + i, true);
             }
 
             // Dense mixed forest around the mountain + explicit tree lines along the south road, around the hillock
@@ -348,25 +361,25 @@ namespace GoldTon.Editor
             var forestRng = new System.Random(77123);
             int placedForest = 0;
             int forestAttempts = 0;
-            while (placedForest < 105 && forestAttempts < 2600)
+            while (placedForest < 115 && forestAttempts < 3600)
             {
                 forestAttempts++;
                 float angle = (float)(forestRng.NextDouble() * Math.PI * 2.0);
-                float radius = 26.8f + ((float)forestRng.NextDouble() * 13.6f);
+                float radius = 39.2f + ((float)forestRng.NextDouble() * 8.2f);
                 float x = MountainGrid.MountainCenter.x + (Mathf.Cos(angle) * radius);
-                float z = MountainGrid.MountainCenter.z + (Mathf.Sin(angle) * radius * 0.86f);
-                if (Mathf.Abs(x) > 38.4f || z < -34.5f || z > 52.2f)
+                float z = MountainGrid.MountainCenter.z + (Mathf.Sin(angle) * radius * 0.92f);
+                if (Mathf.Abs(x) > 46.6f || z < -36.4f || z > 74.4f)
                 {
                     continue;
                 }
 
-                // Camp + yard + southern approach / village film set (south-east of the camp) stay open.
-                if (x > -24f && x < 9.5f && z < -13f)
+                // Camp + yard + southern approach / village film set stay open.
+                if (x > -34f && x < 14.5f && z < -12.5f)
                 {
                     continue;
                 }
 
-                if (x > 7f && x < 28f && z > -34f && z < -6f)
+                if (x > 7f && x < 29f && z > -36f && z < -6f)
                 {
                     continue;
                 }
@@ -430,20 +443,24 @@ namespace GoldTon.Editor
             // Processing yard (crusher + truck + road): keep scatter away from the yard pad east of the camp.
             // (see PlaceRingScatter below)
 
-            // Big boulders and logs at the foot of the mountain.
-            (float x, float z, string model, float h, float yaw)[] rocks =
+            // Big boulders at the foot of the enlarged mountain (ring radius ~39-40 m, clear of the camp sector).
+            (float angleDeg, string model, float h, float yaw)[] boulders =
             {
-                (-14.6f, 7.5f, "rock_largeC", 1.7f, 30f), (13.8f, 13.5f, "rock_largeE", 1.9f, 120f), (13.0f, 2.6f, "rock_largeA", 1.4f, 75f),
-                (-9.2f, 0.4f, "rock_largeE", 1.35f, 200f), (-12.2f, 15.8f, "rock_largeA", 1.5f, 310f), (15.4f, 0.5f, "rock_largeC", 1.6f, 250f)
+                (-35f, "rock_largeC", 1.8f, 30f), (10f, "rock_largeE", 1.7f, 120f), (50f, "rock_largeA", 1.9f, 75f),
+                (95f, "rock_largeC", 1.7f, 200f), (140f, "rock_largeE", 1.8f, 310f), (180f, "rock_largeA", 1.6f, 250f),
+                (225f, "rock_largeC", 1.9f, 40f)
             };
-            for (int i = 0; i < rocks.Length; i++)
+            for (int i = 0; i < boulders.Length; i++)
             {
-                var r = rocks[i];
-                PlaceModel(decor, KenneyModelFolder + r.model + ".fbx", "Boulder_" + i, WorldPos(r.x, r.z), r.h * 1.7f, r.yaw, palette, fallback, true, true);
+                var b = boulders[i];
+                float ang = b.angleDeg * Mathf.Deg2Rad;
+                float rad = 39.4f + ((i % 3) * 0.7f);
+                var boulderPos = new Vector3(
+                    MountainGrid.MountainCenter.x + (Mathf.Cos(ang) * rad),
+                    0f,
+                    MountainGrid.MountainCenter.z + (Mathf.Sin(ang) * rad));
+                PlaceModel(decor, KenneyModelFolder + b.model + ".fbx", "Boulder_" + i, boulderPos, b.h * 1.7f, b.yaw, palette, fallback, true, true);
             }
-
-            PlaceModel(decor, KenneyModelFolder + "log_large.fbx", "Log_A", WorldPos(-9.8f, -11.0f), 0.75f, 24f, palette, fallback, true, true);
-            PlaceModel(decor, KenneyModelFolder + "stump_old.fbx", "Stump_A", WorldPos(-11.8f, -4.0f), 0.95f, 60f, palette, fallback, true, true);
 
             // Lush ground cover (feedback 17.12.2026: «травы практически нет, хочется намного больше растительности»):
             // ring around the mountain PLUS dedicated patches in the south meadow, so grass, wild plants, bushes,
@@ -454,12 +471,12 @@ namespace GoldTon.Editor
             string[] flowerModels = { "flower_yellowA", "flower_purpleA", "flower_redA" };
             string[] pebbleModels = { "rock_smallA", "rock_smallC", "rock_smallE", "rock_smallF", "stone_smallA" };
             string[] mushroomModels = { "mushroom_red", "mushroom_tan" };
-            PlaceRingScatter(decor, rng, "Bush", bushModels, 210, 25.2f, 42.0f, 0.65f, 1.25f, palette, fallback);
-            PlaceRingScatter(decor, rng, "Plant", plantModels, 280, 24.8f, 42.0f, 0.35f, 0.8f, palette, fallback);
-            PlaceRingScatter(decor, rng, "Grass", grassModels, 1250, 24.8f, 42.0f, 0.28f, 0.56f, palette, fallback);
-            PlaceRingScatter(decor, rng, "Flower", flowerModels, 310, 24.8f, 41.8f, 0.3f, 0.46f, palette, fallback);
-            PlaceRingScatter(decor, rng, "Pebble", pebbleModels, 160, 24.8f, 41.2f, 0.24f, 0.48f, palette, fallback);
-            PlaceRingScatter(decor, rng, "Mushroom", mushroomModels, 40, 25.0f, 41.0f, 0.16f, 0.3f, palette, fallback);
+            PlaceRingScatter(decor, rng, "Bush", bushModels, 220, 38.8f, 46.8f, 0.65f, 1.25f, palette, fallback);
+            PlaceRingScatter(decor, rng, "Plant", plantModels, 300, 38.4f, 46.8f, 0.35f, 0.8f, palette, fallback);
+            PlaceRingScatter(decor, rng, "Grass", grassModels, 1320, 38.2f, 46.6f, 0.28f, 0.56f, palette, fallback);
+            PlaceRingScatter(decor, rng, "Flower", flowerModels, 330, 38.2f, 46.5f, 0.3f, 0.46f, palette, fallback);
+            PlaceRingScatter(decor, rng, "Pebble", pebbleModels, 170, 38.2f, 46.2f, 0.24f, 0.48f, palette, fallback);
+            PlaceRingScatter(decor, rng, "Mushroom", mushroomModels, 44, 38.4f, 46.0f, 0.16f, 0.3f, palette, fallback);
 
             // South meadow patches (around the camp, along the road edges, near the yard fence posts).
             PlaceSouthScatter(decor, rng, "SouthGrass", grassModels, 360, 0.28f, 0.54f, palette, fallback);
@@ -511,7 +528,7 @@ namespace GoldTon.Editor
 
             // Near trees live only inside the playable meadow; everything beyond the walls is filled by the
             // BackdropView forest (so the two sets never grow into each other at the boundary).
-            if (position.x < -39.2f || position.x > 39.2f || position.z < -37.2f || position.z > 53.2f)
+            if (position.x < -47.2f || position.x > 47.2f || position.z < -37.2f || position.z > 75.2f)
             {
                 return;
             }
@@ -571,14 +588,26 @@ namespace GoldTon.Editor
                 attempts++;
                 float x = -37.0f + ((float)rng.NextDouble() * 74.0f);
                 float z = -37.0f + ((float)rng.NextDouble() * 30.0f);
-                float footDistance = Mathf.Sqrt((x * x) + ((z - 8f) * (z - 8f)));
-                if (footDistance < 25.0f)
+                // v2.28: the mountain grid cap now starts at z = -18 (x ±40) and the rock foot is ~37 m from its centre.
+                if (z > -18.8f && Mathf.Abs(x) < 40.6f)
                 {
                     continue;
                 }
 
-                // Camp dirt rectangle.
-                if (x > -22f && x < 2.0f && z > -31f && z < -16f)
+                float footDistance = Mathf.Sqrt((x * x) + ((z - MountainGrid.MountainCenter.z) * (z - MountainGrid.MountainCenter.z)));
+                if (footDistance < 37.4f)
+                {
+                    continue;
+                }
+
+                // Camp dirt rectangle (v2.28 expanded).
+                if (x > -25.8f && x < 1.3f && z > -32.6f && z < -18.7f)
+                {
+                    continue;
+                }
+
+                // Camp tent (moved west) and style pavilion pad stay free of clutter.
+                if (x > -34.2f && x < -20.8f && z > -34.8f && z < -18.4f)
                 {
                     continue;
                 }
@@ -614,25 +643,26 @@ namespace GoldTon.Editor
                 float radius = minRadius + ((float)rng.NextDouble() * (maxRadius - minRadius));
                 float x = MountainGrid.MountainCenter.x + (Mathf.Cos(angle) * radius);
                 float z = MountainGrid.MountainCenter.z + (Mathf.Sin(angle) * radius);
-                // Keep the camp, the spawn, the yard and the village (south-east of the camp) clear.
-                if (x > -22f && x < 13.5f && z < -15f)
+                // Keep the camp, the spawn, the yard, the pavilion/tent and the village corridor clear.
+                if (x > -34f && x < 14.5f && z < -12.5f)
                 {
                     continue;
                 }
 
-                if (x > 7f && x < 28f && z > -34f && z < -6f)
+                if (x > 7f && x < 29f && z > -36f && z < -6f)
                 {
                     continue;
                 }
 
-                if (Mathf.Abs(x) > 39.4f || z < -37.2f || z > 53.2f)
+                if (Mathf.Abs(x) > 47.2f || z < -37.2f || z > 75.2f)
                 {
                     continue;
                 }
 
                 // Leave a clear belt right at the mountain foot so the start is readable.
-                float footDistance = Mathf.Sqrt((x * x) + ((z - 8f) * (z - 8f)));
-                if (footDistance < 24.8f)
+                float fx = x - MountainGrid.MountainCenter.x;
+                float fz = z - MountainGrid.MountainCenter.z;
+                if ((fx * fx) + (fz * fz) < 37.8f * 37.8f)
                 {
                     continue;
                 }
@@ -1165,7 +1195,8 @@ namespace GoldTon.Editor
             return root.transform;
         }
 
-        private static readonly Vector3 ArtifactStandPosition = new Vector3(0.6f, 0f, -18.0f);
+        // v2.28: moved from the yard-road edge (0.6, -18) to the quiet north-western camp meadow (~23 m from the loop road).
+        private static readonly Vector3 ArtifactStandPosition = new Vector3(-16.5f, 0f, -16.6f);
 
         private static ArtifactView BuildArtifact(Transform parent, string name, int index, Vector3 floorContact, Dictionary<string, Material> materials)
         {

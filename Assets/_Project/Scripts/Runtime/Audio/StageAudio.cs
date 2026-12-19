@@ -8,6 +8,12 @@ namespace GoldTon.Audio
     /// <summary>Mountain ambience (forest loop + music) and event sounds: rock strikes, explosions, coins, UI, footsteps.</summary>
     public sealed class StageAudio : MonoBehaviour
     {
+        // v2.28: inside a cave (WeatherView.IsSheltered) weather loops, birds and thunder are muffled and dimmed:
+        // their volumes drop to 22 % and a low-pass filter rolls everything off above ~520 Hz (open air: 22 kHz).
+        public const float ShelterVolumeFactor = 0.22f;
+        public const float OpenCutoffHz = 22000f;
+        public const float ShelterCutoffHz = 520f;
+        public const float ShelterBlendSpeed = 3.2f;
         [SerializeField] private GameSession _session;
         [SerializeField] private FirstPersonWalker _walker;
         [SerializeField] private AudioSource _ambienceSource;
@@ -55,6 +61,10 @@ namespace GoldTon.Audio
         private int _thunderPlayedCount;
         private float _remoteCrushFxRemaining = -1f;
         private bool _localCrushLoopActive;
+        private AudioSource _thunderSource;
+        private float _shelterBlend;
+        private float _lastThunderVolume;
+        private float _weatherCutoffHz = OpenCutoffHz;
 
         /// <summary>The recorded CC0 rain loop wired by the scene builder (Kresiek, «AMB Rain Loop 2», 50 s); empty in raw tests.</summary>
         public AudioClip RainClip => _rainClip;
@@ -70,6 +80,15 @@ namespace GoldTon.Audio
         public float WindLoopVolume => _windVolume;
         public float BlizzardLoopVolume => _blizzardVolume;
         public int ThunderPlayedCount => _thunderPlayedCount;
+
+        /// <summary>0 in the open air, 1 fully sheltered inside the mountain (smoothed, drives muffling).</summary>
+        public float WeatherMuffle => _shelterBlend;
+
+        /// <summary>Cutoff frequency of the weather low-pass filters (22 kHz outside, ~520 Hz deep in a cave).</summary>
+        public float WeatherLowPassCutoffHz => _weatherCutoffHz;
+
+        /// <summary>Volume multiplier of the last thunder one-shot (dimmed while inside a cave).</summary>
+        public float LastThunderVolume => _lastThunderVolume;
 
         /// <summary>How many footstep sounds have been played (used by tests to verify silence while airborne).</summary>
         public int FootstepCount { get; private set; }
@@ -112,6 +131,42 @@ namespace GoldTon.Audio
                     _crushLoopSource.clip = _crushClips[0];
                 }
             }
+        }
+
+        private static void SetLoopLowPass(AudioSource source, float cutoffHz)
+        {
+            if (source == null)
+            {
+                return;
+            }
+
+            AudioLowPassFilter filter = source.GetComponent<AudioLowPassFilter>();
+            if (filter == null)
+            {
+                filter = source.gameObject.AddComponent<AudioLowPassFilter>();
+            }
+
+            filter.cutoffFrequency = cutoffHz;
+            filter.lowpassResonanceQ = 1f;
+            filter.enabled = cutoffHz < OpenCutoffHz - 10f;
+        }
+
+        private AudioSource EnsureThunderSource()
+        {
+            if (_thunderSource == null)
+            {
+                var go = new GameObject("ThunderSource");
+                go.transform.SetParent(transform, false);
+                _thunderSource = go.AddComponent<AudioSource>();
+                _thunderSource.spatialBlend = 0f;
+                _thunderSource.playOnAwake = false;
+                _thunderSource.loop = false;
+                _thunderSource.priority = 48;
+                _thunderSource.volume = 1f;
+                SetLoopLowPass(_thunderSource, _weatherCutoffHz);
+            }
+
+            return _thunderSource;
         }
 
         public void Configure(
@@ -324,16 +379,24 @@ namespace GoldTon.Audio
         }
 
         /// <summary>
-        /// Weather ambience (feedback 20.12.2026 + v2.22: «звук снега не нравится — должна быть вьюга»):
-        /// each weather has its own sound set — rain loop for Rain, the same rain plus thunder one-shots for Storm
-        /// (played when WeatherView lightning strikes), hail pellets for Hail, a howling blizzard loop for Snow
-        /// (no rain hiss, no plain wind bed), birds for Clear (quiet birds + soft wind for Cloudy). Volumes fade
-        /// smoothly and follow the ambience volume.
+        /// Weather ambience (feedback 20.12.2026 + v2.22: «звук снега не нравится — должна быть вьюга» + v2.28: cave
+        /// muffling): each weather has its own sound set — rain loop for Rain, the same rain plus thunder one-shots for
+        /// Storm (played when WeatherView lightning strikes), hail pellets for Hail, a howling blizzard loop for Snow
+        /// (no rain hiss, no plain wind bed), birds for Clear (quiet birds + soft wind for Cloudy). Inside a cave all
+        /// weather loops and thunder are dimmed to 22 % and routed through a ~520 Hz low-pass filter; in the open air
+        /// the filter is off (22 kHz). Volumes fade smoothly and follow the ambience/sfx volume scales.
         /// </summary>
         private void UpdateWeatherAudio(float dt)
         {
             float step = Mathf.Max(0.0001f, dt);
             WeatherView weather = _session != null ? _session.Weather : null;
+
+            // Cave shelter: smooth 0..1 blend so entering/leaving a cave crossfades rather than clicking.
+            bool sheltered = weather != null && weather.IsSheltered;
+            _shelterBlend = Mathf.MoveTowards(_shelterBlend, sheltered ? 1f : 0f, step * ShelterBlendSpeed);
+            float exposure = Mathf.Lerp(1f, ShelterVolumeFactor, _shelterBlend);
+            _weatherCutoffHz = Mathf.Lerp(OpenCutoffHz, ShelterCutoffHz, _shelterBlend);
+
             float rainTarget = 0f;
             float hailTarget = 0f;
             float birdsTarget = 0f;
@@ -355,11 +418,11 @@ namespace GoldTon.Audio
                 windTarget = (kind == WeatherKind.Cloudy ? 0.14f * weather.Cloudiness : 0f)
                     + (weather.StormIntensity * 0.10f);
 
-                rainTarget *= scale;
-                hailTarget *= scale;
-                birdsTarget *= scale;
-                windTarget *= scale;
-                blizzardTarget *= scale;
+                rainTarget *= scale * exposure;
+                hailTarget *= scale * exposure;
+                birdsTarget *= scale * exposure;
+                windTarget *= scale * exposure;
+                blizzardTarget *= scale * exposure;
 
                 if (_lastLightningCount < 0)
                 {
@@ -368,13 +431,15 @@ namespace GoldTon.Audio
                 else if (weather.LightningCount != _lastLightningCount)
                 {
                     _lastLightningCount = weather.LightningCount;
-                    if (_thunderClips != null && _thunderClips.Length > 0 && _sfxSource != null)
+                    if (_thunderClips != null && _thunderClips.Length > 0)
                     {
                         AudioClip thunder = _thunderClips[UnityEngine.Random.Range(0, _thunderClips.Length)];
                         if (thunder != null)
                         {
-                            _sfxSource.pitch = UnityEngine.Random.Range(0.92f, 1.04f);
-                            _sfxSource.PlayOneShot(thunder, 0.60f * _sfxScale);
+                            AudioSource thunderSource = EnsureThunderSource();
+                            thunderSource.pitch = UnityEngine.Random.Range(0.92f, 1.04f);
+                            _lastThunderVolume = 0.60f * _sfxScale * Mathf.Lerp(1f, 0.42f, _shelterBlend);
+                            thunderSource.PlayOneShot(thunder, _lastThunderVolume);
                             _thunderPlayedCount++;
                         }
                     }
@@ -412,6 +477,15 @@ namespace GoldTon.Audio
 
             _blizzardSource = EnsureWeatherLoop(_blizzardSource, "BlizzardLoop", _blizzardClip);
             UpdateWeatherLoop(_blizzardSource, ref _blizzardVolume, blizzardTarget, step, 0.50f);
+
+            // Apply the cave low-pass to every weather / ambience source (thunder uses its own dedicated source).
+            SetLoopLowPass(_rainSource, _weatherCutoffHz);
+            SetLoopLowPass(_hailSource, _weatherCutoffHz);
+            SetLoopLowPass(_birdsSource, _weatherCutoffHz);
+            SetLoopLowPass(_windSource, _weatherCutoffHz);
+            SetLoopLowPass(_blizzardSource, _weatherCutoffHz);
+            SetLoopLowPass(_ambienceSource, _weatherCutoffHz);
+            SetLoopLowPass(_thunderSource, _weatherCutoffHz);
         }
 
         private AudioSource EnsureWeatherLoop(AudioSource source, string name, AudioClip clip)

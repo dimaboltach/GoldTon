@@ -1385,7 +1385,7 @@ namespace GoldTon.UI
             window.AddToClassList("win-tab");
             VisualElement shopHeadRight = Decor("shop-head-right");
             shopHeadRight.Add(BuildCoinsChip(_session.Coins));
-            int dynamitePrice = ToolCatalog.DynamiteChargePriceCoins;
+            int dynamitePrice = _session.DynamitePriceCoins;
             Button buyDynamiteButton = MakeButton($"Динамит: {_session.DynamiteCharges} шт. · +1 за {dynamitePrice}", "btn-sm", () =>
             {
                 _session.TryBuyDynamiteChargeNet();
@@ -2532,7 +2532,7 @@ namespace GoldTon.UI
             content.Add(Lbl("БОГ", "almanac-section"));
             content.Add(Lbl("• Вскроешь Сердце горы — Бог проснётся и один раз восстановит гору целиком: породу, жилы, кристаллы, пещеры, Сердце и самородки. Прогресс, инструменты и деньги остаются.\n• После эпилога нажми «Играть ещё» — Бог восстановит гору ещё раз, и можно копать дальше без целей.", "almanac-p"));
             content.Add(Lbl("УПРАВЛЕНИЕ", "almanac-section"));
-            content.Add(Lbl("WASD — идти (у лестницы W — карабкаться вверх, S — спускаться) · ПРОБЕЛ — прыжок (в воздухе сохраняется инерция) · CTRL / C — присесть\nЛКМ — удар / подобрать · ПКМ — замах кирки (держать до кольца, отпустить — удар)\n1–6 или колесо мыши — инструменты · E — дробилка / торговец · G — факел · L — лестница · Q / F / R — венцы · K — навыки · J — задания · H — справочник · T — погода · ENTER — чат в коопе · ESC — меню («Вернуться на старт», если застрял)", "almanac-p"));
+            content.Add(Lbl("WASD — идти (у лестницы W — карабкаться вверх, S — спускаться) · ПРОБЕЛ — прыжок (в воздухе сохраняется инерция) · CTRL / C — присесть\nЛКМ — удар / подобрать · ПКМ — замах кирки (держать до кольца, отпустить — удар)\n1–6 или колесо мыши — инструменты · E — дробилка / торговец · G — факел · L — лестница · Q / F / R — венцы · K — навыки · J — задания · H — справочник · ENTER — чат в коопе · ESC — меню («Вернуться на старт», если застрял)", "almanac-p"));
         }
 
         // ------------------------------------------------------------------ Intro: story cards

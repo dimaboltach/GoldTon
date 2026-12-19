@@ -19,6 +19,7 @@ namespace GoldTon.Tests.PlayMode
     public sealed class MiningInputTests
     {
         private static readonly Vector2 MouseCenter = new Vector2(800f, 450f);
+        private static int _aimAngleOffset;
 
         private GameSession _session;
         private FirstPersonWalker _walker;
@@ -79,14 +80,16 @@ namespace GoldTon.Tests.PlayMode
 
         private void PlacePlayerLookingAt(Vector3 feetPosition, Vector3 target)
         {
-            _walker.transform.position = feetPosition;
+            // v2.28: snap the CharacterController safely first, then compute the exact look angles from the actual
+            // camera position (raw transform assignment got pushed up by the cave floor and made the ray miss).
+            _walker.RestorePose(feetPosition, 0f, 0f);
+            Physics.SyncTransforms();
             Vector3 cameraPosition = feetPosition + new Vector3(0f, _session.Balance.EyeHeight, 0f);
             Vector3 direction = (target - cameraPosition).normalized;
             float yaw = Mathf.Atan2(direction.x, direction.z) * Mathf.Rad2Deg;
-            _walker.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+            float pitchDownDegrees = -Mathf.Asin(Mathf.Clamp(direction.y, -1f, 1f)) * Mathf.Rad2Deg;
+            _walker.RestorePose(feetPosition, yaw, pitchDownDegrees);
             Physics.SyncTransforms();
-            float pitchUpDegrees = Mathf.Asin(Mathf.Clamp(direction.y, -1f, 1f)) * Mathf.Rad2Deg;
-            _camera.transform.localRotation = Quaternion.Euler(-pitchUpDegrees, 0f, 0f);
         }
 
         /// <summary>Finds a spot on the lower slope (1.2-3.2 m high) around the big mountain and aims the player at it from 2 m outside.</summary>
@@ -94,29 +97,44 @@ namespace GoldTon.Tests.PlayMode
         {
             MountainGrid grid = _session.MtGrid;
             Vector3 center = MountainGrid.MountainCenter;
-            for (float radius = 15f; radius <= 23.5f; radius += 0.5f)
+            int angleOffset = (_aimAngleOffset += 7) % 64;
+            for (float radius = 30f; radius <= 38.2f; radius += 0.5f)
             {
-                for (int step = 0; step < 48; step++)
+                for (int step = 0; step < 64; step++)
                 {
-                    float angle = step * (Mathf.PI * 2f / 48f);
+                    float angle = ((step + angleOffset) % 64) * (Mathf.PI * 2f / 64f);
                     float cos = Mathf.Cos(angle);
                     float sin = Mathf.Sin(angle);
                     float x = center.x + (cos * radius);
                     float z = center.z + (sin * radius);
                     float surface = grid.GetSurfaceY(x, z);
-                    if (surface < 1.2f || surface > 3.2f)
+                    if (surface < 1.2f || surface > 3.0f)
                     {
                         continue;
                     }
 
-                    // Stand 2 m further from the centre (downhill, on the open meadow) and look up at the slope.
-                    Vector3 feet = new Vector3(center.x + (cos * (radius + 2.0f)), 0.06f, center.z + (sin * (radius + 2.0f)));
+                    // Stand 2 m further from the centre on FLAT open ground (outside the rock foot) and verify that
+                    // the slope is actually visible/hittable from the player's camera within interaction range.
+                    Vector3 feet = new Vector3(center.x + (cos * (radius + 2.2f)), 0.06f, center.z + (sin * (radius + 2.2f)));
+                    if (grid.GetSurfaceY(feet.x, feet.z) > 0.2f)
+                    {
+                        continue;
+                    }
+
                     if (Physics.CheckSphere(feet + (Vector3.up * 0.9f), 0.45f))
                     {
                         continue;
                     }
 
                     target = new Vector3(x, surface - 0.35f, z);
+                    Vector3 cam = feet + (Vector3.up * _session.Balance.EyeHeight);
+                    Vector3 dir = (target - cam).normalized;
+                    if (!Physics.Raycast(cam, dir, out RaycastHit slopeHit, _session.Balance.InteractionRangeMeters - 0.05f)
+                        || slopeHit.collider.GetComponentInParent<MountainView>() != _session.Mountain)
+                    {
+                        continue;
+                    }
+
                     PlacePlayerLookingAt(feet, target);
                     return true;
                 }
@@ -209,7 +227,7 @@ namespace GoldTon.Tests.PlayMode
             Vector3 nuggetPosition = nugget.transform.position;
             Assert.That(nuggetPosition.y, Is.GreaterThan(0.8f), "Nuggets now hide inside the caves, not on the meadow.");
             // Nugget 0 lies on the floor of the Heart chamber: stand on the same floor and look down at it.
-            PlacePlayerLookingAt(new Vector3(nuggetPosition.x, nuggetPosition.y - 0.3f, nuggetPosition.z - 1.6f), nuggetPosition);
+            PlacePlayerLookingAt(new Vector3(nuggetPosition.x - 1.5f, MountainGrid.ChamberFloorY + 0.06f, nuggetPosition.z), nuggetPosition);
             yield return null;
             yield return null;
 
@@ -240,7 +258,7 @@ namespace GoldTon.Tests.PlayMode
 
             NuggetView nugget = _session.Nuggets[0];
             Vector3 nuggetPosition = nugget.transform.position;
-            PlacePlayerLookingAt(new Vector3(nuggetPosition.x, nuggetPosition.y - 0.3f, nuggetPosition.z - 1.6f), nuggetPosition);
+            PlacePlayerLookingAt(new Vector3(nuggetPosition.x - 1.5f, MountainGrid.ChamberFloorY + 0.06f, nuggetPosition.z), nuggetPosition);
             yield return null;
             yield return null;
 
@@ -284,7 +302,9 @@ namespace GoldTon.Tests.PlayMode
             _session.CreditMoney(30L);
             Assert.That(_session.TryBuyDynamiteChargeNet(), Is.True, "One charge costs 30 coins.");
             Assert.That(_session.DynamiteCharges, Is.EqualTo(1));
+            Assert.That(_session.DynamiteBought, Is.EqualTo(1));
             Assert.That(_session.Coins, Is.EqualTo(coinsBefore), "The 30 coins are spent on the charge.");
+            Assert.That(_session.DynamitePriceCoins, Is.EqualTo(45), "After the first purchase the next dynamite charge costs 45 coins (dynamic price).");
             yield return null;
             yield return null;
             Assert.That(_session.CurrentHudState.HintRows[0].Segments[0].Text, Does.Contain("заложить заряд динамита"));
@@ -323,6 +343,16 @@ namespace GoldTon.Tests.PlayMode
             QueueMouseRelease();
             yield return null;
             Assert.That(_session.PlayerTools.IsChargePending, Is.False, "Dynamite cannot be placed during cooldown.");
+
+            // v2.28 dynamic price: the next charge now costs 45 coins (30 + 15 per previous purchase); buying it
+            // raises the following price to 60.
+            _session.CreditMoney(45L);
+            Assert.That(_session.DynamitePriceCoins, Is.EqualTo(45));
+            Assert.That(_session.TryBuyDynamiteChargeNet(), Is.True, "The second charge costs 45 coins.");
+            Assert.That(_session.Coins, Is.EqualTo(0L), "Exactly 45 coins were spent on the second charge.");
+            Assert.That(_session.DynamiteCharges, Is.EqualTo(1));
+            Assert.That(_session.DynamiteBought, Is.EqualTo(2));
+            Assert.That(_session.DynamitePriceCoins, Is.EqualTo(60), "Every purchase raises the next dynamite price.");
         }
 
         [UnityTest]
@@ -377,6 +407,11 @@ namespace GoldTon.Tests.PlayMode
             // Heavy swing cooldown (feedback 16.12.2026): 3 s at the start, so two heavy hits cannot be spammed back to back.
             Assert.That(_session.PlayerTools.HeavyCooldownRemaining, Is.GreaterThan(2.5f), "A fresh heavy strike starts a ~3 s cooldown.");
             int blocksAfterFirstHeavy = grid.BlocksBroken;
+            // The heavy hit carved a hole where the crosshair used to be: re-aim at a fresh slope spot so the pick
+            // still sees a mountain target and can show its cooldown hint.
+            Assert.That(AimAtLowSlope(out _), Is.True, "A fresh low slope spot must exist for the cooldown check.");
+            yield return null;
+            yield return null;
             QueueMouseButton(InputMouseButton.Right);
             yield return null;
             yield return null;

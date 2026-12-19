@@ -27,21 +27,22 @@ namespace GoldTon.Tests.EditMode
             Assert.That(first.CountMaterial(RockMaterial.GoldVein), Is.GreaterThan(30), "Ore veins must be present.");
             Assert.That(first.CountMaterial(RockMaterial.Crystal), Is.GreaterThan(20), "Crystal geodes must be present.");
             Assert.That(first.CountMaterial(RockMaterial.HeartGold), Is.GreaterThan(3), "The Heart of the mountain must exist.");
-            Assert.That(first.InitialGoldDg, Is.InRange(2800000L, 3400000L), "The big mountain (52 x 38 x 52 m) holds ~312 kg of gold: plenty for all upgrades (~30 kg) and hours of digging.");
+            Assert.That(first.InitialGoldDg, Is.InRange(12000000L, 90000000L), "The huge mountain (80 x 90 x 80 m cell, with 20 m of underground rock) holds plenty of gold for all upgrades and hours of digging.");
 
             // The summit is high above the meadow and solid; the heart chamber is hollow air with the heart core inside.
             float summit = first.GetSurfaceY(MountainGrid.MountainCenter.x, MountainGrid.MountainCenter.z);
             Assert.That(summit, Is.GreaterThan(14f), "The mountain should be at least ~15 m tall.");
-            MountainGrid.WorldToVoxel(new Vector3(0f, summit - 1f, 8f), out int sx, out int sy, out int sz);
+            float centerZ = MountainGrid.MountainCenter.z;
+            MountainGrid.WorldToVoxel(new Vector3(MountainGrid.MountainCenter.x, summit - 1f, centerZ), out int sx, out int sy, out int sz);
             Assert.That(first.IsSolid(sx, sy, sz), Is.True, "The summit column is solid rock.");
-            Assert.That(summit, Is.GreaterThan(28f), "The mountain is much bigger now: ~34 m tall.");
-            Assert.That(summit, Is.LessThanOrEqualTo(37f));
-            MountainGrid.WorldToVoxel(new Vector3(1.75f, 2.25f, 8.25f), out int ax, out int ay, out int az);
+            Assert.That(summit, Is.GreaterThan(52f), "The mountain is twice as tall now: ~68 m.");
+            Assert.That(summit, Is.LessThanOrEqualTo(70f));
+            MountainGrid.WorldToVoxel(new Vector3(1.75f, 6.5f, centerZ + 0.25f), out int ax, out int ay, out int az);
             Assert.That(first.GetMaterial(ax, ay, az), Is.EqualTo(RockMaterial.Air), "The heart chamber must be hollow.");
             Assert.That(first.GetCaveIndexAt(ax, ay, az), Is.EqualTo(4), "The chamber air is tagged as the heart cave.");
             MountainGrid.WorldToVoxel(MountainGrid.HeartCenter, out int hx, out int hy, out int hz);
             Assert.That(first.GetMaterial(hx, hy, hz), Is.EqualTo(RockMaterial.HeartGold), "The heart core sits at the centre of the chamber.");
-            MountainGrid.WorldToVoxel(new Vector3(0f, 1.3f, 8f), out int px, out int py, out int pz);
+            MountainGrid.WorldToVoxel(new Vector3(MountainGrid.MountainCenter.x, 3.25f, centerZ), out int px, out int py, out int pz);
             Assert.That(first.GetMaterial(px, py, pz), Is.EqualTo(RockMaterial.GoldVein), "A vein pedestal stands under the heart.");
         }
 
@@ -107,8 +108,8 @@ namespace GoldTon.Tests.EditMode
             Assert.That(grid.GetMaterial(10, 22, 10), Is.EqualTo(RockMaterial.Air));
             Assert.That(settled.DirtyMin.x, Is.LessThan(int.MaxValue));
 
-            // Structural collapse: isolate a cube of rock from the ground and let the mountain settle.
-            int cx = 52, cz = 52;
+            // Structural collapse: an isolated cube of rock floating in the air is cut off from the ground and falls.
+            int cx = MountainGrid.NX / 2, cz = MountainGrid.NZ / 2;
             int top = 0;
             for (int y = MountainGrid.NY - 1; y >= 0; y--)
             {
@@ -120,24 +121,14 @@ namespace GoldTon.Tests.EditMode
             }
 
             Assert.That(top, Is.GreaterThan(3));
-            for (int dx = -1; dx <= 1; dx++)
-            {
-                for (int dz = -1; dz <= 1; dz++)
-                {
-                    grid.SetVoxel(cx + dx, top, cz + dz, RockMaterial.Air);
-                    if (dx != 0 || dz != 0)
-                    {
-                        grid.SetVoxel(cx + dx, top - 1, cz + dz, RockMaterial.Air);
-                    }
-                }
-            }
-
-            grid.SetVoxel(cx, top - 1, cz, RockMaterial.Air);
-            grid.SetVoxel(cx, top, cz, RockMaterial.Granite);
-            Assert.That(grid.IsSolid(cx, top, cz), Is.True);
+            int isoY = Mathf.Min(MountainGrid.NY - 4, top + 4);
+            grid.SetVoxel(cx, isoY, cz, RockMaterial.Granite);
+            grid.SetVoxel(cx + 1, isoY, cz, RockMaterial.GoldVein);
+            grid.SetVoxel(cx, isoY + 1, cz, RockMaterial.Shale);
+            Assert.That(grid.IsSolid(cx, isoY, cz), Is.True);
             DigResult collapsed = grid.Settle();
-            Assert.That(collapsed.CollapsedVoxels, Is.GreaterThanOrEqualTo(1), "Rock cut off from the ground must collapse.");
-            Assert.That(grid.IsSolid(cx, top, cz), Is.False, "The isolated rock fell off.");
+            Assert.That(collapsed.CollapsedVoxels, Is.GreaterThanOrEqualTo(3), "Rock cut off from the ground must collapse.");
+            Assert.That(grid.IsSolid(cx, isoY, cz), Is.False, "The isolated rock fell off.");
             Assert.That(collapsed.CollapseCenter, Is.Not.EqualTo(Vector3.zero));
         }
 
@@ -267,14 +258,14 @@ namespace GoldTon.Tests.EditMode
         {
             // Soil: the pick is the universal fallback now that the shovel was removed (v2.23).
             var soilA = new MountainGrid();
-            float summit = soilA.GetSurfaceY(0f, 8f);
-            Vector3 soilPoint = new Vector3(0f, summit - 0.3f, 8f);
+            float summit = soilA.GetSurfaceY(MountainGrid.MountainCenter.x, MountainGrid.MountainCenter.z);
+            Vector3 soilPoint = new Vector3(MountainGrid.MountainCenter.x, summit - 0.3f, MountainGrid.MountainCenter.z);
             DigResult pickOnSoil = soilA.DigSphere(soilPoint, 0.36f, 0.8f, ToolId.Pick);
             Assert.That(pickOnSoil.RemovedVoxels, Is.GreaterThanOrEqualTo(1), "The nearest voxel always chips off.");
 
-            // Granite: the jackhammer crushes it where the pick barely scratches.
+            // Granite: the jackhammer crushes it where the pick barely scratches (deep, away from bedrock edges).
             var graniteA = new MountainGrid();
-            Assert.That(TryFindVoxel(graniteA, RockMaterial.Granite, out int gx, out int gy, out int gz), Is.True);
+            Assert.That(TryFindDeepVoxel(graniteA, RockMaterial.Granite, 12f, out int gx, out int gy, out int gz), Is.True);
             Vector3 granitePoint = MountainGrid.VoxelCenter(gx, gy, gz);
             var graniteB = new MountainGrid();
             DigResult pickOnGranite = graniteA.DigSphere(granitePoint, 0.50f, 3.0f, ToolId.Pick);
@@ -410,16 +401,16 @@ namespace GoldTon.Tests.EditMode
             // v2.23: pickups no longer hover: the layout point is just above the real top of the solid voxel below it.
             MountainGrid.WorldToVoxel(position, out int x, out int y, out int z);
             Assert.That(grid.IsSolid(x, y - 1, z), Is.True, what + " must rest on a solid floor voxel directly below.");
-            float heightAboveVoxelBase = position.y - (y * MountainGrid.VoxelSize);
+            float heightAboveVoxelBase = position.y - MountainGrid.VoxelBaseY(y);
             Assert.That(heightAboveVoxelBase, Is.InRange(0f, 0.03f), what + " hovers above the cave floor instead of resting on it.");
         }
 
         private static void AssertInsideMountain(MountainGrid grid, Vector3 position, string what)
         {
-            // Feedback 16.12.2026: pickups must lie inside the mountain, never openly on the meadow or the slopes.
-            Assert.That(position.y, Is.GreaterThan(0.6f), what + " lies on the meadow instead of inside the mountain.");
+            // Feedback 16.12.2026: pickups must lie inside the mountain, never openly on the slopes. Since v2.28 the
+            // deep crystal hall sits below the meadow (y < 0), so depth below the surface (not positive y) is checked.
             float depth = grid.GetSurfaceY(position.x, position.z) - position.y;
-            Assert.That(depth, Is.GreaterThanOrEqualTo(1.5f), what + " is only " + depth.ToString("0.0") + " m below the surface.");
+            Assert.That(depth, Is.GreaterThanOrEqualTo(1.5f), what + " is only " + depth.ToString("0.0") + " m below the surface (or outside the mountain footprint).");
             MountainGrid.WorldToVoxel(position, out int x, out int y, out int z);
             Assert.That(grid.GetCaveIndexAt(x, y, z), Is.GreaterThan(0), what + " must sit in a cave / the Heart chamber.");
         }
@@ -443,11 +434,11 @@ namespace GoldTon.Tests.EditMode
 
             // Find a granite voxel deep inside the mountain and hit it with the base pick: too hard, nothing is chipped.
             int gx = -1, gy = -1, gz = -1;
-            for (int y = 4; y < MountainGrid.NY && gx < 0; y++)
+            for (int y = 12; y < MountainGrid.NY - 12 && gx < 0; y++)
             {
-                for (int z = 0; z < MountainGrid.NZ && gx < 0; z++)
+                for (int z = 10; z < MountainGrid.NZ - 10 && gx < 0; z++)
                 {
-                    for (int x = 0; x < MountainGrid.NX && gx < 0; x++)
+                    for (int x = 10; x < MountainGrid.NX - 10 && gx < 0; x++)
                     {
                         if (grid.GetMaterial(x, y, z) != RockMaterial.Granite || grid.GetVoxelDepthMeters(x, y, z) < 12f)
                         {
@@ -486,10 +477,51 @@ namespace GoldTon.Tests.EditMode
             Assert.That(grid.IsSolid(gx, gy, gz), Is.False, "The deep granite voxel is gone after the jackhammer strike.");
 
             // Surface soil still yields to the starting pick.
-            float summit = grid.GetSurfaceY(0f, 8f);
-            Assert.That(grid.GetSurfaceY(0f, 8f), Is.GreaterThan(14f));
-            DigResult top = grid.DigSphere(new Vector3(0f, summit - 0.2f, 8f), 0.4f, basePick, ToolId.Pick);
+            float centerZ = MountainGrid.MountainCenter.z;
+            float summit = grid.GetSurfaceY(MountainGrid.MountainCenter.x, centerZ);
+            Assert.That(summit, Is.GreaterThan(50f));
+            DigResult top = grid.DigSphere(new Vector3(MountainGrid.MountainCenter.x, summit - 0.2f, centerZ), 0.4f, basePick, ToolId.Pick);
             Assert.That(top.RemovedVoxels, Is.GreaterThan(0), "The soft surface skin is always diggable.");
+        }
+
+        [Test]
+        public void Mountain_Generation_VariesWithSeed_AndHasUndergroundCrystalHall()
+        {
+            var a = new MountainGrid(10101);
+            var b = new MountainGrid(20202);
+            var aAgain = new MountainGrid(10101);
+            Assert.That(aAgain.CountSolid(), Is.EqualTo(a.CountSolid()), "Same seed => identical mountain.");
+            Assert.That(aAgain.InitialGoldDg, Is.EqualTo(a.InitialGoldDg));
+            Assert.That(a.InitialGoldDg, Is.Not.EqualTo(b.InitialGoldDg), "Different seeds => randomized ore / geodes / caves.");
+            Assert.That(a.GeodeCount, Is.InRange(MountainGrid.GeodeCountMin, MountainGrid.GeodeCountMax));
+            Assert.That(b.GeodeCount, Is.InRange(MountainGrid.GeodeCountMin, MountainGrid.GeodeCountMax));
+
+            float silhouetteDelta = 0f;
+            for (int z = 10; z < MountainGrid.NZ - 10; z += 10)
+            {
+                for (int x = 10; x < MountainGrid.NX - 10; x += 10)
+                {
+                    Vector3 w = MountainGrid.VoxelCenter(x, 60, z);
+                    silhouetteDelta += Mathf.Abs(a.GetSurfaceY(w.x, w.z) - b.GetSurfaceY(w.x, w.z));
+                }
+            }
+
+            Assert.That(silhouetteDelta, Is.GreaterThan(1f), "The mountain silhouette is regenerated from the seed.");
+
+            // Deep crystal hall under the Heart chamber: open air below the meadow at y < 0, reachable by digging under.
+            Assert.That(a.Caves.Length, Is.EqualTo(5));
+            Assert.That(a.Caves[4].Index, Is.EqualTo(5));
+            Vector3 hallCenter = new Vector3(MountainGrid.MountainCenter.x, -10f, MountainGrid.MountainCenter.z);
+            Assert.That(a.IsSolidWorld(hallCenter), Is.False, "The crystal hall is a huge open chamber below the meadow.");
+            MountainGrid.WorldToVoxel(hallCenter, out int hx, out int hy, out int hz);
+            Assert.That(a.GetCaveIndexAt(hx, hy, hz), Is.EqualTo(5));
+            Assert.That(a.IsSolidWorld(new Vector3(MountainGrid.MountainCenter.x, -16.25f, MountainGrid.MountainCenter.z)), Is.True, "The hall has a solid floor below HallFloorY.");
+
+            // Digging under the meadow: the hall floor crumbles and sets a depth record well below y = 0.
+            DigResult underground = a.DigSphere(new Vector3(MountainGrid.MountainCenter.x, -16.6f, MountainGrid.MountainCenter.z), 0.75f, 30f, ToolId.Dynamite);
+            Assert.That(underground.RemovedVoxels, Is.GreaterThan(0), "The player can dig under the mountain.");
+            Assert.That(a.DeepestDepthMeters, Is.GreaterThan(40f), "Tunnelling under the hall goes dozens of metres below the surface.");
+            Assert.That(MountainLayout.GetArtifactPositions(a)[2].y, Is.LessThan(-10f), "One finding is hidden in the deep crystal hall.");
         }
 
         private static bool HasFloorBelow(MountainGrid grid, Vector3 position, float maxDistance)
@@ -507,13 +539,18 @@ namespace GoldTon.Tests.EditMode
 
         private static bool TryFindVoxel(MountainGrid grid, RockMaterial material, out int fx, out int fy, out int fz)
         {
-            for (int y = 0; y < MountainGrid.NY; y++)
+            return TryFindDeepVoxel(grid, material, 0f, out fx, out fy, out fz);
+        }
+
+        private static bool TryFindDeepVoxel(MountainGrid grid, RockMaterial material, float minDepth, out int fx, out int fy, out int fz)
+        {
+            for (int y = 10; y < MountainGrid.NY - 10; y++)
             {
-                for (int z = 0; z < MountainGrid.NZ; z++)
+                for (int z = 12; z < MountainGrid.NZ - 12; z++)
                 {
-                    for (int x = 0; x < MountainGrid.NX; x++)
+                    for (int x = 12; x < MountainGrid.NX - 12; x++)
                     {
-                        if (grid.GetMaterial(x, y, z) == material)
+                        if (grid.GetMaterial(x, y, z) == material && grid.GetVoxelDepthMeters(x, y, z) >= minDepth)
                         {
                             fx = x; fy = y; fz = z;
                             return true;

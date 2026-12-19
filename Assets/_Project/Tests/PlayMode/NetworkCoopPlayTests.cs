@@ -164,7 +164,9 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(worldLine, Is.Not.Null, "Host welcomes the client with the world snapshot.");
             string[] worldParts = worldLine.Split('|');
             Assert.That(worldParts[1], Is.EqualTo("1"), "The first client gets player id 1 (host is 0).");
-            Assert.That(Convert.FromBase64String(worldParts[2]).Length, Is.GreaterThan(1000), "The snapshot is the real RLE mountain.");
+            Assert.That(Convert.FromBase64String(worldParts[2]).Length, Is.GreaterThan(1000), "The snapshot is the real compressed RLE mountain.");
+            Assert.That(worldParts.Length, Is.GreaterThanOrEqualTo(4));
+            Assert.That(worldParts[3], Is.EqualTo(_session.MtGrid.Seed.ToString()), "WORLD also carries the mountain seed for the client.");
             Assert.That(stateLine, Is.Not.Null, "Host streams the shared co-op state.");
             Assert.That(_net.PlayerCount, Is.EqualTo(2), "Host counts itself and one client.");
             Assert.That(_net.Status, Does.Contain("игроков: 2"));
@@ -538,7 +540,7 @@ namespace GoldTon.Tests.PlayMode
             UnityEngine.Object.Destroy(hostCharge);
 
             // Shared torches and ladders: a client's placement request spawns on the host and is broadcast to every peer.
-            _writer.WriteLine("TORCHREQ|6.000|0.050|20.000|0.000|1.000|0.000");
+            _writer.WriteLine("TORCHREQ|-36.000|0.050|-34.000|0.000|1.000|0.000");
             _writer.WriteLine("LADDERREQ|0.940|0.020|-21.500|-1.000|0.000|0.000");
             string weatherClearLine = null;
             string torchLine = null;
@@ -570,7 +572,7 @@ namespace GoldTon.Tests.PlayMode
 
             // Removal is shared too: a client asks the host to delete the aimed torch/ladder, the host removes it and
             // broadcasts TORCHGONE / LADDERGONE so every player removes the same object.
-            _writer.WriteLine("DELTORCH|6.000|0.050|20.000");
+            _writer.WriteLine("DELTORCH|-36.000|0.050|-34.000");
             _writer.WriteLine("DELLADDER|0.940|0.020|-21.500");
             bool gotTorchGone = false;
             bool gotLadderGone = false;
@@ -597,38 +599,17 @@ namespace GoldTon.Tests.PlayMode
             // Per-player torch quota on the host validator: client #1 may place 10 torches, the 11th is rejected.
             for (int i = 0; i < 10; i++)
             {
-                _session.NetHostHandleTorchRequest(1, new Vector3(9f + (i * 3f), 0.05f, 20f), Vector3.up);
+                _session.NetHostHandleTorchRequest(1, new Vector3(-40f + (i * 3f), 0.05f, -34f), Vector3.up);
             }
 
             Assert.That(_session.TorchCount, Is.EqualTo(10), "Client #1 can place 10 torches.");
             Assert.That(_session.CountOwnedTorches(1), Is.EqualTo(10), "All 10 are owned by client #1.");
             Assert.That(_session.CountOwnedTorches(0), Is.EqualTo(0), "The host's own quota is untouched.");
-            _session.NetHostHandleTorchRequest(1, new Vector3(40f, 0.05f, 20f), Vector3.up);
+            _session.NetHostHandleTorchRequest(1, new Vector3(-7f, 0.05f, -34f), Vector3.up);
             Assert.That(_session.TorchCount, Is.EqualTo(10), "An 11th torch for the same client is rejected even though it is far from the others.");
             Assert.That(_session.TorchRemaining, Is.EqualTo(10), "The host still has its full personal quota of 10 torches.");
 
-            // Global weather: a client's WEATHERCYCLE request changes the host's weather and is broadcast to everyone.
-            _writer.WriteLine("WEATHERCYCLE");
-            deadline = Time.realtimeSinceStartup + 4f;
-            while (Time.realtimeSinceStartup < deadline && _session.Weather.Weather != GoldTon.World.WeatherKind.Cloudy)
-            {
-                yield return null;
-            }
-
-            Assert.That(_session.Weather.Weather, Is.EqualTo(GoldTon.World.WeatherKind.Cloudy), "A client's T request cycles the global weather on the host.");
-            bool gotCloudyBroadcast = false;
-            deadline = Time.realtimeSinceStartup + 3f;
-            while (Time.realtimeSinceStartup < deadline && !gotCloudyBroadcast)
-            {
-                while (_lines.TryDequeue(out string line))
-                {
-                    if (line.StartsWith("WEATHER|1|")) gotCloudyBroadcast = true;
-                }
-
-                yield return null;
-            }
-
-            Assert.That(gotCloudyBroadcast, Is.True, "The changed global weather is broadcast to every client.");
+            // v2.28: weather has no manual client request anymore — the host streams its automatic weather.
 
             // God's mid-game visit and mountain restore are global: GODVISIT opens the screen on clients, MOUNTAINRESTORE rebuilds the mountain.
             Assert.That(_session.TryCollectArtifact(_session.Artifacts[0]), Is.True, "Collect finding 0 before the God restore.");
@@ -660,7 +641,7 @@ namespace GoldTon.Tests.PlayMode
             }
 
             Assert.That(restoreLine, Is.Not.Null, "The host broadcasts MOUNTAINRESTORE so clients rebuild the fresh mountain too.");
-            Assert.That(restoreLine.StartsWith("MOUNTAINRESTORE|" + MountainGrid.DefaultSeed + "|0"), Is.True);
+            Assert.That(restoreLine.StartsWith("MOUNTAINRESTORE|" + _session.MtGrid.Seed + "|0"), Is.True);
             Assert.That(_session.Artifacts[0].IsCollected, Is.True, "Collected findings stay collected after the God restore.");
 
             // The client leaves: host removes the peer and its avatar, and can host again later.
@@ -701,7 +682,7 @@ namespace GoldTon.Tests.PlayMode
             // 15 skill ranks: Хват = 1, crown of the «Руки» branch (index 4) = 1.
             fields.AddRange(new[] { "1", "0", "0", "0", "1", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0" });
             fields.AddRange(new[] { "1", "0", "0" }); // godRestored, finaleSeen, crushing
-            fields.AddRange(new[] { "4", "1", "0" }); // dynamiteCharges, artifactMask (finding 0), nuggetMask
+            fields.AddRange(new[] { "4", "1", "0", "2" }); // dynamiteCharges, artifactMask (finding 0), nuggetMask, dynamiteBought
             string payload = string.Join("|", fields);
             // Client's own backpack must stay local (the host's STATE backpack fields 37/1234 are ignored).
             _session.QaAddOre(4, 500L);
@@ -716,6 +697,8 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.Progression.GetUpgradeLevel(1), Is.EqualTo(1));
             Assert.That(_session.Progression.GetUpgradeLevel(13), Is.EqualTo(1), "14-card layout: the sense card index stays aligned.");
             Assert.That(_session.DynamiteCharges, Is.EqualTo(4), "Shared dynamite charges are mirrored from the host.");
+            Assert.That(_session.DynamiteBought, Is.EqualTo(2), "The host's dynamite purchase counter (dynamic price) is mirrored.");
+            Assert.That(_session.DynamitePriceCoins, Is.EqualTo(60), "Two previous purchases make the next charge cost 60 coins.");
             Assert.That(_session.Artifacts[0].IsCollected, Is.True, "Shared collected findings are mirrored from the host.");
             Assert.That(_session.Progression.PickPowerBp, Is.EqualTo(2800), "Finding 0 adds +8 % pick power on top of the 2 pick card levels.");
             Assert.That(_session.Progression.GetSkillRank(4), Is.EqualTo(1), "Crown learned on the host is mirrored on the client (skills parsed after 14 upgrade cards).");

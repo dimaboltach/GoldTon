@@ -19,7 +19,7 @@ namespace GoldTon.Save
     /// </summary>
     public sealed class SaveStore
     {
-        public const int CurrentVersion = 8;
+        public const int CurrentVersion = 9;
         public const int MinimumMigratableVersion = 4;
         public const string SaveFileName = "save_v1.json";
         public const string BackupFileName = "save_v1.bak.json";
@@ -148,6 +148,9 @@ namespace GoldTon.Save
                 //            tutorial step; old saves skip the coach tips and the intro film.
                 //   v7 -> v8 (game v2.23): removes the shovel card (remaps upgrade indices, adds the crusher card and
                 //            dynamite charges) and grants 6 skill points per level so all skills can be maxed.
+                //   v8 -> v9 (game v2.28): the enlarged randomized mountain has new grid dimensions, so old voxel
+                //            snapshots are dropped (the fresh mountain is generated from a new seed); adds the
+                //            dynamite purchase counter and dropped-ore piles. Story/economy/pickup flags are kept.
                 if (data.version == 4)
                 {
                     data.backpackCount = 0;
@@ -187,7 +190,30 @@ namespace GoldTon.Save
                     data.earnedPoints = Math.Max(data.earnedPoints, newEarned);
                     data.version = 8;
                 }
-                else if (data.version != CurrentVersion)
+
+                if (data.version == 8)
+                {
+                    // The v2.28 mountain is much bigger (160 x 180 x 160 voxels vs 104 x 76 x 104): the old voxel
+                    // snapshot cannot be applied, so a fresh enlarged random mountain is generated while all
+                    // economy, upgrades, story and collected pickup flags carry over.
+                    data.mountainSeed = 0;
+                    data.mountainData = Array.Empty<byte>();
+                    data.mountainOpenedCaveMask = 0;
+                    data.mountainHeartBroken = false;
+                    data.mountainBlocksBroken = 0;
+                    data.mountainVeinVoxels = 0;
+                    data.mountainCrystalVoxels = 0;
+                    data.mountainDeepestDepth = 0f;
+                    data.mountainDeepestMaterial = -1;
+                    data.announcedDepthMeters = 0f;
+                    data.visitedStrataMask = 0;
+                    data.crystalsFound = 0;
+                    data.dynamiteBought = 0;
+                    data.droppedOre = Array.Empty<DroppedOreSaveData>();
+                    data.version = 9;
+                }
+
+                if (data.version != CurrentVersion)
                 {
                     return null;
                 }

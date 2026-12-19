@@ -19,7 +19,7 @@ namespace GoldTon.Player
         private const string MessageJackhammerLocked = "Отбойный молоток: купите улучшение в лавке торговца (E)";
         private const string MessageDrillLocked = "Алмазный бур: купите улучшение в лавке торговца (E)";
         private const string MessageCutterLocked = "Плазменный резак: купите улучшение в лавке торговца (E)";
-        private const string MessageNoDynamiteCharges = "Динамит: купите заряд в лавке торговца (E) — 30 монет за штуку";
+        private const string MessageNoDynamiteChargesFormat = "Динамит: купите заряд в лавке торговца (E) — {0} монет за штуку";
         private const string MessageChargePlaced = "Заряд установлен — отходите!";
         private const string MessagePickAxe = "Возьмите инструмент (2–6)";
         private const string MessageBackpackFull = "Рюкзак полон — отнесите руду к дробилке у лагеря (E)";
@@ -88,6 +88,7 @@ namespace GoldTon.Player
             public bool HitsMountain;
             public NuggetView Nugget;
             public ArtifactView Artifact;
+            public DroppedOreView DroppedOre;
         }
 
         private GameSession _session;
@@ -103,7 +104,6 @@ namespace GoldTon.Player
         private InputAction _rAction;
         private InputAction _interactAction;
         private InputAction _scrollAction;
-        private InputAction _weatherAction;
         private InputAction _torchAction;
         private InputAction _ladderAction;
         private float _torchCooldown;
@@ -120,6 +120,7 @@ namespace GoldTon.Player
         private UnityEngine.Object _pickupTarget;
         private NuggetView _highlightedNugget;
         private ArtifactView _highlightedArtifact;
+        private DroppedOreView _highlightedDroppedOre;
         private float _pickupProgressSeconds;
         private bool _isInitialized;
         private bool _nearCrusher;
@@ -166,7 +167,6 @@ namespace GoldTon.Player
             _rAction = new InputAction("CrownBreath", InputActionType.Button, "<Keyboard>/r");
             _interactAction = new InputAction("Interact", InputActionType.Button, "<Keyboard>/e");
             _scrollAction = new InputAction("ScrollTool", InputActionType.Value, "<Mouse>/scroll");
-            _weatherAction = new InputAction("Weather", InputActionType.Button, "<Keyboard>/t");
             _torchAction = new InputAction("PlaceTorch", InputActionType.Button, "<Keyboard>/g");
             _ladderAction = new InputAction("PlaceLadder", InputActionType.Button, "<Keyboard>/l");
             _primaryAction.Enable();
@@ -176,7 +176,6 @@ namespace GoldTon.Player
             _rAction.Enable();
             _interactAction.Enable();
             _scrollAction.Enable();
-            _weatherAction.Enable();
             _torchAction.Enable();
             _ladderAction.Enable();
         }
@@ -206,8 +205,6 @@ namespace GoldTon.Player
             _interactAction?.Dispose();
             _scrollAction?.Disable();
             _scrollAction?.Dispose();
-            _weatherAction?.Disable();
-            _weatherAction?.Dispose();
             _torchAction?.Disable();
             _torchAction?.Dispose();
             _ladderAction?.Disable();
@@ -308,7 +305,7 @@ namespace GoldTon.Player
             TickCrusher();
             TickMerchant();
             TickStylePavilion();
-            if (_session.SelectedTool != ToolId.Hands && (aim.Nugget != null || aim.Artifact != null))
+            if (_session.SelectedTool != ToolId.Hands && (aim.Nugget != null || aim.Artifact != null || aim.DroppedOre != null))
             {
                 // Feedback 20.12.2026: finding/nugget aimed at with a tool was silent ("выберите 2–6") — tell the
                 // player explicitly to take it with bare hands (slot 1) and highlight the pickup itself.
@@ -322,7 +319,7 @@ namespace GoldTon.Player
 
                 _cycleTimer = 0f;
                 _draft.Reset();
-                string pickupLabel = aim.Artifact != null ? "взять руки (1) и подобрать находку" : "взять руки (1) и подобрать самородок";
+                string pickupLabel = aim.Artifact != null ? "взять руки (1) и подобрать находку" : aim.DroppedOre != null ? "взять руки (1) и подобрать руду" : "взять руки (1) и подобрать самородок";
                 _draft.SetSimpleRow(new HudHintRow(HudHintSegment.KeyText("1", pickupLabel)));
                 ApplyCrusherHint();
                 Report();
@@ -676,12 +673,6 @@ namespace GoldTon.Player
                 }
             }
 
-            if (_weatherAction != null && _weatherAction.WasPressedThisFrame() && _session.Weather != null)
-            {
-                // Host/single-player cycles the global weather; a co-op client asks the host to change it for everyone.
-                _session.RequestCycleWeather();
-            }
-
             if (_qAction.WasPressedThisFrame())
             {
                 _session.TryActivateCrown(ActiveSkills.SlotSpeed);
@@ -853,6 +844,13 @@ namespace GoldTon.Player
                 return aim;
             }
 
+            DroppedOreView droppedOre = hit.collider.GetComponentInParent<DroppedOreView>();
+            if (droppedOre != null)
+            {
+                aim.DroppedOre = droppedOre;
+                return aim;
+            }
+
             if (hit.collider.GetComponentInParent<MountainView>() == _session.Mountain)
             {
                 aim.HitsMountain = true;
@@ -879,7 +877,8 @@ namespace GoldTon.Player
             }
 
             bool hasTarget = (aim.Nugget != null && aim.Nugget.isActiveAndEnabled && !aim.Nugget.IsCollected)
-                || (aim.Artifact != null && aim.Artifact.isActiveAndEnabled && !aim.Artifact.IsCollected);
+                || (aim.Artifact != null && aim.Artifact.isActiveAndEnabled && !aim.Artifact.IsCollected)
+                || (aim.DroppedOre != null && aim.DroppedOre.isActiveAndEnabled && !aim.DroppedOre.IsCollected);
             if (!hasTarget)
             {
                 _pickupTarget = null;
@@ -892,7 +891,9 @@ namespace GoldTon.Player
                 return;
             }
 
-            Vector3 targetPosition = aim.Nugget != null ? aim.Nugget.transform.position : aim.Artifact.transform.position;
+            Vector3 targetPosition = aim.Artifact != null ? aim.Artifact.transform.position
+                : aim.DroppedOre != null ? aim.DroppedOre.transform.position
+                : aim.Nugget.transform.position;
             float radius = _session.Progression.PickupRadiusMeters;
             Vector3 player = _walker != null ? _walker.transform.position : Vector3.zero;
             float dx = player.x - targetPosition.x;
@@ -906,7 +907,9 @@ namespace GoldTon.Player
             }
 
             _draft.IsHand = true;
-            string label = aim.Artifact != null ? "Подобрать находку" : "Подобрать самородок";
+            string label = aim.Artifact != null ? "Подобрать находку"
+                : aim.DroppedOre != null ? $"Подобрать руду ({aim.DroppedOre.Pieces} шт.)"
+                : "Подобрать самородок";
             _draft.SetSimpleRow(new HudHintRow(HudHintSegment.KeyText("ЛКМ", label)));
             if (!_primaryAction.IsPressed())
             {
@@ -915,7 +918,9 @@ namespace GoldTon.Player
                 return;
             }
 
-            UnityEngine.Object current = (UnityEngine.Object)aim.Artifact != null ? aim.Artifact : aim.Nugget;
+            UnityEngine.Object current = (UnityEngine.Object)aim.Artifact != null ? aim.Artifact
+                : (UnityEngine.Object)aim.DroppedOre != null ? aim.DroppedOre
+                : aim.Nugget;
             if (_pickupTarget != current)
             {
                 _pickupTarget = current;
@@ -931,6 +936,10 @@ namespace GoldTon.Player
                 if (aim.Artifact != null)
                 {
                     _session.TryCollectArtifact(aim.Artifact);
+                }
+                else if (aim.DroppedOre != null)
+                {
+                    _session.TryCollectDroppedOre(aim.DroppedOre);
                 }
                 else
                 {
@@ -1241,7 +1250,7 @@ namespace GoldTon.Player
 
             if (_session.DynamiteCharges <= 0)
             {
-                _draft.SetWarningRow(MessageNoDynamiteCharges);
+                _draft.SetWarningRow(string.Format(MessageNoDynamiteChargesFormat, _session.DynamitePriceCoins));
                 return;
             }
 
@@ -1261,7 +1270,7 @@ namespace GoldTon.Player
             {
                 if (!_session.ConsumeDynamiteCharge())
                 {
-                    _draft.SetWarningRow(MessageNoDynamiteCharges);
+                    _draft.SetWarningRow(string.Format(MessageNoDynamiteChargesFormat, _session.DynamitePriceCoins));
                     return;
                 }
 
@@ -1316,11 +1325,12 @@ namespace GoldTon.Player
             }
         }
 
-        /// <summary>Highlights the nugget/finding under the crosshair (whichever tool is selected) so pickups read clearly.</summary>
+        /// <summary>Highlights the nugget/finding/ore pile under the crosshair (whichever tool is selected).</summary>
         private void UpdateAimHighlight(AimInfo aim)
         {
             NuggetView nugget = aim.Nugget != null && aim.Nugget.isActiveAndEnabled && !aim.Nugget.IsCollected ? aim.Nugget : null;
             ArtifactView artifact = aim.Artifact != null && aim.Artifact.isActiveAndEnabled && !aim.Artifact.IsCollected ? aim.Artifact : null;
+            DroppedOreView droppedOre = aim.DroppedOre != null && aim.DroppedOre.isActiveAndEnabled && !aim.DroppedOre.IsCollected ? aim.DroppedOre : null;
 
             if (_highlightedNugget != null && _highlightedNugget != nugget)
             {
@@ -1334,6 +1344,12 @@ namespace GoldTon.Player
                 _highlightedArtifact = null;
             }
 
+            if (_highlightedDroppedOre != null && _highlightedDroppedOre != droppedOre)
+            {
+                _highlightedDroppedOre.SetHighlighted(false);
+                _highlightedDroppedOre = null;
+            }
+
             if (nugget != null)
             {
                 nugget.SetHighlighted(true);
@@ -1344,6 +1360,12 @@ namespace GoldTon.Player
             {
                 artifact.SetHighlighted(true);
                 _highlightedArtifact = artifact;
+            }
+
+            if (droppedOre != null)
+            {
+                droppedOre.SetHighlighted(true);
+                _highlightedDroppedOre = droppedOre;
             }
         }
 
@@ -1359,6 +1381,12 @@ namespace GoldTon.Player
             {
                 _highlightedArtifact.SetHighlighted(false);
                 _highlightedArtifact = null;
+            }
+
+            if (_highlightedDroppedOre != null)
+            {
+                _highlightedDroppedOre.SetHighlighted(false);
+                _highlightedDroppedOre = null;
             }
         }
 

@@ -22,13 +22,14 @@ namespace GoldTon.World
     ///  - six weather states that blend smoothly into each other (Ясно, Облачно, Дождь, Гроза, Снег, Град): cloud
     ///    cover darkens sky/ambient, thickens and greys the fog, tints the backdrop clouds, and drives camera-following
     ///    precipitation particle systems (rain streaks, snow flakes, hail pellets); a thunderstorm adds lightning flashes;
-    ///  - `T` cycles the weather manually (PlayerTools calls CycleWeather), otherwise it changes on its own every
-    ///    1–2 minutes. QA launch args: `-qaTime <hours>` (0–24) and `-qaWeather <clear|cloudy|rain|storm|snow|hail>`.
+    ///  - it changes on its own every 3–7 minutes (no manual weather key since v2.28; QA launch args `-qaTime <hours>`
+    ///    and `-qaWeather <clear|cloudy|rain|storm|snow|hail>` still pin a state for screenshots).
     /// </summary>
     public sealed class WeatherView : MonoBehaviour
     {
         // Feedback 17.12.2026: the old 8-minute day ran too fast — now a full day is 24 real minutes (1 game hour = 60 s).
         public const float DayLengthSeconds = 1440f;
+        public const float ShelterRaycastDistance = 220f;
         private static readonly string[] WeatherNames = { "Ясно", "Облачно", "Дождь", "Гроза", "Снег", "Град" };
 
         [SerializeField] private Light _sun;
@@ -263,7 +264,7 @@ namespace GoldTon.World
             }
         }
 
-        /// <summary>Directly selects the weather (tests / QA); by default it sticks like a manual T choice.</summary>
+        /// <summary>Directly selects the weather (tests / QA); by default the chosen state sticks for a while.</summary>
         public void SetWeather(WeatherKind kind, bool manual = true)
         {
             _weather = kind;
@@ -345,21 +346,6 @@ namespace GoldTon.World
                 UpdateLighting(0f);
                 UpdateParticles(0f);
             }
-        }
-
-        /// <summary>Cycles to the next weather kind (Ясно → Облачно → Дождь → Гроза → Снег → Град).</summary>
-        public void CycleWeather()
-        {
-            if (NetworkFollowHost)
-            {
-                // Co-op client: only the host changes the global weather; T sends a request instead.
-                return;
-            }
-
-            _weather = (WeatherKind)(((int)_weather + 1) % WeatherNames.Length);
-            _manualWeather = true;
-            _autoTimer = 180f;
-            _lightningTimer = 2.2f;
         }
 
         private static void Targets(WeatherKind kind, out float cloud, out float rain, out float snow, out float hail, out float storm)
@@ -522,7 +508,7 @@ namespace GoldTon.World
             }
 
             Vector3 origin = _camera.transform.position + (Vector3.up * 0.12f);
-            if (!Physics.Raycast(origin, Vector3.up, out RaycastHit hit, 64f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            if (!Physics.Raycast(origin, Vector3.up, out RaycastHit hit, ShelterRaycastDistance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
             {
                 return false;
             }

@@ -220,7 +220,7 @@ namespace GoldTon.World
                 go.transform.SetParent(_sectionsRoot, false);
                 go.transform.localPosition = new Vector3(
                     MountainGrid.Origin.x + (sx * MountainGrid.SectionSize * MountainGrid.VoxelSize),
-                    sy * MountainGrid.SectionSize * MountainGrid.VoxelSize,
+                    MountainGrid.Origin.y + (sy * MountainGrid.SectionSize * MountainGrid.VoxelSize),
                     MountainGrid.Origin.z + (sz * MountainGrid.SectionSize * MountainGrid.VoxelSize));
                 go.layer = 0;
                 section = new Section

@@ -227,27 +227,26 @@ namespace GoldTon.World
             // bare grey craggy rock (granite / shale patches and strata bands) — no per-voxel confetti. Steep step
             // faces in the green belt show plain dark soil under the turf, rock cliffs above show grey strata.
             Vector3 center = MountainGrid.VoxelCenter(vx, vy, vz);
-            // Gradual alpine transition (feedback 18.12.2026): no hard «green stops, rock begins» line. Very large
-            // zones move the tree/turf line up and down by ~±8 m (in some places rock starts after a few metres, in
-            // others turf climbs 18-20 m); a wide mixed belt between them is resolved by medium/fine patch noise, so
-            // rocky outcrops appear inside the green slope and grassy islands survive high on the rock.
-            float broad = MountainGrid.SurfaceNoise((center.x * 0.032f) + 4.3f, (center.z * 0.032f) + 1.7f, MountainGrid.DefaultSeed + 77);
-            float mid = MountainGrid.SurfaceNoise((center.x * 0.085f) + 11.1f, (center.z * 0.085f) + 5.3f, MountainGrid.DefaultSeed + 78);
-            float fine = MountainGrid.SurfaceNoise((center.x * 0.16f) + 9.1f, (center.z * 0.16f) + 6.2f, MountainGrid.DefaultSeed + 79);
-            float grassLine = 12.5f + ((broad - 0.5f) * 13.0f) + ((mid - 0.5f) * 5.0f);
+            // Gradual alpine transition scaled for the ~68 m massif: a broad green turf belt climbs the lower slopes
+            // (with seed-animated bays up to ~36 m), then a mixed rocky belt resolves into bare granite / shale
+            // crags and grassy islands high on the mountain.
+            float broad = MountainGrid.SurfaceNoise((center.x * 0.026f) + 4.3f, (center.z * 0.026f) + 1.7f, grid.Seed + 77);
+            float mid = MountainGrid.SurfaceNoise((center.x * 0.075f) + 11.1f, (center.z * 0.075f) + 5.3f, grid.Seed + 78);
+            float fine = MountainGrid.SurfaceNoise((center.x * 0.15f) + 9.1f, (center.z * 0.15f) + 6.2f, grid.Seed + 79);
+            float grassLine = 25.0f + ((broad - 0.5f) * 24.0f) + ((mid - 0.5f) * 9.0f);
             float zone = center.y - grassLine;
             bool grassy;
-            if (zone < -4.5f)
+            if (zone < -8.0f)
             {
                 grassy = true;
             }
-            else if (zone > 6.0f)
+            else if (zone > 11.0f)
             {
                 grassy = false;
             }
             else
             {
-                float blend = Mathf.InverseLerp(-4.5f, 6.0f, zone);
+                float blend = Mathf.InverseLerp(-8.0f, 11.0f, zone);
                 float patch = (mid * 0.55f) + (fine * 0.45f);
                 float rockChance = (blend * 0.9f) + ((patch - 0.5f) * 1.15f) + (desiredNormal.y >= 0.5f ? -0.10f : 0.10f);
                 grassy = rockChance < 0.5f;
@@ -261,11 +260,11 @@ namespace GoldTon.World
 
             if (desiredNormal.y >= 0.5f)
             {
-                float band = MountainGrid.SurfaceNoise((center.x * 0.05f) + 2.1f, (center.z * 0.05f) + 7.9f, MountainGrid.DefaultSeed + 81);
-                return (band > 0.44f || center.y > 26.5f) ? (int)RockMaterial.Granite : (int)RockMaterial.Shale;
+                float band = MountainGrid.SurfaceNoise((center.x * 0.05f) + 2.1f, (center.z * 0.05f) + 7.9f, grid.Seed + 81);
+                return (band > 0.44f || center.y > 54.0f) ? (int)RockMaterial.Granite : (int)RockMaterial.Shale;
             }
 
-            float strata = MountainGrid.SurfaceNoise((center.y * 0.32f) + 3.3f, ((center.x + center.z) * 0.035f) + 8.1f, MountainGrid.DefaultSeed + 83);
+            float strata = MountainGrid.SurfaceNoise((center.y * 0.32f) + 3.3f, ((center.x + center.z) * 0.035f) + 8.1f, grid.Seed + 83);
             return strata > 0.48f ? (int)RockMaterial.Granite : (int)RockMaterial.Shale;
         }
 

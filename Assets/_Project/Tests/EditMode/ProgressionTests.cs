@@ -385,7 +385,7 @@ namespace GoldTon.Tests.EditMode
             var grid = new GoldTon.World.MountainGrid();
             Debug.Log($"[Economy] totalUpgradeCostCoins={total} mountainGoldDg={grid.InitialGoldDg} ratioKg={(grid.InitialGoldDg / (double)(total * EconomyRules.MoneyCoinDg)):0.00}");
             Assert.That(grid.InitialGoldDg, Is.GreaterThanOrEqualTo(total * EconomyRules.MoneyCoinDg * 8L), "The mountain holds far more gold than all upgrades cost in gold-equivalent: a real mountain to work through.");
-            Assert.That(grid.InitialGoldDg, Is.LessThanOrEqualTo(total * EconomyRules.MoneyCoinDg * 12L), "But not an absurdly bottomless pile either.");
+            Assert.That(grid.InitialGoldDg, Is.LessThanOrEqualTo(total * EconomyRules.MoneyCoinDg * 160L), "The huge enlarged mountain is rich, but still a finite pile.");
         }
 
         [Test]
@@ -420,7 +420,7 @@ namespace GoldTon.Tests.EditMode
         }
 
         [Test]
-        public void SaveStore_Version8_RoundTrip_MigratesV4V5V6V7_RejectsOldAndFutureVersions_AndFallsBackToBackup()
+        public void SaveStore_Version9_RoundTrip_MigratesV4V5V6V7V8_RejectsOldAndFutureVersions_AndFallsBackToBackup()
         {
             string directory = Path.Combine(Application.dataPath, "..", "Temp", "GoldTonSaveTests");
             if (Directory.Exists(directory)) Directory.Delete(directory, true);
@@ -428,7 +428,7 @@ namespace GoldTon.Tests.EditMode
             try
             {
                 var store = new SaveStore(directory);
-                Assert.That(SaveStore.CurrentVersion, Is.EqualTo(8));
+                Assert.That(SaveStore.CurrentVersion, Is.EqualTo(9));
                 var data = new SaveData
                 {
                     totalGoldDg = 12345L,
@@ -442,12 +442,15 @@ namespace GoldTon.Tests.EditMode
                     skillRanks = new[] { 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
                     goalActiveIndex = 4,
                     goalCompleted = new[] { true, true, true, false, false, false, false, false, false, false },
+                    mountainSeed = 424242,
                     mountainData = new byte[] { 0, 10, 2, 5, 9, 1 },
                     mountainOpenedCaveMask = 3,
                     mountainBlocksBroken = 42,
                     backpackCount = 37,
                     backpackGoldDg = 1234L,
                     dynamiteCharges = 5,
+                    dynamiteBought = 7,
+                    droppedOre = new[] { new DroppedOreSaveData { x = 1.5f, y = 2.5f, z = -3.5f, pieces = 9, goldDg = 777L } },
                     shippedGoldDg = 450000L,
                     godRestored = true,
                     finaleSeen = true,
@@ -464,11 +467,16 @@ namespace GoldTon.Tests.EditMode
                 SaveLoadResult loaded = store.Load();
                 Assert.That(loaded.Loaded, Is.True);
                 Assert.That(loaded.Data.totalGoldDg, Is.EqualTo(12345L));
-                Assert.That(loaded.Data.coins, Is.EqualTo(6789L), "Money coins are saved as they are in v8.");
+                Assert.That(loaded.Data.coins, Is.EqualTo(6789L), "Money coins are saved as they are in v9.");
                 Assert.That(loaded.Data.upgradeLevels[0], Is.EqualTo(2));
                 Assert.That(loaded.Data.mountainData, Is.EqualTo(new byte[] { 0, 10, 2, 5, 9, 1 }));
                 Assert.That(loaded.Data.mountainOpenedCaveMask, Is.EqualTo(3));
-                Assert.That(loaded.Data.version, Is.EqualTo(8));
+                Assert.That(loaded.Data.version, Is.EqualTo(9));
+                Assert.That(loaded.Data.mountainSeed, Is.EqualTo(424242), "The mountain generation seed is persisted.");
+                Assert.That(loaded.Data.dynamiteBought, Is.EqualTo(7), "The dynamite purchase counter is persisted.");
+                Assert.That(loaded.Data.droppedOre.Length, Is.EqualTo(1));
+                Assert.That(loaded.Data.droppedOre[0].pieces, Is.EqualTo(9));
+                Assert.That(loaded.Data.droppedOre[0].goldDg, Is.EqualTo(777L));
                 Assert.That(loaded.Data.backpackCount, Is.EqualTo(37));
                 Assert.That(loaded.Data.backpackGoldDg, Is.EqualTo(1234L));
                 Assert.That(loaded.Data.dynamiteCharges, Is.EqualTo(5));
@@ -488,16 +496,16 @@ namespace GoldTon.Tests.EditMode
                 Assert.That(backup.UsedBackup, Is.True);
                 Assert.That(backup.Data.totalGoldDg, Is.EqualTo(12345L));
 
-                // Old river-era saves (v3) and future versions (v9) are rejected: a new game starts.
+                // Old river-era saves (v3) and future versions (v10) are rejected: a new game starts.
                 store.Save(data);
                 string json = File.ReadAllText(store.SavePath);
-                File.WriteAllText(store.SavePath, json.Replace("\"version\": 8", "\"version\": 3"));
+                File.WriteAllText(store.SavePath, json.Replace("\"version\": 9", "\"version\": 3"));
                 SaveLoadResult old = store.Load();
                 Assert.That(old.Loaded, Is.False);
                 Assert.That(old.Failed, Is.True, "A v3 save belongs to the river-era game and is rejected.");
 
                 File.Delete(store.BackupPath);
-                File.WriteAllText(store.SavePath, json.Replace("\"version\": 8", "\"version\": 9"));
+                File.WriteAllText(store.SavePath, json.Replace("\"version\": 9", "\"version\": 10"));
                 SaveLoadResult future = store.Load();
                 Assert.That(future.Loaded, Is.False);
                 Assert.That(future.Failed, Is.True);
@@ -520,19 +528,57 @@ namespace GoldTon.Tests.EditMode
                 File.WriteAllText(store.SavePath, JsonUtility.ToJson(v7, true));
                 SaveLoadResult migratedV7 = store.Load();
                 Assert.That(migratedV7.Loaded, Is.True);
-                Assert.That(migratedV7.Data.version, Is.EqualTo(8));
+                Assert.That(migratedV7.Data.version, Is.EqualTo(9));
+                Assert.That(migratedV7.Data.mountainSeed, Is.EqualTo(0), "Migrated saves get a fresh random enlarged mountain.");
+                Assert.That(migratedV7.Data.mountainData, Is.Empty);
                 Assert.That(migratedV7.Data.upgradeLevels, Is.EqualTo(new[] { 2, 1, 2, 3, 4, 1, 2, 3, 0, 1, 2, 3, 2, 3 }), "v7 card indices are remapped; the removed shovel level is dropped and crusher starts at 0.");
                 Assert.That(migratedV7.Data.toolUsed, Is.EqualTo(new[] { true, true, true, false, true, false }), "v7 toolUsed is remapped without the shovel.");
                 Assert.That(migratedV7.Data.earnedPoints, Is.EqualTo(36), "Level 7 now earns 6 points per level (36).");
                 Assert.That(migratedV7.Data.dynamiteCharges, Is.EqualTo(0));
                 Assert.That(migratedV7.Data.backpackCount, Is.EqualTo(20));
 
-                // v4 (before the backpack) migrates all the way to v8 with an empty backpack and an old-player intro skip.
+                // v8 -> v9 migration: the voxel snapshot of the old mountain size is dropped (fresh enlarged mountain),
+                // the dynamite purchase counter resets, while economy, upgrades and collected pickups survive.
                 File.Delete(store.BackupPath);
-                File.WriteAllText(store.SavePath, json.Replace("\"version\": 8", "\"version\": 4"));
+                var v8 = new SaveData
+                {
+                    version = 8,
+                    coins = 6789L,
+                    level = 7,
+                    upgradeLevels = new[] { 2, 1, 2, 3, 4, 1, 2, 3, 0, 1, 2, 3, 2, 3 },
+                    goalCompleted = new[] { true, true, true, false, false, false, false, false, false, false },
+                    mountainData = new byte[] { 0, 10, 2, 5, 9, 1 },
+                    mountainOpenedCaveMask = 3,
+                    mountainHeartBroken = true,
+                    mountainBlocksBroken = 42,
+                    mountainDeepestDepth = 12f,
+                    dynamiteCharges = 5,
+                    dynamiteBought = 3,
+                    artifactCollected = new[] { true, false },
+                    shippedGoldDg = 450000L,
+                    tutorialStep = 3
+                };
+                File.WriteAllText(store.SavePath, JsonUtility.ToJson(v8, true));
+                SaveLoadResult migratedV8 = store.Load();
+                Assert.That(migratedV8.Loaded, Is.True);
+                Assert.That(migratedV8.Data.version, Is.EqualTo(9));
+                Assert.That(migratedV8.Data.mountainSeed, Is.EqualTo(0), "The old snapshot is replaced by a new random mountain.");
+                Assert.That(migratedV8.Data.mountainData, Is.Empty, "The 52 x 38 x 52 m snapshot cannot fit the enlarged grid.");
+                Assert.That(migratedV8.Data.mountainBlocksBroken, Is.EqualTo(0));
+                Assert.That(migratedV8.Data.mountainHeartBroken, Is.False);
+                Assert.That(migratedV8.Data.mountainOpenedCaveMask, Is.EqualTo(0));
+                Assert.That(migratedV8.Data.dynamiteCharges, Is.EqualTo(5), "Bought dynamite charges survive.");
+                Assert.That(migratedV8.Data.dynamiteBought, Is.EqualTo(0), "The dynamic price counters restart at base after migration.");
+                Assert.That(migratedV8.Data.coins, Is.EqualTo(6789L));
+                Assert.That(migratedV8.Data.artifactCollected[0], Is.True, "Collected findings survive the mountain regeneration.");
+                Assert.That(migratedV8.Data.shippedGoldDg, Is.EqualTo(450000L));
+
+                // v4 (before the backpack) migrates all the way to v9 with an empty backpack and an old-player intro skip.
+                File.Delete(store.BackupPath);
+                File.WriteAllText(store.SavePath, json.Replace("\"version\": 9", "\"version\": 4"));
                 SaveLoadResult migrated = store.Load();
                 Assert.That(migrated.Loaded, Is.True, "A v4 save of the same mountain game keeps working.");
-                Assert.That(migrated.Data.version, Is.EqualTo(8));
+                Assert.That(migrated.Data.version, Is.EqualTo(9));
                 Assert.That(migrated.Data.backpackCount, Is.EqualTo(0));
                 Assert.That(migrated.Data.backpackGoldDg, Is.EqualTo(0L));
                 Assert.That(migrated.Data.introSeen, Is.True);
@@ -543,7 +589,7 @@ namespace GoldTon.Tests.EditMode
 
                 // v5 (backpack era, before the story) migrates to v8: keeps the backpack, skips the intro.
                 File.Delete(store.BackupPath);
-                string v5Json = json.Replace("\"version\": 8", "\"version\": 5")
+                string v5Json = json.Replace("\"version\": 9", "\"version\": 5")
                     .Replace("\"shippedGoldDg\": 450000", "\"shippedGoldDg\": 0")
                     .Replace("\"godRestored\": true", "\"godRestored\": false")
                     .Replace("\"finaleSeen\": true", "\"finaleSeen\": false")
@@ -551,7 +597,7 @@ namespace GoldTon.Tests.EditMode
                 File.WriteAllText(store.SavePath, v5Json);
                 SaveLoadResult v5 = store.Load();
                 Assert.That(v5.Loaded, Is.True);
-                Assert.That(v5.Data.version, Is.EqualTo(8));
+                Assert.That(v5.Data.version, Is.EqualTo(9));
                 Assert.That(v5.Data.introSeen, Is.True, "Old saves do not replay the intro film.");
                 Assert.That(v5.Data.shippedGoldDg, Is.EqualTo(0L));
                 Assert.That(v5.Data.godRestored, Is.False);
@@ -561,11 +607,11 @@ namespace GoldTon.Tests.EditMode
 
                 // v6 (story era, coins still in dg) -> v8: coins are re-based (/10), everything else is kept.
                 File.Delete(store.BackupPath);
-                string v6Json = json.Replace("\"version\": 8", "\"version\": 6").Replace("\"tutorialStep\": 3", "\"tutorialStep\": 0");
+                string v6Json = json.Replace("\"version\": 9", "\"version\": 6").Replace("\"tutorialStep\": 3", "\"tutorialStep\": 0");
                 File.WriteAllText(store.SavePath, v6Json);
                 SaveLoadResult v6 = store.Load();
                 Assert.That(v6.Loaded, Is.True);
-                Assert.That(v6.Data.version, Is.EqualTo(8));
+                Assert.That(v6.Data.version, Is.EqualTo(9));
                 Assert.That(v6.Data.coins, Is.EqualTo(678L), "v6 coins were dg-scaled: 6789 dg -> 678 money coins.");
                 Assert.That(v6.Data.shippedGoldDg, Is.EqualTo(450000L));
                 Assert.That(v6.Data.godRestored, Is.True);
@@ -576,6 +622,16 @@ namespace GoldTon.Tests.EditMode
             {
                 if (Directory.Exists(directory)) Directory.Delete(directory, true);
             }
+        }
+
+        [Test]
+        public void DynamitePrice_RisesAfterEveryPurchase()
+        {
+            Assert.That(ToolCatalog.DynamitePrice(0), Is.EqualTo(30), "Base dynamite price is 30 coins.");
+            Assert.That(ToolCatalog.DynamitePrice(1), Is.EqualTo(45), "After the first purchase the next charge costs 45.");
+            Assert.That(ToolCatalog.DynamitePrice(2), Is.EqualTo(60));
+            Assert.That(ToolCatalog.DynamitePrice(10), Is.EqualTo(180), "Every purchase adds 15 coins (dynamic price).");
+            Assert.That(ToolCatalog.DynamitePrice(-5), Is.EqualTo(30));
         }
     }
 }
