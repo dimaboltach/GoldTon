@@ -48,6 +48,7 @@ namespace GoldTon.Network
         {
             public int Id;
             public string Nickname = string.Empty;
+            public CharacterLook Look = CharacterLook.Default;
             public TcpClient Client;
             public StreamWriter Writer;
             public readonly object WriteLock = new object();
@@ -72,14 +73,24 @@ namespace GoldTon.Network
             public float CurrentSwing;
             public float RemoteYawSpeed;
             public string Nickname = string.Empty;
+            public CharacterLook Look;
+            public Material SkinMaterial;
+            public Material UniformMaterial;
+            public Material AccentMaterial;
+            public Material HairMaterial;
+            public Material EyeMaterial;
+            public GameObject[] HairStyles;
+            public GameObject[] HeadwearModels;
         }
 
         private readonly ConcurrentQueue<(int sender, string line)> _inbox = new ConcurrentQueue<(int, string)>();
         private readonly Dictionary<int, Peer> _peers = new Dictionary<int, Peer>();
         private readonly Dictionary<int, RemoteAvatar> _avatars = new Dictionary<int, RemoteAvatar>();
         private readonly Dictionary<int, string> _playerNames = new Dictionary<int, string>();
+        private readonly Dictionary<int, CharacterLook> _playerLooks = new Dictionary<int, CharacterLook>();
         private const string NicknamePrefKey = "gt_nickname";
         private string _nickname = "Шахтёр";
+        private CharacterLook _look = CharacterLook.Default;
         private GameSession _session;
         private TcpListener _listener;
         private Thread _acceptThread;
@@ -137,6 +148,36 @@ namespace GoldTon.Network
                 _nickname = clean;
                 PlayerPrefs.SetString(NicknamePrefKey, _nickname);
                 PlayerPrefs.Save();
+            }
+        }
+
+        /// <summary>
+        /// Local player's character customization (v2.24): persisted in PlayerPrefs and pushed to the host / all peers
+        /// immediately. The same look drives the live preview, the network tab and the remote 3D miner model.
+        /// </summary>
+        public CharacterLook Look
+        {
+            get => _look;
+            set
+            {
+                CharacterLook clean = value.Sanitized();
+                if (_look == clean)
+                {
+                    return;
+                }
+
+                _look = clean;
+                _look.SavePrefs();
+                if (_isHost)
+                {
+                    BroadcastFromHost(-1, "PLOOK|0|" + _look.ToWire());
+                }
+                else if (IsConnectedClient)
+                {
+                    SendToHost("LOOK|" + _look.ToWire());
+                }
+
+                Changed?.Invoke();
             }
         }
 
@@ -279,6 +320,7 @@ namespace GoldTon.Network
         private void Awake()
         {
             _nickname = SanitizeNickname(PlayerPrefs.GetString(NicknamePrefKey, string.Empty));
+            _look = CharacterLook.LoadPrefs();
         }
 
         public void Configure(GameSession session)
@@ -441,6 +483,7 @@ namespace GoldTon.Network
             _clientSocket = null;
             ClearAvatars();
             _playerNames.Clear();
+            _playerLooks.Clear();
             _isHost = false;
             _isClient = false;
             _joined = false;
@@ -588,11 +631,17 @@ namespace GoldTon.Network
                 if (_peers.TryGetValue(sender, out Peer acceptedPeer))
                 {
                     SendLine(acceptedPeer, "PNAME|0|" + _nickname);
+                    SendLine(acceptedPeer, "PLOOK|0|" + _look.ToWire());
                     foreach (Peer other in _peers.Values)
                     {
                         if (other.Id != sender && !string.IsNullOrEmpty(other.Nickname))
                         {
                             SendLine(acceptedPeer, "PNAME|" + other.Id.ToString(CultureInfo.InvariantCulture) + "|" + other.Nickname);
+                        }
+
+                        if (other.Id != sender)
+                        {
+                            SendLine(acceptedPeer, "PLOOK|" + other.Id.ToString(CultureInfo.InvariantCulture) + "|" + other.Look.ToWire());
                         }
                     }
                 }
@@ -663,6 +712,7 @@ namespace GoldTon.Network
                             _playerNames[Mathf.Max(0, _localPlayerId)] = _nickname;
                             _session.NetFinishClientJoin();
                             SendToHost("NICK|" + _nickname);
+                            SendToHost("LOOK|" + _look.ToWire());
                             SetStatus($"В игре · игроков: {PlayerCount} · вы №{_localPlayerId + 1}");
                         }
                         else
@@ -797,6 +847,41 @@ namespace GoldTon.Network
                         if (_avatars.TryGetValue(pnameId, out RemoteAvatar pnameAvatar))
                         {
                             pnameAvatar.Nickname = pname;
+                        }
+
+                        Changed?.Invoke();
+                    }
+
+                    break;
+                case "LOOK":
+                    if (_isHost && sender >= 0 && CharacterLook.TryParseFields(parts, 1, out CharacterLook peerLook))
+                    {
+                        if (_peers.TryGetValue(sender, out Peer lookPeer))
+                        {
+                            lookPeer.Look = peerLook;
+                        }
+
+                        _playerLooks[sender] = peerLook;
+                        if (_avatars.TryGetValue(sender, out RemoteAvatar lookAvatar))
+                        {
+                            ApplyLook(lookAvatar, peerLook);
+                        }
+
+                        BroadcastFromHost(-1, "PLOOK|" + sender.ToString(CultureInfo.InvariantCulture) + "|" + peerLook.ToWire());
+                        Changed?.Invoke();
+                    }
+
+                    break;
+                case "PLOOK":
+                    if (_isClient && parts.Length >= 3
+                        && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int lookId)
+                        && CharacterLook.TryParseFields(parts, 2, out CharacterLook remoteLook))
+                    {
+                        int cleanLookId = Mathf.Max(0, lookId);
+                        _playerLooks[cleanLookId] = remoteLook;
+                        if (_avatars.TryGetValue(cleanLookId, out RemoteAvatar remoteLookAvatar))
+                        {
+                            ApplyLook(remoteLookAvatar, remoteLook);
                         }
 
                         Changed?.Invoke();
@@ -1581,6 +1666,7 @@ namespace GoldTon.Network
             }
 
             _playerNames.Remove(peerId);
+            _playerLooks.Remove(peerId);
             DestroyAvatar(peerId);
             if (_isHost)
             {
@@ -1655,6 +1741,11 @@ namespace GoldTon.Network
             if (_playerNames.TryGetValue(id, out string knownName))
             {
                 avatar.Nickname = knownName;
+            }
+
+            if (_playerLooks.TryGetValue(id, out CharacterLook knownLook))
+            {
+                ApplyLook(avatar, knownLook);
             }
 
             _avatars[id] = avatar;
@@ -1743,7 +1834,7 @@ namespace GoldTon.Network
             }
         }
 
-        private static Material MakeAvatarMaterial(Color color)
+        private static Material MakeAvatarMaterial(Color color, bool emissive = false)
         {
             Shader shader = Shader.Find("Universal Render Pipeline/Lit");
             if (shader == null)
@@ -1751,14 +1842,47 @@ namespace GoldTon.Network
                 shader = Shader.Find("Sprites/Default");
             }
 
-            var material = new Material(shader) { name = "RemoteMinerMat" };
+            var material = new Material(shader) { name = emissive ? "RemoteMinerGlowMat" : "RemoteMinerMat" };
+            if (material.HasProperty("_BaseColor"))
+            {
+                material.SetColor("_BaseColor", color);
+            }
+
+            if (emissive && material.HasProperty("_EmissionColor"))
+            {
+                material.EnableKeyword("_EMISSION");
+                material.SetColor("_EmissionColor", color * 1.4f);
+            }
+
+            material.color = color;
+            return material;
+        }
+
+        private static void SetMaterialColor(Material material, Color color)
+        {
+            if (material == null)
+            {
+                return;
+            }
+
             if (material.HasProperty("_BaseColor"))
             {
                 material.SetColor("_BaseColor", color);
             }
 
             material.color = color;
-            return material;
+        }
+
+        /// <summary>Empty transform with unit scale: pivot children keep their real size (v2.24 fixed limbs/tools).</summary>
+        private static Transform AddPivot(Transform parent, string name, Vector3 localPosition)
+        {
+            var go = new GameObject(name);
+            go.layer = LayerMask.NameToLayer("Ignore Raycast");
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPosition;
+            go.transform.localRotation = Quaternion.identity;
+            go.transform.localScale = Vector3.one;
+            return go.transform;
         }
 
         private static Transform AddPart(Transform parent, string name, PrimitiveType type, Vector3 localPosition, Vector3 localScale, Material material, Quaternion? localRotation = null)
@@ -1789,94 +1913,264 @@ namespace GoldTon.Network
         }
 
         /// <summary>
-        /// Detailed low-poly remote miner modeled after the camp merchant (feedback 20.12.2026: «надо модельку сделать
-        /// такую же, как торговец стоит, и такую же у людей»): the same proportions, neck, ears, bright eyes with pupils,
-        /// brows, nose, mouth, tunic, yellow sash, apron, head wrap and separate arm/leg pivots for walking and swinging.
-        /// The tunic color varies per player id so friends are easy to tell apart.
+        /// Full-body low-poly remote miner (v2.24): distinct from the camp merchant — no apron, necklace or turban.
+        /// Visible arms and legs with unit-scale pivots (v2.23 feedback: «чел без рук и без ног» — the old 0.01-scaled
+        /// pivot cubes shrank limbs and tools 100×), work jacket with belt + zipper, cargo trousers, long uniform
+        /// sleeves, and a customizable look: skin tone, eye colour, hairstyle + hair colour, headwear, uniform colour.
         /// </summary>
         private RemoteAvatar BuildAvatar(int id)
         {
-            Color[] tunics =
-            {
-                new Color(0.18f, 0.42f, 0.47f), // teal
-                new Color(0.70f, 0.28f, 0.22f), // terracotta
-                new Color(0.25f, 0.48f, 0.29f), // forest green
-                new Color(0.48f, 0.34f, 0.62f), // plum
-                new Color(0.72f, 0.55f, 0.18f)  // ochre
-            };
-            Color tunicColor = tunics[Mathf.Abs(id) % tunics.Length];
-            Material skin = MakeAvatarMaterial(new Color(0.42f, 0.27f, 0.19f));
-            Material tunic = MakeAvatarMaterial(tunicColor);
-            Material trousers = MakeAvatarMaterial(new Color(0.29f, 0.25f, 0.2f));
-            Material boots = MakeAvatarMaterial(new Color(0.17f, 0.14f, 0.11f));
-            Material sash = MakeAvatarMaterial(new Color(0.95f, 0.78f, 0.24f));
-            Material apron = MakeAvatarMaterial(new Color(0.79f, 0.65f, 0.48f));
-            Material accentRed = MakeAvatarMaterial(new Color(0.72f, 0.25f, 0.21f));
+            CharacterLook initial = CharacterLook.Default;
+            Color uniformColor = CharacterLookCatalog.UniformColors[initial.UniformColor];
+            Material skin = MakeAvatarMaterial(CharacterLookCatalog.SkinTones[initial.SkinTone]);
+            Material uniform = MakeAvatarMaterial(uniformColor);
+            Material accent = MakeAvatarMaterial(CharacterLookCatalog.GetUniformAccent(uniformColor));
+            Material hair = MakeAvatarMaterial(CharacterLookCatalog.HairColors[initial.HairColor]);
+            Material eye = MakeAvatarMaterial(CharacterLookCatalog.EyeColors[initial.EyeColor]);
+            Material trousers = MakeAvatarMaterial(new Color(0.25f, 0.27f, 0.27f));
+            Material pocket = MakeAvatarMaterial(new Color(0.31f, 0.33f, 0.32f));
+            Material boots = MakeAvatarMaterial(new Color(0.16f, 0.13f, 0.10f));
+            Material belt = MakeAvatarMaterial(new Color(0.22f, 0.16f, 0.11f));
+            Material buckle = MakeAvatarMaterial(new Color(0.93f, 0.77f, 0.32f));
             Material eyeWhite = MakeAvatarMaterial(new Color(0.96f, 0.94f, 0.90f));
-            Material mouth = MakeAvatarMaterial(new Color(0.64f, 0.23f, 0.21f));
-            Material hair = MakeAvatarMaterial(new Color(0.12f, 0.09f, 0.07f));
+            Material mouth = MakeAvatarMaterial(new Color(0.58f, 0.22f, 0.20f));
+            Material pupil = MakeAvatarMaterial(new Color(0.07f, 0.06f, 0.06f));
+            Material hardHat = MakeAvatarMaterial(new Color(0.96f, 0.72f, 0.16f));
+            Material lampLens = MakeAvatarMaterial(new Color(1f, 0.94f, 0.66f), true);
+            Material sand = MakeAvatarMaterial(new Color(0.80f, 0.69f, 0.48f));
+            Material hatBrown = MakeAvatarMaterial(new Color(0.29f, 0.20f, 0.14f));
+            Material goldBand = MakeAvatarMaterial(new Color(0.93f, 0.77f, 0.32f));
+            Material dark = MakeAvatarMaterial(new Color(0.12f, 0.11f, 0.10f));
             Material steel = MakeAvatarMaterial(new Color(0.62f, 0.64f, 0.66f));
             Material wood = MakeAvatarMaterial(new Color(0.54f, 0.35f, 0.21f));
+            Material red = MakeAvatarMaterial(new Color(0.72f, 0.25f, 0.21f));
             Material cyan = MakeAvatarMaterial(new Color(0.35f, 0.9f, 1f));
 
             var root = new GameObject("RemotePlayer_" + id);
             root.transform.SetParent(transform, false);
             root.layer = LayerMask.NameToLayer("Ignore Raycast");
-            var avatar = new RemoteAvatar { Root = root };
+            var avatar = new RemoteAvatar
+            {
+                Root = root,
+                SkinMaterial = skin,
+                UniformMaterial = uniform,
+                AccentMaterial = accent,
+                HairMaterial = hair,
+                EyeMaterial = eye
+            };
             Transform r = root.transform;
 
-            // Legs + feet on hip pivots (same proportions as the merchant/villagers).
-            avatar.LeftLeg = AddPart(r, "LeftLegPivot", PrimitiveType.Cube, new Vector3(-0.11f, 0.84f, 0f), new Vector3(0.01f, 0.01f, 0.01f), trousers);
+            // Legs + feet on unit-scale hip pivots (arms/legs stay visible and swing while walking).
+            avatar.LeftLeg = AddPivot(r, "LeftLegPivot", new Vector3(-0.11f, 0.84f, 0f));
             AddPart(avatar.LeftLeg, "Pants", PrimitiveType.Cube, new Vector3(0f, -0.42f, 0f), new Vector3(0.15f, 0.84f, 0.17f), trousers);
+            AddPart(avatar.LeftLeg, "Pocket", PrimitiveType.Cube, new Vector3(-0.088f, -0.36f, 0f), new Vector3(0.035f, 0.18f, 0.11f), pocket);
             AddPart(avatar.LeftLeg, "Foot", PrimitiveType.Cube, new Vector3(0f, -0.79f, 0.05f), new Vector3(0.17f, 0.1f, 0.27f), boots);
-            avatar.RightLeg = AddPart(r, "RightLegPivot", PrimitiveType.Cube, new Vector3(0.11f, 0.84f, 0f), new Vector3(0.01f, 0.01f, 0.01f), trousers);
+            avatar.RightLeg = AddPivot(r, "RightLegPivot", new Vector3(0.11f, 0.84f, 0f));
             AddPart(avatar.RightLeg, "Pants", PrimitiveType.Cube, new Vector3(0f, -0.42f, 0f), new Vector3(0.15f, 0.84f, 0.17f), trousers);
+            AddPart(avatar.RightLeg, "Pocket", PrimitiveType.Cube, new Vector3(0.088f, -0.36f, 0f), new Vector3(0.035f, 0.18f, 0.11f), pocket);
             AddPart(avatar.RightLeg, "Foot", PrimitiveType.Cube, new Vector3(0f, -0.79f, 0.05f), new Vector3(0.17f, 0.1f, 0.27f), boots);
 
-            // Tunic, yellow sash, apron and necklace — the merchant's recognizable silhouette.
-            AddPart(r, "Tunic", PrimitiveType.Cube, new Vector3(0f, 1.08f, 0f), new Vector3(0.5f, 0.62f, 0.3f), tunic);
-            AddPart(r, "Sash", PrimitiveType.Cube, new Vector3(0f, 1.33f, 0.01f), new Vector3(0.52f, 0.1f, 0.32f), sash);
-            AddPart(r, "Apron", PrimitiveType.Cube, new Vector3(0f, 0.97f, 0.166f), new Vector3(0.36f, 0.6f, 0.03f), apron);
-            AddPart(r, "Necklace", PrimitiveType.Cube, new Vector3(0f, 1.4f, 0.155f), new Vector3(0.3f, 0.05f, 0.04f), sash);
+            // Work jacket (uniform colour), hem, collar, zipper, belt and buckle — not the merchant's apron/necklace.
+            AddPart(r, "Jacket", PrimitiveType.Cube, new Vector3(0f, 1.08f, 0f), new Vector3(0.5f, 0.62f, 0.3f), uniform);
+            AddPart(r, "JacketHem", PrimitiveType.Cube, new Vector3(0f, 0.79f, 0f), new Vector3(0.51f, 0.055f, 0.31f), accent);
+            AddPart(r, "Collar", PrimitiveType.Cube, new Vector3(0f, 1.385f, 0.01f), new Vector3(0.34f, 0.055f, 0.31f), accent);
+            AddPart(r, "Zipper", PrimitiveType.Cube, new Vector3(0f, 1.1f, 0.158f), new Vector3(0.04f, 0.52f, 0.022f), accent);
+            AddPart(r, "Belt", PrimitiveType.Cube, new Vector3(0f, 0.875f, 0f), new Vector3(0.52f, 0.08f, 0.32f), belt);
+            AddPart(r, "Buckle", PrimitiveType.Cube, new Vector3(0f, 0.875f, 0.166f), new Vector3(0.1f, 0.06f, 0.025f), buckle);
             AddPart(r, "Neck", PrimitiveType.Cube, new Vector3(0f, 1.43f, 0f), new Vector3(0.16f, 0.16f, 0.16f), skin);
 
-            // Arms + hands on shoulder pivots (left arm swings while walking, right arm swings the pick).
-            avatar.LeftArm = AddPart(r, "LeftArmPivot", PrimitiveType.Cube, new Vector3(-0.32f, 1.34f, 0f), new Vector3(0.01f, 0.01f, 0.01f), skin);
-            AddPart(avatar.LeftArm, "Arm", PrimitiveType.Cube, new Vector3(0f, -0.22f, 0f), new Vector3(0.13f, 0.46f, 0.15f), skin, Quaternion.Euler(0f, 0f, -7f));
-            AddPart(avatar.LeftArm, "Hand", PrimitiveType.Cube, new Vector3(-0.035f, -0.49f, 0.02f), new Vector3(0.11f, 0.12f, 0.13f), skin);
-            avatar.RightArm = AddPart(r, "RightArmPivot", PrimitiveType.Cube, new Vector3(0.32f, 1.34f, 0f), new Vector3(0.01f, 0.01f, 0.01f), skin);
-            AddPart(avatar.RightArm, "Arm", PrimitiveType.Cube, new Vector3(0f, -0.22f, 0f), new Vector3(0.13f, 0.46f, 0.15f), skin, Quaternion.Euler(0f, 0f, 7f));
-            AddPart(avatar.RightArm, "Hand", PrimitiveType.Cube, new Vector3(0.035f, -0.49f, 0.02f), new Vector3(0.11f, 0.12f, 0.13f), skin);
+            // Long uniform sleeves, cuffs and skin hands on unit-scale shoulder pivots.
+            avatar.LeftArm = AddPivot(r, "LeftArmPivot", new Vector3(-0.32f, 1.34f, 0f));
+            AddPart(avatar.LeftArm, "Arm", PrimitiveType.Cube, new Vector3(0f, -0.2f, 0f), new Vector3(0.15f, 0.38f, 0.17f), uniform);
+            AddPart(avatar.LeftArm, "Cuff", PrimitiveType.Cube, new Vector3(0f, -0.38f, 0f), new Vector3(0.16f, 0.05f, 0.18f), accent);
+            AddPart(avatar.LeftArm, "Hand", PrimitiveType.Cube, new Vector3(-0.015f, -0.48f, 0.02f), new Vector3(0.115f, 0.13f, 0.13f), skin);
+            avatar.RightArm = AddPivot(r, "RightArmPivot", new Vector3(0.32f, 1.34f, 0f));
+            AddPart(avatar.RightArm, "Arm", PrimitiveType.Cube, new Vector3(0f, -0.2f, 0f), new Vector3(0.15f, 0.38f, 0.17f), uniform);
+            AddPart(avatar.RightArm, "Cuff", PrimitiveType.Cube, new Vector3(0f, -0.38f, 0f), new Vector3(0.16f, 0.05f, 0.18f), accent);
+            AddPart(avatar.RightArm, "Hand", PrimitiveType.Cube, new Vector3(0.015f, -0.48f, 0.02f), new Vector3(0.115f, 0.13f, 0.13f), skin);
 
-            // Head with ears, hair, eyes + pupils, brows, nose and mouth — the merchant's face, not a bare cube.
-            AddPart(r, "Head", PrimitiveType.Cube, new Vector3(0f, 1.66f, 0f), new Vector3(0.36f, 0.38f, 0.34f), skin);
-            AddPart(r, "EarL", PrimitiveType.Cube, new Vector3(-0.195f, 1.66f, 0f), new Vector3(0.05f, 0.11f, 0.08f), skin);
-            AddPart(r, "EarR", PrimitiveType.Cube, new Vector3(0.195f, 1.66f, 0f), new Vector3(0.05f, 0.11f, 0.08f), skin);
-            AddPart(r, "Hair", PrimitiveType.Cube, new Vector3(0f, 1.855f, -0.01f), new Vector3(0.38f, 0.1f, 0.36f), hair);
-            AddPart(r, "EyeWhiteL", PrimitiveType.Cube, new Vector3(-0.085f, 1.69f, 0.172f), new Vector3(0.094f, 0.07f, 0.02f), eyeWhite);
-            AddPart(r, "EyeWhiteR", PrimitiveType.Cube, new Vector3(0.085f, 1.69f, 0.172f), new Vector3(0.094f, 0.07f, 0.02f), eyeWhite);
-            AddPart(r, "PupilL", PrimitiveType.Cube, new Vector3(-0.08f, 1.69f, 0.184f), new Vector3(0.046f, 0.06f, 0.015f), boots);
-            AddPart(r, "PupilR", PrimitiveType.Cube, new Vector3(0.08f, 1.69f, 0.184f), new Vector3(0.046f, 0.06f, 0.015f), boots);
-            AddPart(r, "BrowL", PrimitiveType.Cube, new Vector3(-0.085f, 1.75f, 0.172f), new Vector3(0.1f, 0.028f, 0.02f), hair, Quaternion.Euler(0f, 0f, 6f));
-            AddPart(r, "BrowR", PrimitiveType.Cube, new Vector3(0.085f, 1.75f, 0.172f), new Vector3(0.1f, 0.028f, 0.02f), hair, Quaternion.Euler(0f, 0f, -6f));
-            AddPart(r, "Nose", PrimitiveType.Cube, new Vector3(0f, 1.635f, 0.185f), new Vector3(0.07f, 0.09f, 0.06f), skin);
-            AddPart(r, "Mouth", PrimitiveType.Cube, new Vector3(0f, 1.545f, 0.172f), new Vector3(0.16f, 0.045f, 0.02f), mouth);
+            // Head root keeps the face, all hairstyles and all headwear aligned; only the chosen variants are active.
+            Transform headRoot = AddPivot(r, "HeadRoot", new Vector3(0f, 1.66f, 0f));
+            AddPart(headRoot, "Head", PrimitiveType.Cube, Vector3.zero, new Vector3(0.36f, 0.38f, 0.34f), skin);
+            AddPart(headRoot, "EarL", PrimitiveType.Cube, new Vector3(-0.195f, 0f, 0f), new Vector3(0.05f, 0.11f, 0.08f), skin);
+            AddPart(headRoot, "EarR", PrimitiveType.Cube, new Vector3(0.195f, 0f, 0f), new Vector3(0.05f, 0.11f, 0.08f), skin);
+            AddPart(headRoot, "EyeWhiteL", PrimitiveType.Cube, new Vector3(-0.085f, 0.03f, 0.172f), new Vector3(0.094f, 0.072f, 0.02f), eyeWhite);
+            AddPart(headRoot, "EyeWhiteR", PrimitiveType.Cube, new Vector3(0.085f, 0.03f, 0.172f), new Vector3(0.094f, 0.072f, 0.02f), eyeWhite);
+            AddPart(headRoot, "IrisL", PrimitiveType.Cube, new Vector3(-0.083f, 0.03f, 0.183f), new Vector3(0.058f, 0.066f, 0.014f), eye);
+            AddPart(headRoot, "IrisR", PrimitiveType.Cube, new Vector3(0.083f, 0.03f, 0.183f), new Vector3(0.058f, 0.066f, 0.014f), eye);
+            AddPart(headRoot, "PupilL", PrimitiveType.Cube, new Vector3(-0.079f, 0.03f, 0.192f), new Vector3(0.027f, 0.044f, 0.01f), pupil);
+            AddPart(headRoot, "PupilR", PrimitiveType.Cube, new Vector3(0.079f, 0.03f, 0.192f), new Vector3(0.027f, 0.044f, 0.01f), pupil);
+            AddPart(headRoot, "BrowL", PrimitiveType.Cube, new Vector3(-0.085f, 0.092f, 0.172f), new Vector3(0.1f, 0.028f, 0.02f), hair, Quaternion.Euler(0f, 0f, 6f));
+            AddPart(headRoot, "BrowR", PrimitiveType.Cube, new Vector3(0.085f, 0.092f, 0.172f), new Vector3(0.1f, 0.028f, 0.02f), hair, Quaternion.Euler(0f, 0f, -6f));
+            AddPart(headRoot, "Nose", PrimitiveType.Cube, new Vector3(0f, -0.025f, 0.185f), new Vector3(0.07f, 0.09f, 0.06f), skin);
+            AddPart(headRoot, "Mouth", PrimitiveType.Cube, new Vector3(0f, -0.115f, 0.172f), new Vector3(0.16f, 0.045f, 0.02f), mouth);
+            avatar.HairStyles = BuildHairStyles(headRoot, hair, accent);
+            avatar.HeadwearModels = BuildHeadwearModels(headRoot, uniform, accent, hardHat, lampLens, dark, sand, belt, hatBrown, goldBand);
 
-            // Bright turban-style head wrap (same as the merchant's) so remote players read as people of the camp.
-            AddPart(r, "HeadWrap", PrimitiveType.Cube, new Vector3(0f, 1.9f, 0f), new Vector3(0.4f, 0.11f, 0.4f), sash);
-            AddPart(r, "HeadWrapBand", PrimitiveType.Cube, new Vector3(0f, 1.86f, 0.01f), new Vector3(0.41f, 0.045f, 0.41f), accentRed);
-            AddPart(r, "HeadWrapKnot", PrimitiveType.Cube, new Vector3(0.2f, 1.88f, -0.08f), new Vector3(0.1f, 0.14f, 0.1f), sash, Quaternion.Euler(0f, 0f, -20f));
+            // Tool anchor in the right hand: only the selected tool model is shown (empty hands show nothing).
+            Transform toolAnchor = AddPivot(avatar.RightArm, "Tool", new Vector3(0.02f, -0.49f, 0.17f));
+            avatar.ToolRoot = toolAnchor;
+            avatar.ToolModels = BuildRemoteToolModels(avatar.ToolRoot, steel, wood, buckle, red, dark, cyan);
 
-            // Tool anchor in the right hand: all tools are built under it, and only the one the remote player has
-            // actually selected is shown (v2.23 removed the shovel): pick, jackhammer, dynamite, drill or cutter;
-            // empty hands show nothing.
-            var toolAnchor = new GameObject("Tool");
-            toolAnchor.transform.SetParent(avatar.RightArm, false);
-            toolAnchor.transform.localPosition = new Vector3(0.035f, -0.48f, 0.16f);
-            toolAnchor.layer = LayerMask.NameToLayer("Ignore Raycast");
-            avatar.ToolRoot = toolAnchor.transform;
-            avatar.ToolModels = BuildRemoteToolModels(avatar.ToolRoot, steel, wood, sash, accentRed, boots, cyan);
+            ApplyLook(avatar, initial);
             return avatar;
+        }
+
+        private static GameObject[] BuildHairStyles(Transform headRoot, Material hair, Material accent)
+        {
+            var roots = new GameObject[CharacterLookCatalog.HairStyleCount];
+            for (int i = 0; i < roots.Length; i++)
+            {
+                Transform root = AddPivot(headRoot, "HairStyle_" + i, Vector3.zero);
+                roots[i] = root.gameObject;
+                switch (i)
+                {
+                    case 0: // Короткие
+                        AddPart(root, "Top", PrimitiveType.Cube, new Vector3(0f, 0.2f, -0.01f), new Vector3(0.385f, 0.09f, 0.365f), hair);
+                        AddPart(root, "Back", PrimitiveType.Cube, new Vector3(0f, 0.09f, -0.17f), new Vector3(0.365f, 0.19f, 0.035f), hair);
+                        AddPart(root, "SideL", PrimitiveType.Cube, new Vector3(-0.186f, 0.11f, -0.01f), new Vector3(0.035f, 0.14f, 0.32f), hair);
+                        AddPart(root, "SideR", PrimitiveType.Cube, new Vector3(0.186f, 0.11f, -0.01f), new Vector3(0.035f, 0.14f, 0.32f), hair);
+                        AddPart(root, "Fringe", PrimitiveType.Cube, new Vector3(0f, 0.165f, 0.166f), new Vector3(0.36f, 0.045f, 0.035f), hair);
+                        break;
+                    case 1: // Пышные
+                        AddPart(root, "Top", PrimitiveType.Cube, new Vector3(0f, 0.235f, -0.005f), new Vector3(0.42f, 0.15f, 0.4f), hair);
+                        AddPart(root, "TuftL", PrimitiveType.Cube, new Vector3(-0.11f, 0.315f, -0.02f), new Vector3(0.17f, 0.07f, 0.28f), hair);
+                        AddPart(root, "TuftR", PrimitiveType.Cube, new Vector3(0.12f, 0.31f, 0.01f), new Vector3(0.15f, 0.065f, 0.26f), hair);
+                        AddPart(root, "Back", PrimitiveType.Cube, new Vector3(0f, 0.1f, -0.185f), new Vector3(0.4f, 0.23f, 0.055f), hair);
+                        AddPart(root, "SideL", PrimitiveType.Cube, new Vector3(-0.205f, 0.1f, 0f), new Vector3(0.06f, 0.2f, 0.3f), hair);
+                        AddPart(root, "SideR", PrimitiveType.Cube, new Vector3(0.205f, 0.1f, 0f), new Vector3(0.06f, 0.2f, 0.3f), hair);
+                        AddPart(root, "Fringe", PrimitiveType.Cube, new Vector3(0f, 0.18f, 0.17f), new Vector3(0.36f, 0.065f, 0.06f), hair);
+                        break;
+                    case 2: // Хвост
+                        AddLongHairBase(root, hair);
+                        AddPart(root, "TailUpper", PrimitiveType.Cube, new Vector3(0f, 0.035f, -0.24f), new Vector3(0.11f, 0.26f, 0.11f), hair);
+                        AddPart(root, "TailLower", PrimitiveType.Cube, new Vector3(0f, -0.155f, -0.255f), new Vector3(0.095f, 0.18f, 0.095f), hair);
+                        AddPart(root, "Tie", PrimitiveType.Cube, new Vector3(0f, 0.145f, -0.225f), new Vector3(0.13f, 0.05f, 0.12f), accent);
+                        break;
+                    case 3: // Косичка
+                        AddLongHairBase(root, hair);
+                        AddPart(root, "Braid1", PrimitiveType.Cube, new Vector3(0f, 0.04f, -0.235f), new Vector3(0.115f, 0.17f, 0.1f), hair);
+                        AddPart(root, "Braid2", PrimitiveType.Cube, new Vector3(0f, -0.115f, -0.245f), new Vector3(0.1f, 0.16f, 0.09f), hair);
+                        AddPart(root, "Braid3", PrimitiveType.Cube, new Vector3(0f, -0.26f, -0.25f), new Vector3(0.085f, 0.15f, 0.08f), hair);
+                        AddPart(root, "Tie", PrimitiveType.Cube, new Vector3(0f, -0.345f, -0.25f), new Vector3(0.1f, 0.045f, 0.09f), accent);
+                        break;
+                    case 4: // Ирокез
+                        AddPart(root, "CrestFront", PrimitiveType.Cube, new Vector3(0f, 0.215f, 0.13f), new Vector3(0.1f, 0.14f, 0.11f), hair);
+                        AddPart(root, "CrestMid", PrimitiveType.Cube, new Vector3(0f, 0.24f, 0.01f), new Vector3(0.1f, 0.17f, 0.12f), hair);
+                        AddPart(root, "CrestBack", PrimitiveType.Cube, new Vector3(0f, 0.215f, -0.11f), new Vector3(0.1f, 0.14f, 0.13f), hair);
+                        AddPart(root, "Back", PrimitiveType.Cube, new Vector3(0f, 0.09f, -0.17f), new Vector3(0.3f, 0.12f, 0.04f), hair);
+                        break;
+                    // 5: Лысый — пустой корень, волос нет.
+                }
+            }
+
+            return roots;
+        }
+
+        private static void AddLongHairBase(Transform root, Material hair)
+        {
+            AddPart(root, "Top", PrimitiveType.Cube, new Vector3(0f, 0.2f, -0.01f), new Vector3(0.385f, 0.09f, 0.365f), hair);
+            AddPart(root, "Back", PrimitiveType.Cube, new Vector3(0f, 0.09f, -0.17f), new Vector3(0.365f, 0.19f, 0.035f), hair);
+            AddPart(root, "SideL", PrimitiveType.Cube, new Vector3(-0.186f, 0.11f, -0.01f), new Vector3(0.035f, 0.14f, 0.32f), hair);
+            AddPart(root, "SideR", PrimitiveType.Cube, new Vector3(0.186f, 0.11f, -0.01f), new Vector3(0.035f, 0.14f, 0.32f), hair);
+            AddPart(root, "Fringe", PrimitiveType.Cube, new Vector3(0f, 0.165f, 0.166f), new Vector3(0.36f, 0.045f, 0.035f), hair);
+        }
+
+        private static GameObject[] BuildHeadwearModels(
+            Transform headRoot,
+            Material uniform,
+            Material accent,
+            Material hardHat,
+            Material lampLens,
+            Material dark,
+            Material sand,
+            Material brown,
+            Material hatBrown,
+            Material goldBand)
+        {
+            var roots = new GameObject[CharacterLookCatalog.HeadwearCount];
+            for (int i = 0; i < roots.Length; i++)
+            {
+                Transform root = AddPivot(headRoot, "Headwear_" + i, Vector3.zero);
+                roots[i] = root.gameObject;
+                switch (i)
+                {
+                    case 1: // Каска
+                        AddPart(root, "Dome", PrimitiveType.Cube, new Vector3(0f, 0.245f, 0f), new Vector3(0.42f, 0.15f, 0.42f), hardHat);
+                        AddPart(root, "Brim", PrimitiveType.Cube, new Vector3(0f, 0.178f, 0.085f), new Vector3(0.44f, 0.04f, 0.45f), hardHat);
+                        AddPart(root, "Ridge", PrimitiveType.Cube, new Vector3(0f, 0.325f, 0f), new Vector3(0.1f, 0.03f, 0.3f), hardHat);
+                        AddPart(root, "LampBody", PrimitiveType.Cube, new Vector3(0f, 0.255f, 0.225f), new Vector3(0.13f, 0.09f, 0.05f), dark);
+                        AddPart(root, "LampLens", PrimitiveType.Cube, new Vector3(0f, 0.255f, 0.255f), new Vector3(0.075f, 0.06f, 0.022f), lampLens);
+                        break;
+                    case 2: // Кепка
+                        AddPart(root, "Visor", PrimitiveType.Cube, new Vector3(0f, 0.185f, 0.19f), new Vector3(0.38f, 0.04f, 0.22f), dark);
+                        AddPart(root, "Crown", PrimitiveType.Cube, new Vector3(0f, 0.245f, -0.01f), new Vector3(0.4f, 0.12f, 0.4f), uniform);
+                        AddPart(root, "Button", PrimitiveType.Cube, new Vector3(0f, 0.31f, 0f), new Vector3(0.05f, 0.03f, 0.05f), accent);
+                        break;
+                    case 3: // Панама
+                        AddPart(root, "Brim", PrimitiveType.Cube, new Vector3(0f, 0.205f, 0f), new Vector3(0.58f, 0.04f, 0.58f), sand);
+                        AddPart(root, "Crown", PrimitiveType.Cube, new Vector3(0f, 0.275f, 0f), new Vector3(0.33f, 0.12f, 0.33f), sand);
+                        AddPart(root, "Band", PrimitiveType.Cube, new Vector3(0f, 0.22f, 0f), new Vector3(0.35f, 0.045f, 0.35f), brown);
+                        break;
+                    case 4: // Бандана (только повязка на лбу — волосы сверху остаются видны, не чалма торговца)
+                        AddPart(root, "Band", PrimitiveType.Cube, new Vector3(0f, 0.13f, 0.004f), new Vector3(0.385f, 0.085f, 0.37f), accent);
+                        AddPart(root, "Knot", PrimitiveType.Cube, new Vector3(0.205f, 0.115f, -0.105f), new Vector3(0.09f, 0.09f, 0.085f), accent);
+                        AddPart(root, "TailA", PrimitiveType.Cube, new Vector3(0.245f, 0.055f, -0.14f), new Vector3(0.065f, 0.155f, 0.06f), accent, Quaternion.Euler(0f, 0f, -25f));
+                        AddPart(root, "TailB", PrimitiveType.Cube, new Vector3(0.175f, 0.045f, -0.145f), new Vector3(0.06f, 0.13f, 0.055f), accent, Quaternion.Euler(0f, 0f, 20f));
+                        break;
+                    case 5: // Шляпа
+                        AddPart(root, "Brim", PrimitiveType.Cube, new Vector3(0f, 0.205f, 0f), new Vector3(0.6f, 0.04f, 0.6f), hatBrown);
+                        AddPart(root, "Crown", PrimitiveType.Cube, new Vector3(0f, 0.285f, 0f), new Vector3(0.32f, 0.17f, 0.32f), hatBrown);
+                        AddPart(root, "Band", PrimitiveType.Cube, new Vector3(0f, 0.225f, 0f), new Vector3(0.345f, 0.04f, 0.345f), goldBand);
+                        break;
+                    // 0: Без убора — пустой корень.
+                }
+            }
+
+            return roots;
+        }
+
+        /// <summary>Applies palette colours, the chosen hairstyle and the chosen headwear to a remote miner.</summary>
+        private static void ApplyLook(RemoteAvatar avatar, CharacterLook look)
+        {
+            if (avatar == null)
+            {
+                return;
+            }
+
+            look = look.Sanitized();
+            avatar.Look = look;
+            Color uniform = CharacterLookCatalog.UniformColors[look.UniformColor];
+            SetMaterialColor(avatar.SkinMaterial, CharacterLookCatalog.SkinTones[look.SkinTone]);
+            SetMaterialColor(avatar.EyeMaterial, CharacterLookCatalog.EyeColors[look.EyeColor]);
+            SetMaterialColor(avatar.HairMaterial, CharacterLookCatalog.HairColors[look.HairColor]);
+            SetMaterialColor(avatar.UniformMaterial, uniform);
+            SetMaterialColor(avatar.AccentMaterial, CharacterLookCatalog.GetUniformAccent(uniform));
+            SetActiveModel(avatar.HairStyles, look.HairStyle);
+            SetActiveModel(avatar.HeadwearModels, look.Headwear);
+        }
+
+        private static void SetActiveModel(GameObject[] models, int activeIndex)
+        {
+            if (models == null)
+            {
+                return;
+            }
+
+            for (int i = 0; i < models.Length; i++)
+            {
+                GameObject model = models[i];
+                if (model == null)
+                {
+                    continue;
+                }
+
+                bool active = i == activeIndex;
+                if (model.activeSelf != active)
+                {
+                    model.SetActive(active);
+                }
+            }
         }
 
         private static Transform NewToolRoot(Transform parent, string name)

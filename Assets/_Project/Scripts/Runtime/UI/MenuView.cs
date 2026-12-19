@@ -77,6 +77,7 @@ namespace GoldTon.UI
         private InputAction _resetAction;
         private bool _endSubscribed;
         private int _almanacTab;
+        private int _networkTab;
         private string _networkIp = "127.0.0.1";
 
         // Short texts only (feedback 16.12.2026: «текста намного меньше надо», без озвучки).
@@ -550,6 +551,7 @@ namespace GoldTon.UI
                     Time.timeScale = 0f;
                     break;
                 case MenuScreen.Network:
+                    _networkTab = 0;
                     Time.timeScale = 0f;
                     break;
             }
@@ -1957,7 +1959,7 @@ namespace GoldTon.UI
             Button continueButton = MakeButton("Продолжить", "btn-primary btn-lg", CloseScreen);
             continueButton.AddToClassList("menu-continue");
             top.Add(continueButton);
-            top.Add(Lbl("Сердце горы · v2.23", "menu-version"));
+            top.Add(Lbl("Сердце горы · v2.24", "menu-version"));
             window.Add(top);
 
             window.Add(Lbl("ЗВУК", "menu-section-title"));
@@ -2553,29 +2555,69 @@ namespace GoldTon.UI
             window.AddToClassList("win-network");
             window.Add(BuildHead("СЕТЬ · КООП", "Хост и друзья по локальной сети или IP · порт 7777", BuildCoinsChip(_session.Coins)));
 
+            VisualElement tabs = Decor("tabs");
+            tabs.AddToClassList("net-tabs");
+            Button networkTab = MakeButton("Сеть", null, () =>
+            {
+                _networkTab = 0;
+                Rebuild();
+            });
+            networkTab.name = "network-tab-network";
+            networkTab.AddToClassList("tab");
+            networkTab.EnableInClassList("is-active", _networkTab == 0);
+            tabs.Add(networkTab);
+            Button characterTab = MakeButton("Персонаж", null, () =>
+            {
+                _networkTab = 1;
+                Rebuild();
+            });
+            characterTab.name = "network-tab-character";
+            characterTab.AddToClassList("tab");
+            characterTab.EnableInClassList("is-active", _networkTab == 1);
+            tabs.Add(characterTab);
+            window.Add(tabs);
+
+            if (_networkTab == 1)
+            {
+                window.Add(BuildCharacterTab());
+                window.Add(BuildFoot("Изменения сохраняются сразу · подключённые игроки сразу видят новый образ", new[] { "N", "Закрыть" }, new[] { "ESC", "Назад" }));
+            }
+            else
+            {
+                window.Add(BuildNetworkTabContent(net));
+                window.Add(BuildFoot("N / ESC — закрыть · ENTER в игре — чат · вкладка «Персонаж» — внешность и форма", new[] { "N", "Закрыть" }, new[] { "ESC", "Назад" }));
+            }
+
+            layer.Add(window);
+            return layer;
+        }
+
+        private VisualElement BuildNetworkTabContent(NetworkSession net)
+        {
+            VisualElement content = Decor("net-content");
             VisualElement card = Decor("net-card");
             card.Add(Lbl("Ваш IP для друзей: " + LocalIPv4(), "net-ip"));
             card.Add(Lbl("Один ПК — введите 127.0.0.1. Хост хранит общий мир, прогресс и магазин; у сервера отдельное сохранение, ваша одиночная игра не смешивается с ним. При первом запуске хоста Windows спросит доступ к сети — нажмите «Разрешить».", "net-desc"));
-            window.Add(card);
+            content.Add(card);
 
             VisualElement statusRow = Decor("net-status-row");
             VisualElement dot = Decor("net-dot");
             dot.EnableInClassList("is-online", net != null && net.IsConnected);
             statusRow.Add(dot);
             statusRow.Add(Lbl(net != null ? net.Status : "Не подключено", "net-status"));
-            window.Add(statusRow);
+            content.Add(statusRow);
 
             TextField nickField = new TextField("Ваш ник") { value = _session.LocalNickname, maxLength = 16 };
             nickField.name = "nickname-field";
             nickField.AddToClassList("net-field");
             nickField.RegisterValueChangedCallback(evt => _session.SetLocalNickname(evt.newValue));
-            window.Add(nickField);
+            content.Add(nickField);
 
             TextField ipField = new TextField("IP хоста") { value = _networkIp };
             ipField.name = "network-ip-field";
             ipField.AddToClassList("net-field");
             ipField.RegisterValueChangedCallback(evt => _networkIp = evt.newValue);
-            window.Add(ipField);
+            content.Add(ipField);
 
             if (net != null && net.IsConnected)
             {
@@ -2589,7 +2631,7 @@ namespace GoldTon.UI
                     playersCard.Add(Lbl("• " + info.Name + suffix, "net-desc"));
                 }
 
-                window.Add(playersCard);
+                content.Add(playersCard);
             }
 
             VisualElement actions = Decor("net-actions");
@@ -2621,14 +2663,104 @@ namespace GoldTon.UI
             leaveButton.SetEnabled(connected);
             leaveButton.AddToClassList("net-btn");
             actions.Add(leaveButton);
-            window.Add(actions);
-
-            window.Add(BuildFoot("N / ESC — закрыть · ENTER в игре — чат · подключённые видят друг друга, ники и копают одну гору", new[] { "N", "Закрыть" }, new[] { "ESC", "Назад" }));
-            layer.Add(window);
-            return layer;
+            content.Add(actions);
+            return content;
         }
 
-                private VisualElement BuildGodScreen()
+        private VisualElement BuildCharacterTab()
+        {
+            CharacterLook look = _session.LocalLook.Sanitized();
+            VisualElement layout = Decor("char-layout");
+
+            VisualElement previewCard = Decor("char-preview-card");
+            previewCard.Add(Lbl("ВАШ ПЕРСОНАЖ", "char-preview-title"));
+            VisualElement stage = Decor("char-preview-stage");
+            var preview = new CharacterPreviewView();
+            preview.SetLook(look);
+            stage.Add(preview);
+            previewCard.Add(stage);
+            previewCard.Add(Lbl("Так вас увидят друзья в коопе", "char-preview-hint"));
+            layout.Add(previewCard);
+
+            VisualElement options = Decor("char-options");
+            AddLookRow(options, "Тон кожи", "skin", CharacterLookCatalog.SkinToneLabels, look.SkinTone, CharacterLookCatalog.SkinTones, index =>
+            {
+                CharacterLook next = _session.LocalLook.Sanitized();
+                next.SkinTone = index;
+                ApplyCharacterLook(next);
+            });
+            AddLookRow(options, "Цвет глаз", "eye", CharacterLookCatalog.EyeColorLabels, look.EyeColor, CharacterLookCatalog.EyeColors, index =>
+            {
+                CharacterLook next = _session.LocalLook.Sanitized();
+                next.EyeColor = index;
+                ApplyCharacterLook(next);
+            });
+            AddLookRow(options, "Причёска", "hairstyle", CharacterLookCatalog.HairStyleLabels, look.HairStyle, null, index =>
+            {
+                CharacterLook next = _session.LocalLook.Sanitized();
+                next.HairStyle = index;
+                ApplyCharacterLook(next);
+            });
+            AddLookRow(options, "Цвет волос", "haircolor", CharacterLookCatalog.HairColorLabels, look.HairColor, CharacterLookCatalog.HairColors, index =>
+            {
+                CharacterLook next = _session.LocalLook.Sanitized();
+                next.HairColor = index;
+                ApplyCharacterLook(next);
+            });
+            AddLookRow(options, "Головной убор", "headwear", CharacterLookCatalog.HeadwearLabels, look.Headwear, null, index =>
+            {
+                CharacterLook next = _session.LocalLook.Sanitized();
+                next.Headwear = index;
+                ApplyCharacterLook(next);
+            });
+            AddLookRow(options, "Цвет формы", "uniform", CharacterLookCatalog.UniformColorLabels, look.UniformColor, CharacterLookCatalog.UniformColors, index =>
+            {
+                CharacterLook next = _session.LocalLook.Sanitized();
+                next.UniformColor = index;
+                ApplyCharacterLook(next);
+            });
+            layout.Add(options);
+            return layout;
+        }
+
+        private static void AddLookRow(VisualElement parent, string title, string key, string[] labels, int selected, Color[] swatches, Action<int> onSelect)
+        {
+            VisualElement group = Decor("look-group");
+            group.Add(Lbl(title, "look-group-title"));
+            VisualElement row = Decor("look-row");
+            for (int i = 0; i < labels.Length; i++)
+            {
+                int index = i;
+                VisualElement chip = El("look-chip");
+                chip.name = "look-" + key + "-" + i;
+                chip.EnableInClassList("is-active", i == selected);
+                if (swatches != null && i < swatches.Length)
+                {
+                    VisualElement swatch = Decor("look-swatch");
+                    swatch.style.backgroundColor = swatches[i];
+                    chip.Add(swatch);
+                }
+
+                chip.Add(Lbl(labels[i], "look-chip-label"));
+                chip.RegisterCallback<ClickEvent>(evt =>
+                {
+                    evt.StopPropagation();
+                    onSelect(index);
+                });
+                row.Add(chip);
+            }
+
+            group.Add(row);
+            parent.Add(group);
+        }
+
+        private void ApplyCharacterLook(CharacterLook look)
+        {
+            _session.SetLocalLook(look);
+            Rebuild();
+        }
+
+        private VisualElement BuildGodScreen()
         {
             VisualElement layer = Decor("final-layer");
             VisualElement inner = Decor("god-inner");

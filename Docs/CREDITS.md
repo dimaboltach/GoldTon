@@ -106,3 +106,7 @@ Kenney Nature Kit (вариант «всё из одного пака», `GoldTo
 
 - Лопата удалена из игры полностью: её иконка `Assets/_Project/UI/Icons/icon-shovel.png` удалена из проекта, карточка, слот, модель в руках и модель удалённого игрока убраны. Файл `Assets/ThirdParty/QuaterniusPolyPizza/Models/Shovel.obj` (CC0) остаётся в стороннем пакете как неиспользуемый исходник.
 - 8 уникальных моделей находок (`Act01SceneBuilder.BuildArtifactModel`) и стенд находок (`ArtifactStandView`) — собственная процедурная low-poly геометрия проекта из примитивов и материалов проекта; сторонние ассеты не добавлялись. Имена и бусты находок — `Runtime/World/ArtifactCatalog.cs`.
+
+## Изменения v2.24
+
+- Модель удалённого игрока (`NetworkSession.BuildAvatar`, `BuildHairStyles`, `BuildHeadwearModels`) и превью персонажа (`CharacterPreviewView`) — собственная процедурная low-poly геометрия и UI-элементы проекта из примитивов; сторонние модели, текстуры и ассеты не добавлялись. Палитры и подписи — `Runtime/Network/CharacterLook.cs`.

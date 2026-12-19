@@ -427,6 +427,17 @@ namespace GoldTon
             }
         }
 
+        /// <summary>Local co-op character customization (v2.24): skin tone, eyes, hair, headwear and uniform colour.</summary>
+        public CharacterLook LocalLook => _network != null ? _network.Look : CharacterLook.Default;
+
+        public void SetLocalLook(CharacterLook look)
+        {
+            if (_network != null)
+            {
+                _network.Look = look;
+            }
+        }
+
         public void ConfigureMerchant(MerchantNpcView merchant, Vector3 position)
         {
             _merchant = merchant;

@@ -75,6 +75,17 @@ namespace GoldTon.Tests.PlayMode
             return value.ToString("0.000", CultureInfo.InvariantCulture);
         }
 
+        private static void AssertRendererColor(Renderer renderer, Color expected, string message)
+        {
+            Assert.That(renderer, Is.Not.Null, message);
+            Assert.That(renderer.sharedMaterial, Is.Not.Null, message);
+            Color actual = renderer.sharedMaterial.HasProperty("_BaseColor")
+                ? renderer.sharedMaterial.GetColor("_BaseColor")
+                : renderer.sharedMaterial.color;
+            float diff = Mathf.Abs(actual.r - expected.r) + Mathf.Abs(actual.g - expected.g) + Mathf.Abs(actual.b - expected.b);
+            Assert.That(diff, Is.LessThan(0.03f), message + " (actual " + actual + ", expected " + expected + ")");
+        }
+
         [UnityTest]
         public System.Collections.IEnumerator Host_AndLoopbackClient_SyncWorldAvatarDigAndLeave()
         {
@@ -171,6 +182,23 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(roster.Count, Is.EqualTo(2), "The co-op roster lists host and client.");
             Assert.That(roster.Exists(p => p.Name == "Вася" && !p.IsHost), Is.True, "The roster contains the client's nickname.");
 
+            // Character customization (v2.24): the client sends its look; the host stores it, broadcasts PLOOK and
+            // applies it to the remote miner. Format: LOOK|skin|eyes|hairstyle|haircolor|headwear|uniform.
+            _writer.WriteLine("LOOK|2|3|2|4|2|5");
+            string plookLine = null;
+            deadline = Time.realtimeSinceStartup + 4f;
+            while (Time.realtimeSinceStartup < deadline && plookLine == null)
+            {
+                while (_lines.TryDequeue(out string line))
+                {
+                    if (line.StartsWith("PLOOK|1|")) plookLine = line;
+                }
+
+                yield return null;
+            }
+
+            Assert.That(plookLine, Is.EqualTo("PLOOK|1|2|3|2|4|2|5"), "The host broadcasts the client's character look to every peer.");
+
             // Client announces its miner: the host spawns a visible remote player at that position.
             _writer.WriteLine("P|1|-2.000|0.060|-20.000|45.0|10.0|2|0.50");
             deadline = Time.realtimeSinceStartup + 4f;
@@ -183,10 +211,41 @@ namespace GoldTon.Tests.PlayMode
             GameObject remote = GameObject.Find("RemotePlayer_1");
             Assert.That(remote, Is.Not.Null, "Remote avatar object RemotePlayer_1 exists in the world.");
             Assert.That(remote.GetComponentsInChildren<Collider>(true).Length, Is.EqualTo(0), "Remote miners never block digging raycasts.");
-            Assert.That(remote.transform.Find("Neck"), Is.Not.Null, "Remote players use the detailed merchant-style model (neck, head, ears).");
-            Assert.That(remote.transform.Find("HeadWrap"), Is.Not.Null, "Remote players use the merchant-style bright head wrap.");
-            Assert.That(remote.transform.Find("Tunic"), Is.Not.Null);
-            Assert.That(remote.transform.Find("Nose"), Is.Not.Null, "The detailed face (nose, brows, pupils, mouth) matches the merchant/villagers.");
+            Assert.That(remote.transform.Find("Neck"), Is.Not.Null, "Remote players have a detailed low-poly body (neck, head, ears).");
+            Assert.That(remote.transform.Find("Jacket"), Is.Not.Null, "Remote miners wear a work jacket, not the merchant's merchant tunic/apron.");
+            Assert.That(remote.transform.Find("Apron"), Is.Null, "Remote players no longer copy the merchant's apron.");
+            Assert.That(remote.transform.Find("Necklace"), Is.Null, "Remote players no longer copy the merchant's necklace.");
+            Assert.That(remote.transform.Find("Tunic"), Is.Null, "The merchant's tunic silhouette is gone.");
+            Assert.That(remote.transform.Find("HeadWrap"), Is.Null, "The merchant's turban/head wrap is gone.");
+            Transform leftArmPivot = remote.transform.Find("LeftArmPivot");
+            Transform rightArmPivot = remote.transform.Find("RightArmPivot");
+            Transform leftLegPivot = remote.transform.Find("LeftLegPivot");
+            Transform rightLegPivot = remote.transform.Find("RightLegPivot");
+            Assert.That(leftArmPivot, Is.Not.Null);
+            Assert.That(rightArmPivot, Is.Not.Null);
+            Assert.That(leftLegPivot, Is.Not.Null);
+            Assert.That(rightLegPivot, Is.Not.Null);
+            Assert.That(leftArmPivot.localScale, Is.EqualTo(Vector3.one), "Arm pivots keep unit scale (0.01 pivots shrank arms and tools 100× in v2.23).");
+            Assert.That(rightArmPivot.localScale, Is.EqualTo(Vector3.one));
+            Assert.That(leftLegPivot.localScale, Is.EqualTo(Vector3.one), "Leg pivots keep unit scale so legs stay visible.");
+            Assert.That(rightLegPivot.localScale, Is.EqualTo(Vector3.one));
+            Assert.That(leftArmPivot.Find("Arm").GetComponent<Renderer>().bounds.size.y, Is.GreaterThan(0.3f), "The remote miner has a visible arm, not a microscopic cube.");
+            Assert.That(leftLegPivot.Find("Pants").GetComponent<Renderer>().bounds.size.y, Is.GreaterThan(0.7f), "The remote miner has visible legs, not microscopic cubes.");
+            Assert.That(leftArmPivot.Find("Hand").GetComponent<Renderer>().bounds.size.y, Is.GreaterThan(0.08f), "Hands keep their real size too.");
+            Transform headRoot = remote.transform.Find("HeadRoot");
+            Assert.That(headRoot, Is.Not.Null, "HeadRoot groups the detailed face, hairstyles and headwear.");
+            Assert.That(headRoot.Find("Nose"), Is.Not.Null, "The detailed face (nose, brows, irises, pupils, mouth) is kept.");
+            Assert.That(headRoot.Find("HeadWrap"), Is.Null);
+            Assert.That(headRoot.Find("HairStyle_2").gameObject.activeSelf, Is.True, "The client's chosen hairstyle (index 2, ponytail) is shown.");
+            Assert.That(headRoot.Find("HairStyle_0").gameObject.activeSelf, Is.False, "Other hairstyles are hidden.");
+            Assert.That(headRoot.Find("Headwear_2").gameObject.activeSelf, Is.True, "The client's chosen headwear (index 2, cap) is shown.");
+            Assert.That(headRoot.Find("Headwear_1").gameObject.activeSelf, Is.False, "The default hard hat is hidden for this look.");
+            AssertRendererColor(headRoot.Find("Head").GetComponent<Renderer>(), CharacterLookCatalog.SkinTones[2], "The remote avatar uses the chosen skin tone.");
+            AssertRendererColor(headRoot.Find("IrisL").GetComponent<Renderer>(), CharacterLookCatalog.EyeColors[3], "The remote avatar uses the chosen eye colour.");
+            AssertRendererColor(headRoot.Find("HairStyle_2/Top").GetComponent<Renderer>(), CharacterLookCatalog.HairColors[4], "The remote avatar uses the chosen hair colour.");
+            AssertRendererColor(remote.transform.Find("Jacket").GetComponent<Renderer>(), CharacterLookCatalog.UniformColors[5], "The remote avatar uses the chosen uniform colour.");
+            AssertRendererColor(leftArmPivot.Find("Arm").GetComponent<Renderer>(), CharacterLookCatalog.UniformColors[5], "Sleeves share the uniform colour.");
+            Assert.That(headRoot.Find("Headwear_2/Crown").GetComponent<Renderer>(), Is.Not.Null, "The cap crown exists.");
             Vector3 before = remote.transform.position;
             yield return new WaitForSeconds(0.35f);
             Assert.That(Vector3.Distance(remote.transform.position, new Vector3(-2f, 0.06f, -20f)), Is.LessThan(0.6f), "The remote avatar moves toward the position sent by the client.");
@@ -205,6 +264,22 @@ namespace GoldTon.Tests.PlayMode
             _net.GetRemoteAvatars(nameplates);
             Assert.That(nameplates.Count, Is.EqualTo(1));
             Assert.That(nameplates[0].Name, Is.EqualTo("Вася"), "The remote avatar carries the nickname for the nameplate above its head.");
+
+            // Changing the host's own look while hosting is pushed to every connected client immediately.
+            _net.Look = new CharacterLook { SkinTone = 0, EyeColor = 5, HairStyle = 1, HairColor = 3, Headwear = 5, UniformColor = 7 };
+            string hostLookLine = null;
+            deadline = Time.realtimeSinceStartup + 4f;
+            while (Time.realtimeSinceStartup < deadline && hostLookLine == null)
+            {
+                while (_lines.TryDequeue(out string line))
+                {
+                    if (line.StartsWith("PLOOK|0|")) hostLookLine = line;
+                }
+
+                yield return null;
+            }
+
+            Assert.That(hostLookLine, Is.EqualTo("PLOOK|0|0|5|1|3|5|7"), "Host look changes are broadcast to all clients immediately.");
 
             // Chat: host messages go to every client with the host's nickname; client messages are relayed with the client's name.
             string hostNick = _net.Nickname;

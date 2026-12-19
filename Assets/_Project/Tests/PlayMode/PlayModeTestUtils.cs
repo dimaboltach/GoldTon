@@ -9,7 +9,8 @@ namespace GoldTon.Tests.PlayMode
     {
         private static readonly string[] SettingKeys =
         {
-            "gt_volume_overall", "gt_volume_music", "gt_volume_sfx", "gt_sensitivity", "gt_invert_y", "gt_fullscreen", "gt_nickname"
+            "gt_volume_overall", "gt_volume_music", "gt_volume_sfx", "gt_sensitivity", "gt_invert_y", "gt_fullscreen", "gt_nickname",
+            "gt_character_look"
         };
 
         public static void CleanPersistentState()

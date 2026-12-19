@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using GoldTon.Economy;
 using GoldTon.Goals;
+using GoldTon.Network;
 using GoldTon.Player;
 using GoldTon.Save;
 using GoldTon.UI;
@@ -1513,6 +1514,87 @@ namespace GoldTon.Tests.PlayMode
             _session.NetFinishClientJoin();
             Assert.That(_session.BackpackCount, Is.EqualTo(0), "A client joining a server does not carry its single-player backpack into the shared world.");
             Assert.That(_session.BackpackGoldDg, Is.EqualTo(0L));
+            yield return null;
+        }
+
+        private static void SubmitButton(Button button)
+        {
+            using (var evt = new NavigationSubmitEvent())
+            {
+                evt.target = button;
+                button.SendEvent(evt);
+            }
+        }
+
+        private static void ClickChip(VisualElement chip)
+        {
+            using (var evt = new ClickEvent())
+            {
+                evt.target = chip;
+                chip.SendEvent(evt);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator CharacterCustomization_NetworkTab_PreviewAndOptionsApplyLook()
+        {
+            yield return null;
+            Assert.That(_session.LocalLook, Is.EqualTo(CharacterLook.Default), "A fresh profile starts with the default blue-jacket miner look.");
+
+            _menuView.OpenScreen(MenuScreen.Network);
+            yield return null;
+            Assert.That(_root.Q<TextField>("nickname-field"), Is.Not.Null, "The network tab opens by default with the nickname field.");
+            Button characterTab = _root.Q<Button>("network-tab-character");
+            Assert.That(characterTab, Is.Not.Null, "The co-op window has a «Персонаж» tab.");
+            Assert.That(characterTab.text, Is.EqualTo("Персонаж"));
+            SubmitButton(characterTab);
+            yield return null;
+
+            Assert.That(_root.Q("nickname-field"), Is.Null, "Switching to the character tab replaces the network form.");
+            Assert.That(_root.Q("character-preview"), Is.Not.Null, "The character tab shows a live preview.");
+            Assert.That(_root.Q("character-preview").childCount, Is.GreaterThan(30), "The preview draws a full-body miner (legs, arms, torso, head, hair, headwear).");
+            Assert.That(_root.Q("look-skin-0"), Is.Not.Null);
+            Assert.That(_root.Q("look-eye-0"), Is.Not.Null);
+            Assert.That(_root.Q("look-hairstyle-0"), Is.Not.Null);
+            Assert.That(_root.Q("look-haircolor-0"), Is.Not.Null);
+            Assert.That(_root.Q("look-headwear-0"), Is.Not.Null);
+            Assert.That(_root.Q("look-uniform-0"), Is.Not.Null);
+            Assert.That(_root.Q("look-eye-5"), Is.Not.Null, "Six eye colours are offered.");
+            Assert.That(_root.Q("look-headwear-5"), Is.Not.Null, "Six headwear options are offered.");
+            Assert.That(_root.Q("look-uniform-7"), Is.Not.Null, "Eight uniform colours are offered.");
+            Assert.That(_root.Q("look-headwear-1").ClassListContains("is-active"), Is.True, "The default hard hat is highlighted.");
+
+            ClickChip(_root.Q("look-skin-2"));
+            yield return null;
+            Assert.That(_session.LocalLook.SkinTone, Is.EqualTo(2), "Clicking a skin-tone chip applies it immediately.");
+            Assert.That(_root.Q("look-skin-2").ClassListContains("is-active"), Is.True, "The chosen chip is rebuilt as active.");
+
+            ClickChip(_root.Q("look-eye-3"));
+            yield return null;
+            ClickChip(_root.Q("look-hairstyle-2"));
+            yield return null;
+            ClickChip(_root.Q("look-haircolor-4"));
+            yield return null;
+            ClickChip(_root.Q("look-headwear-2"));
+            yield return null;
+            ClickChip(_root.Q("look-uniform-5"));
+            yield return null;
+
+            var expected = new CharacterLook { SkinTone = 2, EyeColor = 3, HairStyle = 2, HairColor = 4, Headwear = 2, UniformColor = 5 };
+            Assert.That(_session.LocalLook, Is.EqualTo(expected), "All six customization rows update the local look.");
+            Assert.That(PlayerPrefs.GetString(CharacterLookCatalog.PrefsKey, string.Empty), Is.EqualTo("2|3|2|4|2|5"), "The look is saved in PlayerPrefs for the next launch.");
+            Assert.That(_root.Q("look-eye-3").ClassListContains("is-active"), Is.True);
+            Assert.That(_root.Q("look-hairstyle-2").ClassListContains("is-active"), Is.True);
+            Assert.That(_root.Q("look-haircolor-4").ClassListContains("is-active"), Is.True);
+            Assert.That(_root.Q("look-headwear-2").ClassListContains("is-active"), Is.True);
+            Assert.That(_root.Q("look-uniform-5").ClassListContains("is-active"), Is.True);
+            Assert.That(_root.Q("character-preview"), Is.Not.Null, "The preview survives every option click (the tab rebuilds in place).");
+            Assert.That(_root.Q("nickname-field"), Is.Null, "Changing appearance keeps the character tab open.");
+
+            SubmitButton(_root.Q<Button>("network-tab-network"));
+            yield return null;
+            Assert.That(_root.Q<TextField>("nickname-field"), Is.Not.Null, "The «Сеть» tab can be reopened.");
+            _menuView.CloseScreen();
             yield return null;
         }
 
