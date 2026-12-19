@@ -324,6 +324,14 @@ project-specific instruction wins; call out the override when it matters.
   `CreditGoldInternal`/`GrantXp` пушат `STATE` сразу; `BUY/INVEST/RESET` от клиентов применяются хостом и рассылаются всем.
   Тесты: `SaveStore.DirectoryOverride` изолирует сейв PlayMode-тестов от параллельно запущенного билда. EditMode 25/25,
   PlayMode 34/34; Release/Pilot v2.18.0; архив `Builds/GoldTon-v2.18.0-win64.zip`.
+- **«Сердце горы» v2.19 (20.12.2026):** общие лестницы/факелы и глобальная погода в коопе. Клиент: `TORCHREQ`/`LADDERREQ`
+  (`SendTorchRequest/SendLadderRequest`) → хост `TryPlaceTorch/TryPlaceLadder` (валидация общих списков, сейв) → broadcast
+  `TORCH|`/`LADDER|` (`OnLocalTorchPlaced/OnLocalLadderPlaced`), клиенты `ApplyNetworkTorch/ApplyNetworkLadder`; при подключении
+  `SendPlaceablesToPeer` + `NetFinishClientJoin` → `ResetPlaceablesForJoin`. Погода: `WeatherView.NetworkFollowHost`,
+  `SetNetworkFollower`, `ApplyNetworkWeather`; хост `WEATHER|kind|timeTicks|snowTicks` каждые 0,5 с и при смене, `SendWeatherToPeer`
+  при входе; `T` → `GameSession.RequestCycleWeather` (клиент `WEATHERCYCLE` → `NetHostHandleWeatherCycle` → `NotifyHostWeatherChanged`),
+  `CycleWeather` на клиенте заблокирован, автосмена только на хосте. EditMode 25/25, PlayMode 34/34; Release/Pilot v2.19.0; архив
+  `Builds/GoldTon-v2.19.0-win64.zip`.
 - **Открытые вопросы к человеку:** принять пивот и допущения (размеры горы и
   баланс ≈160 кг, 10 целей, 11 карточек, формулировки «Фонарь»/«Крепкая
   обувь», езда по пещерам, звуки прежние); что дальше — визуальный/звуковой

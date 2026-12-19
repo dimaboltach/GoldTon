@@ -49,6 +49,10 @@ namespace GoldTon.World
         private float _appliedSnowCover = -1f;
         private bool _mountainSheltered;
         private bool _appliedMountainSheltered;
+        private bool _weatherSyncedFromHost;
+
+        /// <summary>True on a connected co-op client: weather, time of day and snow cover follow the host's snapshots.</summary>
+        public bool NetworkFollowHost { get; private set; }
 
         private GameSession _session;
         private Camera _camera;
@@ -302,9 +306,63 @@ namespace GoldTon.World
 
         // ------------------------------------------------------------------ Public control
 
+        /// <summary>Enables/disables host-weather following on a co-op client (called by GameSession on network changes).</summary>
+        public void SetNetworkFollower(bool follow)
+        {
+            if (follow == NetworkFollowHost)
+            {
+                return;
+            }
+
+            NetworkFollowHost = follow;
+            if (follow)
+            {
+                _weatherSyncedFromHost = false;
+            }
+            else
+            {
+                _autoTimer = 180f;
+                _manualWeather = false;
+            }
+        }
+
+        /// <summary>
+        /// Co-op client: applies the host's authoritative weather kind, time of day and snow cover. The first snapshot
+        /// after joining snaps the values immediately (no stale local weather), later ones just follow the host.
+        /// </summary>
+        public void ApplyNetworkWeather(WeatherKind kind, float timeHours, float snowCover)
+        {
+            if (!NetworkFollowHost)
+            {
+                return;
+            }
+
+            _weather = kind;
+            _timeHours = Mathf.Repeat(timeHours, 24f);
+            _snowCover = Mathf.Clamp01(snowCover);
+            _manualWeather = true;
+            _autoTimer = 600f;
+            _lightningTimer = Mathf.Min(_lightningTimer, 2.2f);
+            if (!_weatherSyncedFromHost)
+            {
+                _weatherSyncedFromHost = true;
+                SnapWeather();
+                _appliedSnowCover = -1f;
+                ApplySnowVisuals();
+                UpdateLighting(0f);
+                UpdateParticles(0f);
+            }
+        }
+
         /// <summary>Cycles to the next weather kind (Ясно → Облачно → Дождь → Гроза → Снег → Град).</summary>
         public void CycleWeather()
         {
+            if (NetworkFollowHost)
+            {
+                // Co-op client: only the host changes the global weather; T sends a request instead.
+                return;
+            }
+
             _weather = (WeatherKind)(((int)_weather + 1) % WeatherNames.Length);
             _manualWeather = true;
             _autoTimer = 180f;

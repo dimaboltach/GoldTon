@@ -8,6 +8,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 using GoldTon.Player;
+using GoldTon.World;
 using UnityEngine;
 
 namespace GoldTon.Network
@@ -26,6 +27,7 @@ namespace GoldTon.Network
         public const int DefaultPort = 7777;
         private const float PlayerSendInterval = 0.05f;
         private const float StateSendInterval = 0.2f;
+        private const float WeatherSendInterval = 0.5f;
 
         private sealed class Peer
         {
@@ -72,6 +74,8 @@ namespace GoldTon.Network
         private bool _joined;
         private float _playerSendTimer;
         private float _stateSendTimer;
+        private float _weatherSendTimer;
+        private int _lastWeatherSentKind = -1;
         private string _lastStatePayload = string.Empty;
         private string _status = "Не подключено";
         private string _lastError = string.Empty;
@@ -127,6 +131,19 @@ namespace GoldTon.Network
                 {
                     _stateSendTimer = StateSendInterval;
                     SendHostStateIfChanged(false);
+                }
+
+                // Global weather: the host broadcasts kind/time/snow cover twice a second and immediately on a change
+                // (manual T by host or a client request, or the host's automatic weather switch).
+                WeatherView weather = _session.Weather;
+                if (weather != null)
+                {
+                    _weatherSendTimer -= Time.unscaledDeltaTime;
+                    int weatherKind = (int)weather.Weather;
+                    if (_weatherSendTimer <= 0f || weatherKind != _lastWeatherSentKind)
+                    {
+                        SendWeatherToPeers();
+                    }
                 }
             }
             else if (IsConnectedClient)
@@ -187,6 +204,8 @@ namespace GoldTon.Network
             _running = true;
             _lastError = string.Empty;
             _lastStatePayload = string.Empty;
+            _lastWeatherSentKind = -1;
+            _weatherSendTimer = 0f;
             _acceptThread = new Thread(AcceptLoop) { IsBackground = true, Name = "GoldTonCoopAccept" };
             _acceptThread.Start();
             SetStatus($"Хост · порт {port} · игроков: {PlayerCount}");
@@ -385,9 +404,12 @@ namespace GoldTon.Network
             string type = parts[0];
             if (type == "_ACCEPTED_")
             {
-                // A client connected to our listener: send the world snapshot, then the shared state.
+                // A client connected to our listener: send the world snapshot, then the shared state, existing
+                // torches/ladders and the global weather.
                 SendWorldToPeer(sender);
                 SendHostStateToPeer(sender, true);
+                SendPlaceablesToPeer(sender);
+                SendWeatherToPeer(sender);
                 SetStatus($"Хост · игроков: {PlayerCount}");
                 BroadcastFromHost(-1, "PLAYERS|" + PlayerCount.ToString(CultureInfo.InvariantCulture));
                 return;
@@ -504,6 +526,55 @@ namespace GoldTon.Network
                     }
 
                     break;
+                case "TORCHREQ":
+                    if (_isHost && _session != null && sender >= 0 && TryParsePlaceable(parts, 1, out Vector3 torchReqPos, out Vector3 torchReqNormal))
+                    {
+                        // Host validates & broadcasts TORCH to every client (shared torches, spacing enforced globally).
+                        _session.TryPlaceTorch(torchReqPos, torchReqNormal);
+                    }
+
+                    break;
+                case "LADDERREQ":
+                    if (_isHost && _session != null && sender >= 0 && TryParsePlaceable(parts, 1, out Vector3 ladderReqPos, out Vector3 ladderReqNormal))
+                    {
+                        _session.TryPlaceLadder(ladderReqPos, ladderReqNormal);
+                    }
+
+                    break;
+                case "TORCH":
+                    if (_isClient && _joined && _session != null && TryParsePlaceable(parts, 1, out Vector3 torchPos, out Vector3 torchNormal))
+                    {
+                        _session.ApplyNetworkTorch(torchPos, torchNormal);
+                    }
+
+                    break;
+                case "LADDER":
+                    if (_isClient && _joined && _session != null && TryParsePlaceable(parts, 1, out Vector3 ladderPos, out Vector3 ladderNormal))
+                    {
+                        _session.ApplyNetworkLadder(ladderPos, ladderNormal);
+                    }
+
+                    break;
+                case "WEATHER":
+                    if (_isClient && _joined && _session != null && parts.Length >= 4
+                        && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int weatherKind)
+                        && int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int weatherTimeTicks)
+                        && int.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out int weatherSnowTicks))
+                    {
+                        _session.Weather?.ApplyNetworkWeather(
+                            (WeatherKind)Mathf.Clamp(weatherKind, 0, 5),
+                            weatherTimeTicks / 1000f,
+                            weatherSnowTicks / 1000f);
+                    }
+
+                    break;
+                case "WEATHERCYCLE":
+                    if (_isHost && _session != null && sender >= 0)
+                    {
+                        _session.NetHostHandleWeatherCycle();
+                    }
+
+                    break;
                 case "DIGREQ":
                     if (_isHost && _session != null && parts.Length >= 9 && TryParseDig(parts, 1, out DigRequest req))
                     {
@@ -607,6 +678,39 @@ namespace GoldTon.Network
             return true;
         }
 
+        private static bool TryParsePlaceable(string[] parts, int offset, out Vector3 position, out Vector3 normal)
+        {
+            position = Vector3.zero;
+            normal = Vector3.up;
+            var culture = CultureInfo.InvariantCulture;
+            if (parts.Length < offset + 6)
+            {
+                return false;
+            }
+
+            if (!float.TryParse(parts[offset], NumberStyles.Float, culture, out float px)
+                || !float.TryParse(parts[offset + 1], NumberStyles.Float, culture, out float py)
+                || !float.TryParse(parts[offset + 2], NumberStyles.Float, culture, out float pz)
+                || !float.TryParse(parts[offset + 3], NumberStyles.Float, culture, out float nx)
+                || !float.TryParse(parts[offset + 4], NumberStyles.Float, culture, out float ny)
+                || !float.TryParse(parts[offset + 5], NumberStyles.Float, culture, out float nz))
+            {
+                return false;
+            }
+
+            position = new Vector3(px, py, pz);
+            Vector3 n = new Vector3(nx, ny, nz);
+            normal = n.sqrMagnitude < 0.0001f ? Vector3.up : n.normalized;
+            return true;
+        }
+
+        private static string FormatPlaceable(Vector3 position, Vector3 normal)
+        {
+            var culture = CultureInfo.InvariantCulture;
+            return position.x.ToString("0.000", culture) + "|" + position.y.ToString("0.000", culture) + "|" + position.z.ToString("0.000", culture)
+                + "|" + normal.x.ToString("0.000", culture) + "|" + normal.y.ToString("0.000", culture) + "|" + normal.z.ToString("0.000", culture);
+        }
+
         // ------------------------------------------------------------------ Sending
 
         private void SendLine(Peer peer, string line)
@@ -699,6 +803,123 @@ namespace GoldTon.Network
 
             _lastStatePayload = payload;
             BroadcastFromHost(-1, "STATE|" + payload);
+        }
+
+        /// <summary>Host: sends all existing torches/ladders to a newly joined client so the shared world looks the same for everyone.</summary>
+        private void SendPlaceablesToPeer(int peerId)
+        {
+            if (!_peers.TryGetValue(peerId, out Peer peer) || _session == null)
+            {
+                return;
+            }
+
+            var torches = _session.Torches;
+            for (int i = 0; i < torches.Count; i++)
+            {
+                TorchLight torch = torches[i];
+                if (torch != null)
+                {
+                    SendLine(peer, "TORCH|" + FormatPlaceable(torch.transform.position, torch.transform.up));
+                }
+            }
+
+            var ladders = _session.Ladders;
+            for (int i = 0; i < ladders.Count; i++)
+            {
+                LadderView ladder = ladders[i];
+                if (ladder != null)
+                {
+                    SendLine(peer, "LADDER|" + FormatPlaceable(ladder.BasePosition, ladder.OutwardNormal));
+                }
+            }
+        }
+
+        private string BuildWeatherLine()
+        {
+            WeatherView weather = _session != null ? _session.Weather : null;
+            if (weather == null)
+            {
+                return string.Empty;
+            }
+
+            var culture = CultureInfo.InvariantCulture;
+            return "WEATHER|" + ((int)weather.Weather).ToString(culture)
+                + "|" + Mathf.RoundToInt(weather.TimeHours * 1000f).ToString(culture)
+                + "|" + Mathf.RoundToInt(weather.SnowCover * 1000f).ToString(culture);
+        }
+
+        private void SendWeatherToPeers()
+        {
+            WeatherView weather = _session != null ? _session.Weather : null;
+            if (!_isHost || weather == null)
+            {
+                return;
+            }
+
+            _weatherSendTimer = WeatherSendInterval;
+            _lastWeatherSentKind = (int)weather.Weather;
+            if (_peers.Count > 0)
+            {
+                BroadcastFromHost(-1, BuildWeatherLine());
+            }
+        }
+
+        private void SendWeatherToPeer(int peerId)
+        {
+            WeatherView weather = _session != null ? _session.Weather : null;
+            if (weather == null || !_peers.TryGetValue(peerId, out Peer peer))
+            {
+                return;
+            }
+
+            SendLine(peer, BuildWeatherLine());
+            _weatherSendTimer = WeatherSendInterval;
+            _lastWeatherSentKind = (int)weather.Weather;
+        }
+
+        /// <summary>Host: broadcasts the current weather/time/snow cover immediately (after T or a client request).</summary>
+        public void NotifyHostWeatherChanged()
+        {
+            if (_isHost)
+            {
+                SendWeatherToPeers();
+            }
+        }
+
+        /// <summary>Client: asks the host to place a torch at the given point (host validates and broadcasts it to everyone).</summary>
+        public void SendTorchRequest(Vector3 position, Vector3 normal)
+        {
+            SendToHost("TORCHREQ|" + FormatPlaceable(position, normal));
+        }
+
+        /// <summary>Client: asks the host to place a ladder (host validates and broadcasts it to everyone).</summary>
+        public void SendLadderRequest(Vector3 basePosition, Vector3 outwardNormal)
+        {
+            SendToHost("LADDERREQ|" + FormatPlaceable(basePosition, outwardNormal));
+        }
+
+        /// <summary>Host: broadcasts a torch it just placed to every client.</summary>
+        public void OnLocalTorchPlaced(Vector3 position, Vector3 normal)
+        {
+            if (_isHost && _peers.Count > 0)
+            {
+                BroadcastFromHost(-1, "TORCH|" + FormatPlaceable(position, normal));
+            }
+        }
+
+        /// <summary>Host: broadcasts a ladder it just placed to every client.</summary>
+        public void OnLocalLadderPlaced(Vector3 basePosition, Vector3 outwardNormal)
+        {
+            if (_isHost && _peers.Count > 0)
+            {
+                BroadcastFromHost(-1, "LADDER|" + FormatPlaceable(basePosition, outwardNormal));
+            }
+        }
+
+        /// <summary>Client: asks the host to cycle the global weather for everyone.</summary>
+        public void SendWeatherCycleRequest()
+        {
+            SendToHost("WEATHERCYCLE");
         }
 
         private string BuildPlayerLine(int id)

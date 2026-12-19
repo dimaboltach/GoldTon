@@ -409,6 +409,12 @@ namespace GoldTon
                 return false;
             }
 
+            if (normal.sqrMagnitude < 0.0001f)
+            {
+                normal = Vector3.up;
+            }
+
+            normal.Normalize();
             if (IsTooCloseToTorch(position))
             {
                 ToastRequested?.Invoke("Слишком близко к другому факелу — между факелами нужно не меньше 2,5 м", ToastKind.Default);
@@ -421,14 +427,36 @@ namespace GoldTon
                 return false;
             }
 
+            if (_network != null && _network.IsConnectedClient)
+            {
+                // Co-op client: the host validates and broadcasts TORCH to all players (shared torches).
+                _network.SendTorchRequest(position, normal);
+                return true;
+            }
+
             if (!SpawnTorchObject(position, normal))
             {
                 return false;
             }
 
             ToastRequested?.Invoke("Факел установлен", ToastKind.Default);
+            _network?.OnLocalTorchPlaced(position, normal);
             SaveNow(false);
             return true;
+        }
+
+        /// <summary>Client: host placed a torch (or confirmed ours) — spawn it locally and show the toast.</summary>
+        public void ApplyNetworkTorch(Vector3 position, Vector3 normal)
+        {
+            if (_network == null || !_network.IsConnectedClient || IsTooCloseToTorch(position))
+            {
+                return;
+            }
+
+            if (SpawnTorchObject(position, normal))
+            {
+                ToastRequested?.Invoke("Факел установлен", ToastKind.Default);
+            }
         }
 
         private bool SpawnTorchObject(Vector3 position, Vector3 normal)
@@ -489,14 +517,93 @@ namespace GoldTon
                 return false;
             }
 
+            if (_network != null && _network.IsConnectedClient)
+            {
+                // Co-op client: the host validates and broadcasts LADDER to all players (shared ladders).
+                _network.SendLadderRequest(basePosition, outwardNormal);
+                return true;
+            }
+
             if (!SpawnLadderObject(basePosition, outwardNormal))
             {
                 return false;
             }
 
             ToastRequested?.Invoke("Лестница установлена — идите к ней и нажмите W, чтобы забраться", ToastKind.Default);
+            _network?.OnLocalLadderPlaced(basePosition, outwardNormal);
             SaveNow(false);
             return true;
+        }
+
+        /// <summary>Client: host placed a ladder (or confirmed ours) — spawn it locally so everyone can see and climb it.</summary>
+        public void ApplyNetworkLadder(Vector3 basePosition, Vector3 outwardNormal)
+        {
+            if (_network == null || !_network.IsConnectedClient)
+            {
+                return;
+            }
+
+            outwardNormal.y = 0f;
+            if (outwardNormal.sqrMagnitude < 0.0001f)
+            {
+                outwardNormal = Vector3.back;
+            }
+
+            outwardNormal.Normalize();
+            for (int i = 0; i < _ladders.Count; i++)
+            {
+                LadderView other = _ladders[i];
+                if (other != null && (other.BasePosition - basePosition).sqrMagnitude < 0.04f)
+                {
+                    return;
+                }
+            }
+
+            if (SpawnLadderObject(basePosition, outwardNormal))
+            {
+                ToastRequested?.Invoke("Лестница установлена — идите к ней и нажмите W, чтобы забраться", ToastKind.Default);
+            }
+        }
+
+        /// <summary>Client join: drop any placeables loaded from the local single-player save before the host's list arrives.</summary>
+        public void ResetPlaceablesForJoin()
+        {
+            ClearPlaceables();
+        }
+
+        // ------------------------------------------------------------------ Co-op weather control
+
+        /// <summary>Player pressed T: host/single-player cycles the global weather; a co-op client asks the host.</summary>
+        public void RequestCycleWeather()
+        {
+            if (_weather == null)
+            {
+                return;
+            }
+
+            if (_network != null && _network.IsConnectedClient)
+            {
+                _network.SendWeatherCycleRequest();
+                Notify("Запрос смены погоды отправлен хосту…");
+                return;
+            }
+
+            _weather.CycleWeather();
+            Notify("Погода: " + _weather.WeatherLabel);
+            _network?.NotifyHostWeatherChanged();
+        }
+
+        /// <summary>Host handles a client's weather-cycle request: change the weather for everyone and broadcast it.</summary>
+        public void NetHostHandleWeatherCycle()
+        {
+            if (_weather == null)
+            {
+                return;
+            }
+
+            _weather.CycleWeather();
+            Notify("Погода: " + _weather.WeatherLabel);
+            _network?.NotifyHostWeatherChanged();
         }
 
         private bool SpawnLadderObject(Vector3 basePosition, Vector3 outwardNormal)
@@ -2035,6 +2142,9 @@ namespace GoldTon
                 _walker.RestorePose(_respawnPosition + offset, _respawnYaw, 0f);
             }
 
+            // Shared co-op world: torches/ladders come from the host, weather/time follows the host.
+            ResetPlaceablesForJoin();
+            _weather?.SetNetworkFollower(true);
             _village?.EndCinematic();
             _introSeen = true;
             _tutorialStep = 4;
@@ -2191,6 +2301,7 @@ namespace GoldTon
         private void OnNetworkChanged()
         {
             // Network status changes (connecting / failed / connected / players count) refresh the open co-op window live.
+            _weather?.SetNetworkFollower(_network != null && _network.IsConnectedClient);
             CoopStateChanged?.Invoke();
         }
 

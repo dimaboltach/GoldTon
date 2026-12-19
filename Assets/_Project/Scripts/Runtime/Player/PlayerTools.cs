@@ -481,8 +481,8 @@ namespace GoldTon.Player
 
             if (_weatherAction != null && _weatherAction.WasPressedThisFrame() && _session.Weather != null)
             {
-                _session.Weather.CycleWeather();
-                _session.Notify("Погода: " + _session.Weather.WeatherLabel);
+                // Host/single-player cycles the global weather; a co-op client asks the host to change it for everyone.
+                _session.RequestCycleWeather();
             }
 
             if (_qAction.WasPressedThisFrame())

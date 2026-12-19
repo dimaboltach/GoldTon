@@ -290,6 +290,54 @@ namespace GoldTon.Tests.PlayMode
 
             Assert.That(_session.Progression.Xp, Is.GreaterThan(xpBeforeFirstUse), "A client's first tool use grants shared XP.");
 
+            // Shared torches and ladders: a client's placement request spawns on the host and is broadcast to every peer.
+            _writer.WriteLine("TORCHREQ|6.000|0.050|20.000|0.000|1.000|0.000");
+            _writer.WriteLine("LADDERREQ|0.940|0.020|-21.500|-1.000|0.000|0.000");
+            string weatherClearLine = null;
+            string torchLine = null;
+            string ladderLine = null;
+            deadline = Time.realtimeSinceStartup + 5f;
+            while (Time.realtimeSinceStartup < deadline && (torchLine == null || ladderLine == null || weatherClearLine == null))
+            {
+                while (_lines.TryDequeue(out string line))
+                {
+                    if (line.StartsWith("WEATHER|0|")) weatherClearLine = line;
+                    else if (line.StartsWith("TORCH|")) torchLine = line;
+                    else if (line.StartsWith("LADDER|")) ladderLine = line;
+                }
+
+                yield return null;
+            }
+
+            Assert.That(_session.TorchCount, Is.EqualTo(1), "A client's TORCHREQ places the torch on the host.");
+            Assert.That(_session.LadderCount, Is.EqualTo(1), "A client's LADDERREQ places the ladder on the host.");
+            Assert.That(torchLine, Is.Not.Null, "The host broadcasts TORCH so every player sees the torch.");
+            Assert.That(ladderLine, Is.Not.Null, "The host broadcasts LADDER so every player sees the ladder.");
+            Assert.That(weatherClearLine, Is.Not.Null, "The host streams the global weather, time of day and snow cover.");
+
+            // Global weather: a client's WEATHERCYCLE request changes the host's weather and is broadcast to everyone.
+            _writer.WriteLine("WEATHERCYCLE");
+            deadline = Time.realtimeSinceStartup + 4f;
+            while (Time.realtimeSinceStartup < deadline && _session.Weather.Weather != GoldTon.World.WeatherKind.Cloudy)
+            {
+                yield return null;
+            }
+
+            Assert.That(_session.Weather.Weather, Is.EqualTo(GoldTon.World.WeatherKind.Cloudy), "A client's T request cycles the global weather on the host.");
+            bool gotCloudyBroadcast = false;
+            deadline = Time.realtimeSinceStartup + 3f;
+            while (Time.realtimeSinceStartup < deadline && !gotCloudyBroadcast)
+            {
+                while (_lines.TryDequeue(out string line))
+                {
+                    if (line.StartsWith("WEATHER|1|")) gotCloudyBroadcast = true;
+                }
+
+                yield return null;
+            }
+
+            Assert.That(gotCloudyBroadcast, Is.True, "The changed global weather is broadcast to every client.");
+
             // The client leaves: host removes the peer and its avatar, and can host again later.
             _writer.Dispose();
             _reader.Dispose();
