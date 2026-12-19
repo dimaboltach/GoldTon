@@ -61,6 +61,10 @@ namespace GoldTon.UI
         private Label _merchantBubbleText;
         private bool _merchantBubbleShown;
         private string _merchantBubblePhrase = string.Empty;
+        private VisualElement _styleBubble;
+        private Label _styleBubbleText;
+        private bool _styleBubbleShown;
+        private string _styleBubblePhrase = string.Empty;
         private Label _skyTime;
         private Label _skyWeather;
         private string _skySignature;
@@ -228,6 +232,13 @@ namespace GoldTon.UI
                 _merchantBubble.style.display = DisplayStyle.None;
                 _merchantBubble.style.translate = new Translate(new Length(-50f, LengthUnit.Percent), new Length(-100f, LengthUnit.Percent));
             }
+            _styleBubble = _root.Q<VisualElement>("style-bubble");
+            _styleBubbleText = _root.Q<Label>("style-bubble-text");
+            if (_styleBubble != null)
+            {
+                _styleBubble.style.display = DisplayStyle.None;
+                _styleBubble.style.translate = new Translate(new Length(-50f, LengthUnit.Percent), new Length(-100f, LengthUnit.Percent));
+            }
             _ringMount = _root.Q<VisualElement>("ring-mount");
             _crosshairDot = _root.Q<VisualElement>("crosshair-dot");
             _crosshairHand = _root.Q<VisualElement>("crosshair-hand");
@@ -285,6 +296,7 @@ namespace GoldTon.UI
                 RefreshCoopUi();
             }).Every(100);
             _root.schedule.Execute(RefreshMerchantBubble).Every(16);
+            _root.schedule.Execute(RefreshStyleBubble).Every(16);
             _root.schedule.Execute(RefreshNameplates).Every(16);
 
             _isBound = _totalValue != null && _totalFill != null && _coinsValue != null && _crosshairDot != null
@@ -556,6 +568,56 @@ namespace GoldTon.UI
             {
                 _merchantBubbleShown = show;
                 _merchantBubble.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
+            }
+        }
+
+        /// <summary>
+        /// v2.27: speech bubble above the stylist at the style pavilion. Works like the merchant bubble: «E — сменить
+        /// внешность» on approach, and his phrase appears in the same bubble after talking; the character screen opens
+        /// on E immediately.
+        /// </summary>
+        private void RefreshStyleBubble()
+        {
+            if (_styleBubble == null || _session == null)
+            {
+                return;
+            }
+
+            Camera camera = _session.PlayerCamera;
+            bool show = _session.HasStyleNpc && camera != null && _root.panel != null
+                && !_session.IsMenuOpen && !_session.IsFilmPlaying && _session.Walker != null;
+            if (show)
+            {
+                Vector3 playerPos = _session.Walker.transform.position;
+                Vector3 toNpc = _session.StyleNpcPosition - playerPos;
+                toNpc.y = 0f;
+                float distance = toNpc.magnitude;
+                string phrase = _session.StyleNpcPhraseText;
+                show = distance <= 9.5f || !string.IsNullOrEmpty(phrase);
+                if (show)
+                {
+                    var world = new Vector3(_session.StyleNpcPosition.x, _session.StyleNpcPosition.y + 2.82f, _session.StyleNpcPosition.z);
+                    Vector3 viewport = camera.WorldToViewportPoint(world);
+                    show = viewport.z > 0.15f;
+                    if (show)
+                    {
+                        Vector2 panelPoint = RuntimePanelUtils.CameraTransformWorldToPanel(_root.panel, world, camera);
+                        _styleBubble.style.left = panelPoint.x;
+                        _styleBubble.style.top = panelPoint.y;
+                        if (phrase != _styleBubblePhrase)
+                        {
+                            _styleBubblePhrase = phrase;
+                            if (_styleBubbleText != null) _styleBubbleText.text = phrase;
+                            _styleBubble.EnableInClassList("has-phrase", !string.IsNullOrEmpty(phrase));
+                        }
+                    }
+                }
+            }
+
+            if (show != _styleBubbleShown)
+            {
+                _styleBubbleShown = show;
+                _styleBubble.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
             }
         }
 

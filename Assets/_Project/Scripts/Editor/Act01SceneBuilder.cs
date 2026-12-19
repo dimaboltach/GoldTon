@@ -97,7 +97,7 @@ namespace GoldTon.Editor
 
             PlayerSettings.productName = "Сердце горы";
             PlayerSettings.companyName = "GoldTon";
-            PlayerSettings.bundleVersion = "2.26.0";
+            PlayerSettings.bundleVersion = "2.27.0";
 
             BalanceConfig balance = EnsureBalanceConfig();
             Dictionary<string, Material> materials = EnsureMaterials();
@@ -170,8 +170,7 @@ namespace GoldTon.Editor
             session.ConfigureStory(village);
             ArtifactStandView artifactStand = BuildArtifactStand(environment, materials);
             session.ConfigureArtifactStand(artifactStand);
-            BuildStylePavilion(environment, materials);
-            session.ConfigureStylePavilion(StylePavilionPosition);
+            BuildStylePavilion(environment, materials, session);
             BuildMerchant(environment, materials, session);
             sessionObject.AddComponent<PilotPerfProbe>();
             viewTools.Configure(session, pickPivot, toolModels);
@@ -1325,7 +1324,7 @@ namespace GoldTon.Editor
         /// road) — an open purple-roofed gazebo with gold trim, a big mirror, a mannequin in a red hat, folded clothes
         /// and glowing lanterns. Walking up shows «E — сменить внешность»; E opens the character customization screen.
         /// </summary>
-        private static void BuildStylePavilion(Transform parent, Dictionary<string, Material> materials)
+        private static void BuildStylePavilion(Transform parent, Dictionary<string, Material> materials, GameSession session)
         {
             var root = new GameObject("StylePavilion").transform;
             root.SetParent(parent, false);
@@ -1419,6 +1418,128 @@ namespace GoldTon.Editor
             CreateBox(root, "RidgeBeam", new Vector3(0f, 3.86f, 0f), new Vector3(4.8f, 0.16f, 0.2f), woodDark, false);
             CreateBox(root, "RidgeFinialL", new Vector3(-2.35f, 3.94f, 0f), new Vector3(0.22f, 0.22f, 0.24f), gold, false);
             CreateBox(root, "RidgeFinialR", new Vector3(2.35f, 3.94f, 0f), new Vector3(0.22f, 0.22f, 0.24f), gold, false);
+
+            // v2.27: the stylist NPC stands at the right-front of the pavilion and greets customers like the merchant:
+            // he turns to the player, waves on E, says a style phrase and opens the character customization screen.
+            var npcGo = new GameObject("StyleNpc");
+            npcGo.transform.SetParent(root, false);
+            npcGo.transform.localPosition = new Vector3(1.18f, 0.18f, 0.62f);
+            npcGo.transform.localRotation = Quaternion.identity;
+            Transform armR = BuildStylistBody(npcGo.transform, materials);
+            MerchantNpcView npcView = npcGo.AddComponent<MerchantNpcView>();
+            npcView.Configure(session, armR);
+            session.ConfigureStylePavilion(StylePavilionPosition, npcView, npcGo.transform.position);
+        }
+
+        /// <summary>
+        /// v2.27: flamboyant camp stylist — a tall slim fashion designer with his own palette (teal tailcoat with gold
+        /// lapels and buttons, cream waistcoat, plum trousers, gold-tipped shoes, tilted berry beret with a gold plume,
+        /// handlebar moustache, goatee, gold spectacles, a yellow measuring tape around his neck and a cane). Unique
+        /// low-poly model and materials, unlike the merchant/villagers; right arm pivot is returned for waving.
+        /// </summary>
+        private static Transform BuildStylistBody(Transform root, Dictionary<string, Material> m)
+        {
+            Material coat = m["StyleCoat"];
+            Material trim = m["StyleCoatTrim"];
+            Material vest = m["StyleVest"];
+            Material trousers = m["StyleTrousers"];
+            Material beret = m["StyleBeret"];
+            Material skin = m["StyleSkin"];
+            Material hair = m["StyleHair"];
+            Material tape = m["StyleTape"];
+            Material gold = m["Gold"];
+            Material shoes = m["WoodDark"];
+            Material eyeWhite = m["EyeWhite"];
+            Material dark = m["BarePole"];
+            Material mouth = m["ColorRedDark"];
+
+            // Long slim legs and polished shoes with gold toe caps.
+            CreateBox(root, "LegL", new Vector3(-0.10f, 0.50f, 0f), new Vector3(0.14f, 0.92f, 0.16f), trousers, false);
+            CreateBox(root, "LegR", new Vector3(0.10f, 0.50f, 0f), new Vector3(0.14f, 0.92f, 0.16f), trousers, false);
+            CreateBox(root, "ShoeL", new Vector3(-0.10f, 0.06f, 0.055f), new Vector3(0.17f, 0.11f, 0.31f), shoes, false);
+            CreateBox(root, "ShoeR", new Vector3(0.10f, 0.06f, 0.055f), new Vector3(0.17f, 0.11f, 0.31f), shoes, false);
+            CreateBox(root, "ShoeTipL", new Vector3(-0.10f, 0.075f, 0.215f), new Vector3(0.13f, 0.07f, 0.09f), gold, false);
+            CreateBox(root, "ShoeTipR", new Vector3(0.10f, 0.075f, 0.215f), new Vector3(0.13f, 0.07f, 0.09f), gold, false);
+
+            // Flared teal tailcoat with long back tails and gold trim.
+            CreateBox(root, "Coat", new Vector3(0f, 1.23f, 0f), new Vector3(0.46f, 0.66f, 0.28f), coat, false);
+            CreateBox(root, "CoatHem", new Vector3(0f, 0.92f, 0.005f), new Vector3(0.50f, 0.13f, 0.31f), coat, false);
+            CreateBox(root, "TailL", new Vector3(-0.12f, 0.76f, -0.165f), new Vector3(0.18f, 0.52f, 0.07f), coat, false, Quaternion.Euler(6f, 0f, 0f));
+            CreateBox(root, "TailR", new Vector3(0.12f, 0.76f, -0.165f), new Vector3(0.18f, 0.52f, 0.07f), coat, false, Quaternion.Euler(6f, 0f, 0f));
+            CreateBox(root, "TailTrimL", new Vector3(-0.12f, 0.49f, -0.19f), new Vector3(0.19f, 0.055f, 0.08f), trim, false);
+            CreateBox(root, "TailTrimR", new Vector3(0.12f, 0.49f, -0.19f), new Vector3(0.19f, 0.055f, 0.08f), trim, false);
+
+            // Cream waistcoat, gold lapels and three gold buttons.
+            CreateBox(root, "Vest", new Vector3(0f, 1.23f, 0.145f), new Vector3(0.22f, 0.50f, 0.035f), vest, false);
+            CreateBox(root, "LapelL", new Vector3(-0.155f, 1.41f, 0.148f), new Vector3(0.075f, 0.28f, 0.028f), trim, false, Quaternion.Euler(0f, 0f, -18f));
+            CreateBox(root, "LapelR", new Vector3(0.155f, 1.41f, 0.148f), new Vector3(0.075f, 0.28f, 0.028f), trim, false, Quaternion.Euler(0f, 0f, 18f));
+            CreateBox(root, "ButtonA", new Vector3(0f, 1.08f, 0.172f), new Vector3(0.045f, 0.045f, 0.025f), gold, false);
+            CreateBox(root, "ButtonB", new Vector3(0f, 1.20f, 0.172f), new Vector3(0.045f, 0.045f, 0.025f), gold, false);
+            CreateBox(root, "ButtonC", new Vector3(0f, 1.32f, 0.172f), new Vector3(0.045f, 0.045f, 0.025f), gold, false);
+
+            // Yellow measuring tape draped around the neck with dark tick marks.
+            CreateBox(root, "TapeL", new Vector3(-0.105f, 1.40f, 0.17f), new Vector3(0.055f, 0.34f, 0.026f), tape, false, Quaternion.Euler(0f, 0f, 11f));
+            CreateBox(root, "TapeR", new Vector3(0.105f, 1.40f, 0.17f), new Vector3(0.055f, 0.34f, 0.026f), tape, false, Quaternion.Euler(0f, 0f, -11f));
+            CreateBox(root, "TapeTickL1", new Vector3(-0.085f, 1.48f, 0.188f), new Vector3(0.038f, 0.018f, 0.02f), hair, false, Quaternion.Euler(0f, 0f, 11f));
+            CreateBox(root, "TapeTickL2", new Vector3(-0.107f, 1.37f, 0.188f), new Vector3(0.038f, 0.018f, 0.02f), hair, false, Quaternion.Euler(0f, 0f, 11f));
+            CreateBox(root, "TapeTickR1", new Vector3(0.085f, 1.48f, 0.188f), new Vector3(0.038f, 0.018f, 0.02f), hair, false, Quaternion.Euler(0f, 0f, -11f));
+            CreateBox(root, "TapeTickR2", new Vector3(0.107f, 1.37f, 0.188f), new Vector3(0.038f, 0.018f, 0.02f), hair, false, Quaternion.Euler(0f, 0f, -11f));
+
+            // Neck, head, ears and sideburns.
+            CreateBox(root, "Neck", new Vector3(0f, 1.58f, 0f), new Vector3(0.14f, 0.14f, 0.14f), skin, false);
+            CreateBox(root, "Head", new Vector3(0f, 1.77f, 0f), new Vector3(0.34f, 0.37f, 0.33f), skin, false);
+            CreateBox(root, "EarL", new Vector3(-0.185f, 1.77f, 0f), new Vector3(0.045f, 0.10f, 0.075f), skin, false);
+            CreateBox(root, "EarR", new Vector3(0.185f, 1.77f, 0f), new Vector3(0.045f, 0.10f, 0.075f), skin, false);
+            CreateBox(root, "HairBack", new Vector3(0f, 1.83f, -0.165f), new Vector3(0.34f, 0.20f, 0.035f), hair, false);
+            CreateBox(root, "SideburnL", new Vector3(-0.176f, 1.82f, -0.01f), new Vector3(0.03f, 0.14f, 0.11f), hair, false);
+            CreateBox(root, "SideburnR", new Vector3(0.176f, 1.82f, -0.01f), new Vector3(0.03f, 0.14f, 0.11f), hair, false);
+
+            // Eyes, gold spectacles frames, brows, nose, mouth, handlebar moustache and goatee.
+            CreateBox(root, "EyeWhiteL", new Vector3(-0.078f, 1.81f, 0.168f), new Vector3(0.082f, 0.058f, 0.02f), eyeWhite, false);
+            CreateBox(root, "EyeWhiteR", new Vector3(0.078f, 1.81f, 0.168f), new Vector3(0.082f, 0.058f, 0.02f), eyeWhite, false);
+            CreateBox(root, "PupilL", new Vector3(-0.074f, 1.81f, 0.18f), new Vector3(0.036f, 0.045f, 0.015f), dark, false);
+            CreateBox(root, "PupilR", new Vector3(0.074f, 1.81f, 0.18f), new Vector3(0.036f, 0.045f, 0.015f), dark, false);
+            CreateBox(root, "GlassesTopL", new Vector3(-0.082f, 1.842f, 0.183f), new Vector3(0.125f, 0.02f, 0.02f), trim, false);
+            CreateBox(root, "GlassesBottomL", new Vector3(-0.082f, 1.778f, 0.183f), new Vector3(0.125f, 0.02f, 0.02f), trim, false);
+            CreateBox(root, "GlassesOuterL", new Vector3(-0.146f, 1.81f, 0.183f), new Vector3(0.02f, 0.084f, 0.02f), trim, false);
+            CreateBox(root, "GlassesInnerL", new Vector3(-0.018f, 1.81f, 0.183f), new Vector3(0.02f, 0.084f, 0.02f), trim, false);
+            CreateBox(root, "GlassesTopR", new Vector3(0.082f, 1.842f, 0.183f), new Vector3(0.125f, 0.02f, 0.02f), trim, false);
+            CreateBox(root, "GlassesBottomR", new Vector3(0.082f, 1.778f, 0.183f), new Vector3(0.125f, 0.02f, 0.02f), trim, false);
+            CreateBox(root, "GlassesOuterR", new Vector3(0.146f, 1.81f, 0.183f), new Vector3(0.02f, 0.084f, 0.02f), trim, false);
+            CreateBox(root, "GlassesInnerR", new Vector3(0.018f, 1.81f, 0.183f), new Vector3(0.02f, 0.084f, 0.02f), trim, false);
+            CreateBox(root, "GlassesBridge", new Vector3(0f, 1.822f, 0.183f), new Vector3(0.042f, 0.018f, 0.02f), trim, false);
+            CreateBox(root, "BrowL", new Vector3(-0.082f, 1.875f, 0.171f), new Vector3(0.1f, 0.028f, 0.02f), hair, false, Quaternion.Euler(0f, 0f, 8f));
+            CreateBox(root, "BrowR", new Vector3(0.082f, 1.875f, 0.171f), new Vector3(0.1f, 0.028f, 0.02f), hair, false, Quaternion.Euler(0f, 0f, -8f));
+            CreateBox(root, "Nose", new Vector3(0f, 1.745f, 0.185f), new Vector3(0.06f, 0.085f, 0.055f), skin, false);
+            CreateBox(root, "Mouth", new Vector3(0f, 1.635f, 0.167f), new Vector3(0.12f, 0.028f, 0.02f), mouth, false);
+            CreateBox(root, "MoustacheL", new Vector3(-0.062f, 1.678f, 0.183f), new Vector3(0.10f, 0.036f, 0.03f), hair, false, Quaternion.Euler(0f, 0f, -18f));
+            CreateBox(root, "MoustacheR", new Vector3(0.062f, 1.678f, 0.183f), new Vector3(0.10f, 0.036f, 0.03f), hair, false, Quaternion.Euler(0f, 0f, 18f));
+            CreateBox(root, "MoustacheTipL", new Vector3(-0.118f, 1.706f, 0.18f), new Vector3(0.04f, 0.03f, 0.028f), hair, false, Quaternion.Euler(0f, 0f, -55f));
+            CreateBox(root, "MoustacheTipR", new Vector3(0.118f, 1.706f, 0.18f), new Vector3(0.04f, 0.03f, 0.028f), hair, false, Quaternion.Euler(0f, 0f, 55f));
+            CreateBox(root, "Goatee", new Vector3(0f, 1.60f, 0.17f), new Vector3(0.075f, 0.085f, 0.04f), hair, false);
+
+            // Gold-trimmed band, tilted berry beret with a gold stalk and a two-part feather plume.
+            CreateBox(root, "BeretBand", new Vector3(0f, 1.98f, 0f), new Vector3(0.37f, 0.055f, 0.36f), trim, false);
+            CreateBox(root, "BeretLower", new Vector3(0.03f, 2.045f, -0.015f), new Vector3(0.48f, 0.13f, 0.46f), beret, false, Quaternion.Euler(0f, 0f, -8f));
+            CreateBox(root, "BeretTop", new Vector3(0.065f, 2.12f, -0.02f), new Vector3(0.36f, 0.10f, 0.34f), beret, false, Quaternion.Euler(0f, 0f, -10f));
+            CreateBox(root, "BeretStalk", new Vector3(0.07f, 2.185f, -0.02f), new Vector3(0.04f, 0.055f, 0.04f), trim, false);
+            CreateBox(root, "PlumeA", new Vector3(-0.23f, 2.16f, -0.06f), new Vector3(0.055f, 0.32f, 0.09f), trim, false, Quaternion.Euler(0f, 0f, 24f));
+            CreateBox(root, "PlumeB", new Vector3(-0.29f, 2.31f, -0.06f), new Vector3(0.045f, 0.22f, 0.075f), gold, false, Quaternion.Euler(0f, 0f, 40f));
+
+            // Left arm with a gold-knobbed cane; right arm is the pivot returned for waving at customers.
+            Transform armL = NewPivot(root, "ArmLPivot", new Vector3(-0.29f, 1.44f, 0f));
+            CreateBox(armL, "SleeveL", new Vector3(0f, -0.20f, 0f), new Vector3(0.12f, 0.42f, 0.14f), coat, false, Quaternion.Euler(0f, 0f, -6f));
+            CreateBox(armL, "CuffL", new Vector3(0f, -0.42f, 0f), new Vector3(0.135f, 0.065f, 0.155f), trim, false);
+            CreateBox(armL, "HandL", new Vector3(-0.02f, -0.52f, 0.02f), new Vector3(0.105f, 0.12f, 0.12f), skin, false);
+            CreateBox(armL, "CaneStick", new Vector3(-0.02f, -0.95f, 0.07f), new Vector3(0.04f, 0.86f, 0.04f), hair, false);
+            CreateBox(armL, "CaneKnob", new Vector3(-0.02f, -0.515f, 0.07f), new Vector3(0.09f, 0.09f, 0.09f), gold, false);
+            CreateBox(armL, "CaneFerrule", new Vector3(-0.02f, -1.35f, 0.07f), new Vector3(0.055f, 0.07f, 0.055f), gold, false);
+
+            Transform armR = NewPivot(root, "ArmRPivot", new Vector3(0.29f, 1.44f, 0f));
+            CreateBox(armR, "SleeveR", new Vector3(0f, -0.20f, 0f), new Vector3(0.12f, 0.42f, 0.14f), coat, false, Quaternion.Euler(0f, 0f, 6f));
+            CreateBox(armR, "CuffR", new Vector3(0f, -0.42f, 0f), new Vector3(0.135f, 0.065f, 0.155f), trim, false);
+            CreateBox(armR, "HandR", new Vector3(0.02f, -0.52f, 0.02f), new Vector3(0.105f, 0.12f, 0.12f), skin, false);
+            return armR;
         }
 
         private static NuggetView BuildNugget(Transform parent, string name, Vector3 floorContact, long goldDg, Dictionary<string, Material> materials, Dictionary<string, Material> palette)
@@ -2220,6 +2341,15 @@ namespace GoldTon.Editor
             materials["AccentRed"] = CreateLitFlat("AccentRed", "#C0392B", 0f, 0.25f);
             materials["TentGreen"] = CreateLitFlat("TentGreen", "#7C8B57", 0f, 0.06f);
             materials["TentLight"] = CreateLitFlat("TentLight", "#A8B274", 0f, 0.06f);
+            // v2.27: unique stylist palette for the flamboyant NPC at the style pavilion (no third-party textures).
+            materials["StyleCoat"] = CreateLitFlat("StyleCoat", "#1E8C86", 0f, 0.16f);
+            materials["StyleCoatTrim"] = CreateLitFlat("StyleCoatTrim", "#F0C75E", 0.15f, 0.3f);
+            materials["StyleVest"] = CreateLitFlat("StyleVest", "#F3E7C9", 0f, 0.12f);
+            materials["StyleTrousers"] = CreateLitFlat("StyleTrousers", "#3B2B4F", 0f, 0.1f);
+            materials["StyleBeret"] = CreateLitFlat("StyleBeret", "#A23F7A", 0f, 0.12f);
+            materials["StyleSkin"] = CreateLitFlat("StyleSkin", "#B6744C", 0f, 0.14f);
+            materials["StyleHair"] = CreateLitFlat("StyleHair", "#1B1522", 0f, 0.08f);
+            materials["StyleTape"] = CreateLitFlat("StyleTape", "#FFE36A", 0f, 0.25f);
             // The hero of the story is a Black African miner (feedback 16.12.2026): dark skin on the first-person hands,
             // the shadow body's head and the villagers.
             materials["Hand"] = CreateLitFlat("Hand", "#6B4630", 0f, 0.14f);

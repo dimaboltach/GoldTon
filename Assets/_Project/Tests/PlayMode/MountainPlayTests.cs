@@ -1550,6 +1550,20 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(pavilion.transform.Find("MirrorGlass"), Is.Not.Null, "The pavilion has a big mirror.");
             Assert.That(pavilion.transform.Find("MannequinTorso"), Is.Not.Null, "The pavilion has a style mannequin.");
             Assert.That(pavilion.transform.Find("SignPlate"), Is.Not.Null, "The pavilion has a gold sign.");
+            Assert.That(_session.HasStyleNpc, Is.True, "A stylist NPC is configured at the style pavilion, like the shop merchant.");
+            GameObject styleNpc = GameObject.Find("StyleNpc");
+            Assert.That(styleNpc, Is.Not.Null, "The stylist NPC StyleNpc stands at the pavilion.");
+            Assert.That(styleNpc.transform.parent, Is.EqualTo(pavilion.transform), "The stylist belongs to the standalone style pavilion.");
+            Assert.That(Vector3.Distance(styleNpc.transform.position, _session.StyleNpcPosition), Is.LessThan(0.05f), "The stylist is configured at his scene position.");
+            Assert.That(styleNpc.GetComponent<MerchantNpcView>(), Is.Not.Null, "The stylist uses the merchant-style NPC view (turns to the player and waves).");
+            Assert.That(styleNpc.transform.Find("Coat"), Is.Not.Null, "The stylist has his own tailcoat body.");
+            Assert.That(styleNpc.transform.Find("Coat").GetComponent<Renderer>().sharedMaterial.name, Is.EqualTo("StyleCoat"), "The stylist has a unique coat material.");
+            Assert.That(styleNpc.transform.Find("BeretLower").GetComponent<Renderer>().sharedMaterial.name, Is.EqualTo("StyleBeret"), "The stylist wears a unique berry beret material.");
+            Assert.That(styleNpc.transform.Find("TapeL").GetComponent<Renderer>().sharedMaterial.name, Is.EqualTo("StyleTape"), "The stylist has a yellow measuring tape.");
+            Assert.That(styleNpc.transform.Find("MoustacheL"), Is.Not.Null, "The stylist has a handlebar moustache.");
+            Assert.That(styleNpc.transform.Find("GlassesTopL"), Is.Not.Null, "The stylist wears gold spectacles.");
+            Assert.That(styleNpc.transform.Find("ArmLPivot/CaneStick"), Is.Not.Null, "The stylist leans on a cane.");
+            Assert.That(styleNpc.transform.Find("PlumeA"), Is.Not.Null, "The beret has a gold plume.");
 
             // Character customization is NOT in the co-op network window anymore.
             _menuView.OpenScreen(MenuScreen.Network);
@@ -1566,13 +1580,21 @@ namespace GoldTon.Tests.PlayMode
             towardSpawn.y = 0f;
             towardSpawn.Normalize();
             Vector3 standPoint = _session.StylePavilionPosition + (towardSpawn * 2.2f);
-            _walker.RestorePose(new Vector3(standPoint.x, 0.06f, standPoint.z), 180f, 0f);
+            Vector3 lookAtNpc = _session.StyleNpcPosition - standPoint;
+            lookAtNpc.y = 0f;
+            float yawToNpc = Mathf.Atan2(lookAtNpc.x, lookAtNpc.z) * Mathf.Rad2Deg;
+            _walker.RestorePose(new Vector3(standPoint.x, 0.06f, standPoint.z), yawToNpc, 0f);
             Physics.SyncTransforms();
             yield return null;
             yield return null;
+            yield return new WaitForSecondsRealtime(0.08f);
+            Assert.That(_root.Q<Label>("style-bubble-prompt").text, Is.EqualTo("E — сменить внешность"), "The stylist bubbles the E prompt like the shop merchant.");
+            Assert.That(_root.Q<VisualElement>("style-bubble").resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex), "Near the stylist his speech bubble is visible with the E prompt.");
             yield return PressKey(Key.E);
             yield return null;
             Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Character), "Pressing E at the style pavilion opens the standalone character customization screen.");
+            Assert.That(_session.StyleNpcPhraseText, Does.Contain("Павильон стиля"), "The stylist says one of his own style phrases when opening the screen.");
+            Assert.That(styleNpc.GetComponent<MerchantNpcView>().IsWaving, Is.True, "The stylist waves at the player after talking, like the shop merchant.");
             Assert.That(Time.timeScale, Is.EqualTo(1f), "The style pavilion screen keeps the world running like the shop.");
             Assert.That(_root.Q<Label>(className: "win-title").text, Is.EqualTo("ПАВИЛЬОН СТИЛЯ"), "The dedicated screen is titled «Павильон стиля».");
             Assert.That(_root.Q("character-preview"), Is.Not.Null, "The pavilion screen shows a live preview.");

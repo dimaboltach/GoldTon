@@ -28,6 +28,13 @@
             <ui:VisualElement class="merchant-bubble-tail" picking-mode="Ignore" />
         </ui:VisualElement>
 
+        <!-- Speech bubble above the stylist at the style pavilion: prompt on approach + what he says (v2.27) -->
+        <ui:VisualElement name="style-bubble" class="style-bubble" picking-mode="Ignore">
+            <ui:Label name="style-bubble-text" text="" class="style-bubble-text" picking-mode="Ignore" />
+            <ui:Label name="style-bubble-prompt" text="E — сменить внешность" class="style-bubble-prompt" picking-mode="Ignore" />
+            <ui:VisualElement class="style-bubble-tail" picking-mode="Ignore" />
+        </ui:VisualElement>
+
         <!-- Top-center: total gold -->
         <ui:VisualElement name="total-block" class="total-block" picking-mode="Ignore">
             <ui:Label name="total-eyebrow" text="ДОБЫТО" class="total-eyebrow" picking-mode="Ignore" />

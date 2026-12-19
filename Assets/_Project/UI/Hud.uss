@@ -1854,6 +1854,66 @@
     rotate: 135deg;
 }
 
+/* ---------- v2.27: style pavilion stylist speech bubble (world-anchored above his head) ---------- */
+.style-bubble {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 296px;
+    padding-left: 14px;
+    padding-right: 14px;
+    padding-top: 11px;
+    padding-bottom: 10px;
+    flex-direction: column;
+    align-items: center;
+    background-color: rgba(22, 17, 24, 0.94);
+    border-width: 1px;
+    border-color: rgba(211, 150, 232, 0.65);
+    border-radius: 14px;
+    display: none;
+}
+
+.style-bubble-text {
+    font-size: 15px;
+    -unity-font-style: bold;
+    color: #f6ead8;
+    white-space: normal;
+    -unity-text-align: middle-center;
+    display: none;
+}
+
+.style-bubble-prompt {
+    font-size: 13.5px;
+    -unity-font-style: bold;
+    color: #f3d48c;
+    white-space: nowrap;
+    -unity-text-align: middle-center;
+}
+
+.style-bubble.has-phrase .style-bubble-text {
+    display: flex;
+}
+
+.style-bubble.has-phrase .style-bubble-prompt {
+    margin-top: 6px;
+    font-size: 12px;
+    color: rgba(243, 212, 140, 0.82);
+}
+
+.style-bubble-tail {
+    position: absolute;
+    left: 50%;
+    bottom: -7px;
+    width: 12px;
+    height: 12px;
+    margin-left: -6px;
+    background-color: rgba(22, 17, 24, 0.94);
+    border-left-width: 1px;
+    border-bottom-width: 1px;
+    border-color: rgba(211, 150, 232, 0.65);
+    rotate: 135deg;
+}
+
 /* ------------------------------ v2.23: co-op nameplates + feed/chat ------------------------------ */
 
 .nameplate-layer { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }

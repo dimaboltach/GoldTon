@@ -114,3 +114,7 @@ Kenney Nature Kit (вариант «всё из одного пака», `GoldTo
 ## Изменения v2.26
 
 - «Павильон стиля» (`Act01SceneBuilder.BuildStylePavilion`) — собственная процедурная low-poly постройка проекта из примитивов и материалов проекта (дерево, фиолетовая ткань, золото, зеркало, манекен, фонари); сторонние модели, текстуры и ассеты не добавлялись.
+
+## Изменения v2.27
+
+- Продавец-стилист у «Павильона стиля» (`Act01SceneBuilder.BuildStylistBody`) — собственная процедурная low-poly модель из примитивов и 8 собственных flat-материалов проекта (`StyleCoat`, `StyleCoatTrim`, `StyleVest`, `StyleTrousers`, `StyleBeret`, `StyleSkin`, `StyleHair`, `StyleTape` в `Assets/_Project/Materials/Stage1/`); фототекстуры и сторонние ассеты не добавлялись.

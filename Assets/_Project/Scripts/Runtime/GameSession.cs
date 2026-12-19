@@ -80,8 +80,23 @@ namespace GoldTon
         [SerializeField] private MerchantNpcView _merchant;
         [SerializeField] private Vector3 _merchantPosition;
         // Standalone style pavilion in the camp (v2.26): E opens the character customization screen.
+        // v2.27: a flamboyant stylist NPC (unique materials + phrases) stands at the pavilion like the shop merchant.
         [SerializeField] private bool _hasStylePavilion;
         [SerializeField] private Vector3 _stylePavilionPosition;
+        [SerializeField] private MerchantNpcView _styleNpc;
+        [SerializeField] private Vector3 _styleNpcPosition;
+        private int _styleTalkIndex;
+        private string _stylePhraseText = string.Empty;
+        private float _stylePhraseTimer;
+        private static readonly string[] StyleNpcPhrases =
+        {
+            "Добро пожаловать в «Павильон стиля»! Одежда — это настроение, а не просто ткань.",
+            "Хочешь новый образ? Глаза, причёска, головной убор, форма и даже цвет рюкзака — всё подберём!",
+            "Попробуй другой цвет формы — в коопе друзья сразу заметят обновку.",
+            "Рюкзак — тоже часть образа! Восемь цветов на выбор, хоть под цвет каски.",
+            "Кирка киркой, а стиль — по расписанию. Заходи, покажу, что тебе к лицу.",
+            "Усы — не обязательны, а вот хорошее настроение — да. Выбирай образ смелее!"
+        };
         private int _merchantTalkIndex;
         private float _shopOpenDelay;
         private float _shopHintCooldown;
@@ -278,9 +293,11 @@ namespace GoldTon
 
         public Vector3 StylePavilionPosition => _stylePavilionPosition;
 
-        public void ConfigureStylePavilion(Vector3 position)
+        public void ConfigureStylePavilion(Vector3 pavilionPosition, MerchantNpcView styleNpc, Vector3 npcPosition)
         {
-            _stylePavilionPosition = position;
+            _stylePavilionPosition = pavilionPosition;
+            _styleNpc = styleNpc;
+            _styleNpcPosition = npcPosition;
             _hasStylePavilion = true;
         }
 
@@ -288,6 +305,13 @@ namespace GoldTon
         {
             StyleRequested?.Invoke();
         }
+
+        /// <summary>Stylist NPC at the style pavilion (v2.27): turns to the player, waves and says his phrases.</summary>
+        public bool HasStyleNpc => _styleNpc != null;
+
+        public Vector3 StyleNpcPosition => _styleNpcPosition;
+
+        public string StyleNpcPhraseText => _stylePhraseTimer > 0f ? _stylePhraseText : string.Empty;
 
         /// <summary>What the merchant is saying right now (shown in a speech bubble above his head, not as a side toast).</summary>
         public string MerchantPhraseText => _merchantPhraseTimer > 0f ? _merchantPhraseText : string.Empty;
@@ -487,6 +511,26 @@ namespace GoldTon
             // Feedback 18.12.2026: the shop opens IMMEDIATELY on E — no waiting delay.
             _shopOpenDelay = 0f;
             ShopRequested?.Invoke();
+        }
+
+        /// <summary>
+        /// Player pressed E at the stylist in the style pavilion: he waves, says the next style phrase (shown in the
+        /// bubble above his head, like the merchant) and the character customization screen opens immediately.
+        /// </summary>
+        public void TalkToStyleNpc()
+        {
+            if (_styleNpc == null)
+            {
+                OpenStylePavilion();
+                return;
+            }
+
+            _styleNpc.Wave();
+            string phrase = StyleNpcPhrases[_styleTalkIndex % StyleNpcPhrases.Length];
+            _styleTalkIndex++;
+            _stylePhraseText = phrase;
+            _stylePhraseTimer = 6.0f;
+            StyleRequested?.Invoke();
         }
 
         /// <summary>Pressed Tab outside the merchant: reminds the player that upgrades are sold only in the camp shop.</summary>
@@ -3406,6 +3450,9 @@ namespace GoldTon
             ToolChanged?.Invoke(_selectedTool);
             HudStateChanged?.Invoke(_currentHudState);
             ProgressChanged?.Invoke();
+            // The HUD may bind before Start resolves -skipIntro/save state; refresh the coach tip so a dismissed
+            // tutorial (tutorialStep = 4) never leaves a stale tip on screen after loading.
+            TutorialChanged?.Invoke();
             EffectsChanged?.Invoke();
 
             if (_pendingLoadFailureNotice)
@@ -3512,6 +3559,11 @@ namespace GoldTon
             if (_merchantPhraseTimer > 0f && Time.unscaledDeltaTime > 0f)
             {
                 _merchantPhraseTimer = Mathf.Max(0f, _merchantPhraseTimer - Time.unscaledDeltaTime);
+            }
+
+            if (_stylePhraseTimer > 0f && Time.unscaledDeltaTime > 0f)
+            {
+                _stylePhraseTimer = Mathf.Max(0f, _stylePhraseTimer - Time.unscaledDeltaTime);
             }
 
             if (_shopHintCooldown > 0f && Time.unscaledDeltaTime > 0f)
