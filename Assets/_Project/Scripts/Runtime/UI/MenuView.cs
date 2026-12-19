@@ -1959,7 +1959,7 @@ namespace GoldTon.UI
             Button continueButton = MakeButton("Продолжить", "btn-primary btn-lg", CloseScreen);
             continueButton.AddToClassList("menu-continue");
             top.Add(continueButton);
-            top.Add(Lbl("Сердце горы · v2.24", "menu-version"));
+            top.Add(Lbl("Сердце горы · v2.25", "menu-version"));
             window.Add(top);
 
             window.Add(Lbl("ЗВУК", "menu-section-title"));
@@ -2717,6 +2717,12 @@ namespace GoldTon.UI
             {
                 CharacterLook next = _session.LocalLook.Sanitized();
                 next.UniformColor = index;
+                ApplyCharacterLook(next);
+            });
+            AddLookRow(options, "Цвет рюкзака", "backpack", CharacterLookCatalog.BackpackColorLabels, look.BackpackColor, CharacterLookCatalog.BackpackColors, index =>
+            {
+                CharacterLook next = _session.LocalLook.Sanitized();
+                next.BackpackColor = index;
                 ApplyCharacterLook(next);
             });
             layout.Add(options);

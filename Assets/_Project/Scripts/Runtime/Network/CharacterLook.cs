@@ -5,9 +5,9 @@ using UnityEngine;
 namespace GoldTon.Network
 {
     /// <summary>
-    /// Player-chosen appearance for co-op miners (v2.24): skin tone, eye colour, hairstyle + hair colour, headwear
-    /// and work-uniform colour. Stored locally in PlayerPrefs, sent to the host and broadcast to every peer so
-    /// friends see the same character. All fields are palette indices sanitized against <see cref="CharacterLookCatalog"/>.
+    /// Player-chosen appearance for co-op miners (v2.24+): skin tone, eye colour, hairstyle + hair colour, headwear,
+    /// work-uniform colour and backpack colour. Stored locally in PlayerPrefs, sent to the host and broadcast to every
+    /// peer so friends see the same character. All fields are palette indices sanitized against <see cref="CharacterLookCatalog"/>.
     /// </summary>
     [Serializable]
     public struct CharacterLook : IEquatable<CharacterLook>
@@ -18,8 +18,9 @@ namespace GoldTon.Network
         public int HairColor;
         public int Headwear;
         public int UniformColor;
+        public int BackpackColor;
 
-        /// <summary>Default miner look: warm skin, brown eyes, short chestnut hair, yellow hard hat with a lamp, blue jacket.</summary>
+        /// <summary>Default miner look: warm skin, brown eyes, short chestnut hair, yellow hard hat with a lamp, blue jacket, khaki backpack.</summary>
         public static CharacterLook Default => new CharacterLook
         {
             SkinTone = 1,
@@ -27,7 +28,8 @@ namespace GoldTon.Network
             HairStyle = 0,
             HairColor = 1,
             Headwear = 1,
-            UniformColor = 0
+            UniformColor = 0,
+            BackpackColor = 0
         };
 
         /// <summary>Clamps every field to its palette so bad prefs or spoofed network values can never break an avatar.</summary>
@@ -40,10 +42,11 @@ namespace GoldTon.Network
             clean.HairColor = Mathf.Clamp(clean.HairColor, 0, CharacterLookCatalog.HairColorCount - 1);
             clean.Headwear = Mathf.Clamp(clean.Headwear, 0, CharacterLookCatalog.HeadwearCount - 1);
             clean.UniformColor = Mathf.Clamp(clean.UniformColor, 0, CharacterLookCatalog.UniformColorCount - 1);
+            clean.BackpackColor = Mathf.Clamp(clean.BackpackColor, 0, CharacterLookCatalog.BackpackColorCount - 1);
             return clean;
         }
 
-        /// <summary>Six pipe-separated palette indices (skin|eyes|hairstyle|haircolor|headwear|uniform) for prefs and network lines.</summary>
+        /// <summary>Seven pipe-separated palette indices (skin|eyes|hairstyle|haircolor|headwear|uniform|backpack) for prefs and network lines.</summary>
         public string ToWire()
         {
             CharacterLook clean = Sanitized();
@@ -54,14 +57,15 @@ namespace GoldTon.Network
                 clean.HairStyle.ToString(CultureInfo.InvariantCulture),
                 clean.HairColor.ToString(CultureInfo.InvariantCulture),
                 clean.Headwear.ToString(CultureInfo.InvariantCulture),
-                clean.UniformColor.ToString(CultureInfo.InvariantCulture)
+                clean.UniformColor.ToString(CultureInfo.InvariantCulture),
+                clean.BackpackColor.ToString(CultureInfo.InvariantCulture)
             });
         }
 
         public static bool TryParseFields(string[] parts, int startIndex, out CharacterLook look)
         {
             look = Default;
-            if (parts == null || startIndex < 0 || parts.Length < startIndex + 6)
+            if (parts == null || startIndex < 0 || parts.Length < startIndex + 7)
             {
                 return false;
             }
@@ -72,7 +76,8 @@ namespace GoldTon.Network
                 || !int.TryParse(parts[startIndex + 2], NumberStyles.Integer, culture, out int hairStyle)
                 || !int.TryParse(parts[startIndex + 3], NumberStyles.Integer, culture, out int hairColor)
                 || !int.TryParse(parts[startIndex + 4], NumberStyles.Integer, culture, out int headwear)
-                || !int.TryParse(parts[startIndex + 5], NumberStyles.Integer, culture, out int uniform))
+                || !int.TryParse(parts[startIndex + 5], NumberStyles.Integer, culture, out int uniform)
+                || !int.TryParse(parts[startIndex + 6], NumberStyles.Integer, culture, out int backpack))
             {
                 return false;
             }
@@ -84,7 +89,8 @@ namespace GoldTon.Network
                 HairStyle = hairStyle,
                 HairColor = hairColor,
                 Headwear = headwear,
-                UniformColor = uniform
+                UniformColor = uniform,
+                BackpackColor = backpack
             }.Sanitized();
             return true;
         }
@@ -128,7 +134,8 @@ namespace GoldTon.Network
                 && HairStyle == other.HairStyle
                 && HairColor == other.HairColor
                 && Headwear == other.Headwear
-                && UniformColor == other.UniformColor;
+                && UniformColor == other.UniformColor
+                && BackpackColor == other.BackpackColor;
         }
 
         public override bool Equals(object obj)
@@ -146,6 +153,7 @@ namespace GoldTon.Network
                 hash = (hash * 397) ^ HairColor;
                 hash = (hash * 397) ^ Headwear;
                 hash = (hash * 397) ^ UniformColor;
+                hash = (hash * 397) ^ BackpackColor;
                 return hash;
             }
         }
@@ -237,17 +245,48 @@ namespace GoldTon.Network
             new Color32(166, 75, 115, 255)
         };
 
+        // 0..7 backpack colours (default 0 is khaki canvas).
+        public static readonly string[] BackpackColorLabels =
+        {
+            "Хаки", "Коричневый", "Синий", "Красный", "Зелёный", "Жёлтый", "Серый", "Фиолетовый"
+        };
+
+        public static readonly Color[] BackpackColors =
+        {
+            new Color32(106, 100, 68, 255),
+            new Color32(122, 84, 50, 255),
+            new Color32(50, 92, 134, 255),
+            new Color32(156, 62, 52, 255),
+            new Color32(63, 116, 72, 255),
+            new Color32(196, 146, 48, 255),
+            new Color32(90, 98, 108, 255),
+            new Color32(111, 77, 146, 255)
+        };
+
         public static int SkinToneCount => SkinToneLabels.Length;
         public static int EyeColorCount => EyeColorLabels.Length;
         public static int HairStyleCount => HairStyleLabels.Length;
         public static int HairColorCount => HairColorLabels.Length;
         public static int HeadwearCount => HeadwearLabels.Length;
         public static int UniformColorCount => UniformColorLabels.Length;
+        public static int BackpackColorCount => BackpackColorLabels.Length;
 
         /// <summary>Lighter shade of the uniform colour for collars, cuffs, zipper, cap button and bandana.</summary>
         public static Color GetUniformAccent(Color uniformBase)
         {
             return Color.Lerp(uniformBase, Color.white, 0.32f);
+        }
+
+        /// <summary>Lighter shade of the backpack colour for its lid, front pocket and side pockets.</summary>
+        public static Color GetBackpackAccent(Color backpackBase)
+        {
+            return Color.Lerp(backpackBase, Color.white, 0.28f);
+        }
+
+        /// <summary>Darker shade of the backpack colour for its shoulder straps.</summary>
+        public static Color GetBackpackStrap(Color backpackBase)
+        {
+            return Color.Lerp(backpackBase, Color.black, 0.38f);
         }
     }
 }

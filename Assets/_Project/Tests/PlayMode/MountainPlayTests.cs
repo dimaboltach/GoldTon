@@ -383,6 +383,8 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.Goals.IsCompleted(GoalSystem.GoalCrystals), Is.True, "Goal 8 (5 crystals broken).");
             Assert.That(_session.Goals.ActiveIndex, Is.EqualTo(8));
             Assert.That(_session.CrystalsFound, Is.GreaterThanOrEqualTo(5));
+            Assert.That(_root.Q<Label>("context-hint").resolvedStyle.display, Is.EqualTo(DisplayStyle.None), "Goal 9 (Collector) shows no bottom-left hint about findings (v2.25).");
+            Assert.That(_root.Q<Label>("context-hint").text, Is.Empty);
 
             // Goal 9: 3 findings.
             Assert.That(_session.TryCollectArtifact(_session.Artifacts[1]), Is.True);
@@ -1562,6 +1564,8 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_root.Q("look-eye-5"), Is.Not.Null, "Six eye colours are offered.");
             Assert.That(_root.Q("look-headwear-5"), Is.Not.Null, "Six headwear options are offered.");
             Assert.That(_root.Q("look-uniform-7"), Is.Not.Null, "Eight uniform colours are offered.");
+            Assert.That(_root.Q("look-backpack-0"), Is.Not.Null, "The character tab has a backpack colour row.");
+            Assert.That(_root.Q("look-backpack-7"), Is.Not.Null, "Eight backpack colours are offered.");
             Assert.That(_root.Q("look-headwear-1").ClassListContains("is-active"), Is.True, "The default hard hat is highlighted.");
 
             ClickChip(_root.Q("look-skin-2"));
@@ -1579,15 +1583,18 @@ namespace GoldTon.Tests.PlayMode
             yield return null;
             ClickChip(_root.Q("look-uniform-5"));
             yield return null;
+            ClickChip(_root.Q("look-backpack-4"));
+            yield return null;
 
-            var expected = new CharacterLook { SkinTone = 2, EyeColor = 3, HairStyle = 2, HairColor = 4, Headwear = 2, UniformColor = 5 };
-            Assert.That(_session.LocalLook, Is.EqualTo(expected), "All six customization rows update the local look.");
-            Assert.That(PlayerPrefs.GetString(CharacterLookCatalog.PrefsKey, string.Empty), Is.EqualTo("2|3|2|4|2|5"), "The look is saved in PlayerPrefs for the next launch.");
+            var expected = new CharacterLook { SkinTone = 2, EyeColor = 3, HairStyle = 2, HairColor = 4, Headwear = 2, UniformColor = 5, BackpackColor = 4 };
+            Assert.That(_session.LocalLook, Is.EqualTo(expected), "All seven customization rows update the local look (backpack colour included).");
+            Assert.That(PlayerPrefs.GetString(CharacterLookCatalog.PrefsKey, string.Empty), Is.EqualTo("2|3|2|4|2|5|4"), "The look (including backpack colour) is saved in PlayerPrefs for the next launch.");
             Assert.That(_root.Q("look-eye-3").ClassListContains("is-active"), Is.True);
             Assert.That(_root.Q("look-hairstyle-2").ClassListContains("is-active"), Is.True);
             Assert.That(_root.Q("look-haircolor-4").ClassListContains("is-active"), Is.True);
             Assert.That(_root.Q("look-headwear-2").ClassListContains("is-active"), Is.True);
             Assert.That(_root.Q("look-uniform-5").ClassListContains("is-active"), Is.True);
+            Assert.That(_root.Q("look-backpack-4").ClassListContains("is-active"), Is.True);
             Assert.That(_root.Q("character-preview"), Is.Not.Null, "The preview survives every option click (the tab rebuilds in place).");
             Assert.That(_root.Q("nickname-field"), Is.Null, "Changing appearance keeps the character tab open.");
 

@@ -53,6 +53,9 @@ namespace GoldTon.UI
             Color accent = CharacterLookCatalog.GetUniformAccent(uniform);
             Color hair = CharacterLookCatalog.HairColors[look.HairColor];
             Color eyes = CharacterLookCatalog.EyeColors[look.EyeColor];
+            Color backpack = CharacterLookCatalog.BackpackColors[look.BackpackColor];
+            Color backpackAccent = CharacterLookCatalog.GetBackpackAccent(backpack);
+            Color backpackStrap = CharacterLookCatalog.GetBackpackStrap(backpack);
             Color nose = Color.Lerp(skin, Color.black, 0.12f);
 
             // Soft ground shadow.
@@ -66,6 +69,10 @@ namespace GoldTon.UI
             Box(this, -0.11f, 0.055f, 0.18f, 0.11f, Boots, 3f);
             Box(this, 0.11f, 0.055f, 0.18f, 0.11f, Boots, 3f);
 
+            // Backpack lid and top handle peek out behind the shoulders (front view of a real 3D pack on the back).
+            Box(this, 0f, 1.412f, 0.46f, 0.11f, backpackAccent, 5f);
+            Box(this, 0f, 1.482f, 0.13f, 0.035f, backpackStrap, 2f);
+
             // Work jacket (uniform colour), hem, collar, zipper, belt and buckle — no merchant apron or necklace.
             Box(this, 0f, 1.08f, 0.50f, 0.62f, uniform, 7f);
             Box(this, 0f, 0.785f, 0.515f, 0.055f, accent, 2f);
@@ -73,6 +80,12 @@ namespace GoldTon.UI
             Box(this, 0f, 1.10f, 0.045f, 0.50f, accent, 2f);
             Box(this, 0f, 0.875f, 0.53f, 0.08f, Belt, 2f);
             Box(this, 0f, 0.875f, 0.11f, 0.06f, Buckle, 2f);
+
+            // Backpack shoulder straps + buckles over the jacket (colour follows the backpack palette).
+            Box(this, -0.135f, 1.24f, 0.06f, 0.32f, backpackStrap, 2f);
+            Box(this, 0.135f, 1.24f, 0.06f, 0.32f, backpackStrap, 2f);
+            Box(this, -0.135f, 1.16f, 0.075f, 0.05f, Buckle, 2f);
+            Box(this, 0.135f, 1.16f, 0.075f, 0.05f, Buckle, 2f);
 
             // Long uniform sleeves, cuffs and skin hands.
             Box(this, -0.33f, 1.16f, 0.15f, 0.38f, uniform, 5f);

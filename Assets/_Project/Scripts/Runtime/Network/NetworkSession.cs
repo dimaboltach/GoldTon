@@ -79,6 +79,9 @@ namespace GoldTon.Network
             public Material AccentMaterial;
             public Material HairMaterial;
             public Material EyeMaterial;
+            public Material BackpackMaterial;
+            public Material BackpackAccentMaterial;
+            public Material BackpackStrapMaterial;
             public GameObject[] HairStyles;
             public GameObject[] HeadwearModels;
         }
@@ -1806,30 +1809,53 @@ namespace GoldTon.Network
                 float leg = Mathf.Sin(phase) * 28f * stride;
                 avatar.LeftLeg.localRotation = Quaternion.Euler(leg, 0f, 0f);
                 avatar.RightLeg.localRotation = Quaternion.Euler(-leg, 0f, 0f);
-                avatar.LeftArm.localRotation = Quaternion.Euler(-leg * 0.5f, 0f, 0f);
 
-                avatar.CurrentSwing = Mathf.MoveTowards(avatar.CurrentSwing, Mathf.Clamp01(avatar.TargetSwing), dt * 8f);
-                float swingPitch = avatar.CurrentSwing * 62f;
-                avatar.RightArm.localRotation = Quaternion.Euler(-swingPitch, 0f, 0f);
-                if (avatar.ToolRoot != null)
+                avatar.CurrentSwing = Mathf.MoveTowards(avatar.CurrentSwing, Mathf.Clamp01(avatar.TargetSwing), dt * 9f);
+                int shownTool = avatar.ToolModels != null ? Mathf.Clamp(avatar.Tool, 0, avatar.ToolModels.Length - 1) : 0;
+                if (avatar.ToolModels != null)
                 {
-                    avatar.ToolRoot.localRotation = Quaternion.Euler(-swingPitch * 0.6f, 0f, 0f);
-                    if (avatar.ToolModels != null)
+                    for (int t = 0; t < avatar.ToolModels.Length; t++)
                     {
-                        int shownTool = Mathf.Clamp(avatar.Tool, 0, avatar.ToolModels.Length - 1);
-                        for (int t = 0; t < avatar.ToolModels.Length; t++)
+                        Transform model = avatar.ToolModels[t];
+                        if (model != null)
                         {
-                            Transform model = avatar.ToolModels[t];
-                            if (model != null)
+                            bool active = t == shownTool;
+                            if (model.gameObject.activeSelf != active)
                             {
-                                bool active = t == shownTool;
-                                if (model.gameObject.activeSelf != active)
-                                {
-                                    model.gameObject.SetActive(active);
-                                }
+                                model.gameObject.SetActive(active);
                             }
                         }
                     }
+                }
+
+                ToolId tool = (ToolId)shownTool;
+                if (tool == ToolId.Hands)
+                {
+                    avatar.LeftArm.localRotation = Quaternion.Euler(-leg * 0.5f, 0f, 0f);
+                    avatar.RightArm.localRotation = Quaternion.Euler(leg * 0.5f, 0f, 0f);
+                    continue;
+                }
+
+                // Tools are posed independently of the rig; both arms are aimed at the tool's grip points so one-handed
+                // tools (pick, dynamite, cutter) are held with the right hand, and two-handed tools (jackhammer, drill)
+                // are genuinely gripped by both hands. The pickaxe is held diagonally ready and arcs forward on a swing.
+                EvaluateToolPose(tool, avatar.CurrentSwing, Time.time, out Vector3 toolPos, out Quaternion toolRot);
+                if (avatar.ToolRoot != null)
+                {
+                    avatar.ToolRoot.localPosition = toolPos;
+                    avatar.ToolRoot.localRotation = toolRot;
+                }
+
+                Vector3 rightGrip = GetToolGripLocal(tool, false);
+                AimArmAt(avatar.RightArm, toolPos + (toolRot * rightGrip));
+                if (IsTwoHandedTool(tool))
+                {
+                    Vector3 leftGrip = GetToolGripLocal(tool, true);
+                    AimArmAt(avatar.LeftArm, toolPos + (toolRot * leftGrip));
+                }
+                else
+                {
+                    avatar.LeftArm.localRotation = Quaternion.Euler(-leg * 0.5f, 0f, 0f);
                 }
             }
         }
@@ -1922,9 +1948,13 @@ namespace GoldTon.Network
         {
             CharacterLook initial = CharacterLook.Default;
             Color uniformColor = CharacterLookCatalog.UniformColors[initial.UniformColor];
+            Color backpackColor = CharacterLookCatalog.BackpackColors[initial.BackpackColor];
             Material skin = MakeAvatarMaterial(CharacterLookCatalog.SkinTones[initial.SkinTone]);
             Material uniform = MakeAvatarMaterial(uniformColor);
             Material accent = MakeAvatarMaterial(CharacterLookCatalog.GetUniformAccent(uniformColor));
+            Material backpack = MakeAvatarMaterial(backpackColor);
+            Material backpackAccent = MakeAvatarMaterial(CharacterLookCatalog.GetBackpackAccent(backpackColor));
+            Material backpackStrap = MakeAvatarMaterial(CharacterLookCatalog.GetBackpackStrap(backpackColor));
             Material hair = MakeAvatarMaterial(CharacterLookCatalog.HairColors[initial.HairColor]);
             Material eye = MakeAvatarMaterial(CharacterLookCatalog.EyeColors[initial.EyeColor]);
             Material trousers = MakeAvatarMaterial(new Color(0.25f, 0.27f, 0.27f));
@@ -1956,7 +1986,10 @@ namespace GoldTon.Network
                 UniformMaterial = uniform,
                 AccentMaterial = accent,
                 HairMaterial = hair,
-                EyeMaterial = eye
+                EyeMaterial = eye,
+                BackpackMaterial = backpack,
+                BackpackAccentMaterial = backpackAccent,
+                BackpackStrapMaterial = backpackStrap
             };
             Transform r = root.transform;
 
@@ -1989,6 +2022,10 @@ namespace GoldTon.Network
             AddPart(avatar.RightArm, "Cuff", PrimitiveType.Cube, new Vector3(0f, -0.38f, 0f), new Vector3(0.16f, 0.05f, 0.18f), accent);
             AddPart(avatar.RightArm, "Hand", PrimitiveType.Cube, new Vector3(0.015f, -0.48f, 0.02f), new Vector3(0.115f, 0.13f, 0.13f), skin);
 
+            // Every miner carries a colour-customizable backpack (v2.25): pack/lid/pockets in the chosen colour,
+            // darker shoulder straps over the jacket and small buckles.
+            BuildBackpack(r, backpack, backpackAccent, backpackStrap, buckle);
+
             // Head root keeps the face, all hairstyles and all headwear aligned; only the chosen variants are active.
             Transform headRoot = AddPivot(r, "HeadRoot", new Vector3(0f, 1.66f, 0f));
             AddPart(headRoot, "Head", PrimitiveType.Cube, Vector3.zero, new Vector3(0.36f, 0.38f, 0.34f), skin);
@@ -2007,8 +2044,8 @@ namespace GoldTon.Network
             avatar.HairStyles = BuildHairStyles(headRoot, hair, accent);
             avatar.HeadwearModels = BuildHeadwearModels(headRoot, uniform, accent, hardHat, lampLens, dark, sand, belt, hatBrown, goldBand);
 
-            // Tool anchor in the right hand: only the selected tool model is shown (empty hands show nothing).
-            Transform toolAnchor = AddPivot(avatar.RightArm, "Tool", new Vector3(0.02f, -0.49f, 0.17f));
+            // Tool mount is posed in avatar space; arms are aimed at its grip points each frame (one- or two-handed).
+            Transform toolAnchor = AddPivot(r, "ToolMount", Vector3.zero);
             avatar.ToolRoot = toolAnchor;
             avatar.ToolModels = BuildRemoteToolModels(avatar.ToolRoot, steel, wood, buckle, red, dark, cyan);
 
@@ -2141,11 +2178,15 @@ namespace GoldTon.Network
             look = look.Sanitized();
             avatar.Look = look;
             Color uniform = CharacterLookCatalog.UniformColors[look.UniformColor];
+            Color backpack = CharacterLookCatalog.BackpackColors[look.BackpackColor];
             SetMaterialColor(avatar.SkinMaterial, CharacterLookCatalog.SkinTones[look.SkinTone]);
             SetMaterialColor(avatar.EyeMaterial, CharacterLookCatalog.EyeColors[look.EyeColor]);
             SetMaterialColor(avatar.HairMaterial, CharacterLookCatalog.HairColors[look.HairColor]);
             SetMaterialColor(avatar.UniformMaterial, uniform);
             SetMaterialColor(avatar.AccentMaterial, CharacterLookCatalog.GetUniformAccent(uniform));
+            SetMaterialColor(avatar.BackpackMaterial, backpack);
+            SetMaterialColor(avatar.BackpackAccentMaterial, CharacterLookCatalog.GetBackpackAccent(backpack));
+            SetMaterialColor(avatar.BackpackStrapMaterial, CharacterLookCatalog.GetBackpackStrap(backpack));
             SetActiveModel(avatar.HairStyles, look.HairStyle);
             SetActiveModel(avatar.HeadwearModels, look.Headwear);
         }
@@ -2173,6 +2214,104 @@ namespace GoldTon.Network
             }
         }
 
+        private static void BuildBackpack(Transform r, Material pack, Material packAccent, Material packStrap, Material buckle)
+        {
+            Transform root = AddPivot(r, "Backpack", Vector3.zero);
+            AddPart(root, "Pack", PrimitiveType.Cube, new Vector3(0f, 1.10f, -0.225f), new Vector3(0.42f, 0.48f, 0.2f), pack);
+            AddPart(root, "Lid", PrimitiveType.Cube, new Vector3(0f, 1.33f, -0.23f), new Vector3(0.44f, 0.11f, 0.22f), packAccent);
+            AddPart(root, "Pocket", PrimitiveType.Cube, new Vector3(0f, 1.02f, -0.34f), new Vector3(0.28f, 0.18f, 0.07f), packAccent);
+            AddPart(root, "PocketFlap", PrimitiveType.Cube, new Vector3(0f, 1.105f, -0.345f), new Vector3(0.29f, 0.055f, 0.075f), pack);
+            AddPart(root, "SidePocketL", PrimitiveType.Cube, new Vector3(-0.225f, 1.02f, -0.23f), new Vector3(0.06f, 0.16f, 0.13f), packAccent);
+            AddPart(root, "SidePocketR", PrimitiveType.Cube, new Vector3(0.225f, 1.02f, -0.23f), new Vector3(0.06f, 0.16f, 0.13f), packAccent);
+            AddPart(root, "Handle", PrimitiveType.Cube, new Vector3(0f, 1.405f, -0.22f), new Vector3(0.12f, 0.035f, 0.055f), packStrap);
+            AddPart(root, "StrapL", PrimitiveType.Cube, new Vector3(-0.135f, 1.24f, 0.158f), new Vector3(0.06f, 0.34f, 0.024f), packStrap);
+            AddPart(root, "StrapR", PrimitiveType.Cube, new Vector3(0.135f, 1.24f, 0.158f), new Vector3(0.06f, 0.34f, 0.024f), packStrap);
+            AddPart(root, "StrapTopL", PrimitiveType.Cube, new Vector3(-0.135f, 1.402f, -0.02f), new Vector3(0.06f, 0.035f, 0.3f), packStrap);
+            AddPart(root, "StrapTopR", PrimitiveType.Cube, new Vector3(0.135f, 1.402f, -0.02f), new Vector3(0.06f, 0.035f, 0.3f), packStrap);
+            AddPart(root, "StrapBuckleL", PrimitiveType.Cube, new Vector3(-0.135f, 1.16f, 0.173f), new Vector3(0.075f, 0.05f, 0.02f), buckle);
+            AddPart(root, "StrapBuckleR", PrimitiveType.Cube, new Vector3(0.135f, 1.16f, 0.173f), new Vector3(0.075f, 0.05f, 0.02f), buckle);
+        }
+
+        /// <summary>True for heavy tools gripped with both hands: jackhammer (T-bar) and drill (rear + side handle).</summary>
+        public static bool IsTwoHandedTool(ToolId tool)
+        {
+            return tool == ToolId.Jackhammer || tool == ToolId.Drill;
+        }
+
+        /// <summary>Grip point in the tool model's local space where the right or left hand holds it.</summary>
+        public static Vector3 GetToolGripLocal(ToolId tool, bool leftHand)
+        {
+            switch (tool)
+            {
+                case ToolId.Jackhammer:
+                    return leftHand ? new Vector3(-0.17f, 0.02f, 0f) : new Vector3(0.17f, 0.02f, 0f);
+                case ToolId.Drill:
+                    return leftHand ? new Vector3(-0.12f, 0.02f, 0.06f) : Vector3.zero;
+                default:
+                    return Vector3.zero;
+            }
+        }
+
+        /// <summary>Rotation from Y (yaw), X (pitch) and Z (roll) angles in a fixed order, independent of Euler presets.</summary>
+        private static Quaternion PoseRot(float x, float y, float z)
+        {
+            return Quaternion.AngleAxis(y, Vector3.up) * Quaternion.AngleAxis(x, Vector3.right) * Quaternion.AngleAxis(z, Vector3.forward);
+        }
+
+        /// <summary>Rest and strike pose of a held tool in avatar-local space for swing 0..1.</summary>
+        private static void EvaluateToolPose(ToolId tool, float swing, float time, out Vector3 position, out Quaternion rotation)
+        {
+            float s = Mathf.Clamp01(swing);
+            switch (tool)
+            {
+                case ToolId.Pick:
+                    // Ready: pick raised diagonally up-right in one hand; strike: the head arcs forward and down.
+                    position = Vector3.Lerp(new Vector3(0.40f, 0.96f, 0.28f), new Vector3(0.36f, 0.96f, 0.28f), s);
+                    rotation = Quaternion.Slerp(PoseRot(15f, 0f, -25f), PoseRot(100f, 0f, -12f), s);
+                    break;
+                case ToolId.Jackhammer:
+                    // Heavy two-handed T-bar demolition hammer, chisel pointed down; jolts forward on a strike.
+                    position = new Vector3(Mathf.Sin(time * 41f) * 0.008f * s, 1.02f + (Mathf.Cos(time * 34f) * 0.006f * s), 0.33f);
+                    rotation = PoseRot(-7f * s, 0f, 0f);
+                    break;
+                case ToolId.Dynamite:
+                    position = new Vector3(0.41f, 0.96f + (0.02f * s), 0.28f + (0.03f * s));
+                    rotation = PoseRot(-6f + (16f * s), -10f, -16f);
+                    break;
+                case ToolId.Drill:
+                    // Two-handed heavy drill aimed forward-right; the bit pushes in and vibrates during a strike.
+                    rotation = PoseRot(-4f, 35f, 0f);
+                    position = new Vector3(0f, 1.02f, 0.16f) + (rotation * new Vector3(0f, 0f, 0.022f * s));
+                    position += new Vector3(Mathf.Sin(time * 37f) * 0.007f * s, Mathf.Cos(time * 43f) * 0.005f * s, 0f);
+                    break;
+                case ToolId.Cutter:
+                    position = new Vector3(0.40f, 0.97f, 0.30f + (0.02f * s));
+                    rotation = PoseRot(5f - (4f * s), -12f, -8f);
+                    break;
+                default:
+                    position = Vector3.zero;
+                    rotation = Quaternion.identity;
+                    break;
+            }
+        }
+
+        /// <summary>Aims a rigid arm's hand toward a target point in avatar-local space.</summary>
+        private static void AimArmAt(Transform arm, Vector3 targetRootLocal)
+        {
+            if (arm == null)
+            {
+                return;
+            }
+
+            Vector3 direction = targetRootLocal - arm.localPosition;
+            if (direction.sqrMagnitude < 0.000001f)
+            {
+                return;
+            }
+
+            arm.localRotation = Quaternion.FromToRotation(Vector3.down, direction.normalized);
+        }
+
         private static Transform NewToolRoot(Transform parent, string name)
         {
             var root = new GameObject(name);
@@ -2183,52 +2322,65 @@ namespace GoldTon.Network
             return root.transform;
         }
 
-        /// <summary>Builds all held-tool visuals for a remote avatar (indices match ToolId: 1..5, plus empty hands 0).</summary>
+        /// <summary>
+        /// Low-poly held-tool visuals for a remote avatar (indices match ToolId: 1..5, plus empty hands 0). Each model's
+        /// local origin is its grip point / pose centre (v2.25): pickaxe shaft along +Y with the head on top, jackhammer
+        /// T-bar at the origin, dynamite bundle above the grip, drill barrel along +Z with rear + side handles, cutter
+        /// grip at the origin and nozzle along +Z.
+        /// </summary>
         private static Transform[] BuildRemoteToolModels(Transform anchor, Material steel, Material wood, Material yellow, Material red, Material dark, Material cyan)
         {
             var models = new Transform[ToolCatalog.ToolCount];
 
             Transform pick = NewToolRoot(anchor, "Pick");
-            AddPart(pick, "Shaft", PrimitiveType.Cube, new Vector3(0f, 0.05f, 0.12f), new Vector3(0.055f, 0.72f, 0.055f), wood);
-            AddPart(pick, "Head", PrimitiveType.Cube, new Vector3(0f, 0.4f, 0.16f), new Vector3(0.62f, 0.11f, 0.1f), steel);
-            AddPart(pick, "HornL", PrimitiveType.Cube, new Vector3(-0.34f, 0.34f, 0.16f), new Vector3(0.16f, 0.09f, 0.09f), steel);
-            AddPart(pick, "HornR", PrimitiveType.Cube, new Vector3(0.34f, 0.34f, 0.16f), new Vector3(0.16f, 0.09f, 0.09f), steel);
+            AddPart(pick, "Shaft", PrimitiveType.Cube, new Vector3(0f, 0.16f, 0f), new Vector3(0.055f, 0.7f, 0.055f), wood);
+            AddPart(pick, "Head", PrimitiveType.Cube, new Vector3(0f, 0.48f, 0f), new Vector3(0.6f, 0.105f, 0.105f), steel);
+            AddPart(pick, "HornL", PrimitiveType.Cube, new Vector3(-0.35f, 0.445f, 0f), new Vector3(0.16f, 0.09f, 0.095f), steel, Quaternion.Euler(0f, 0f, 22f));
+            AddPart(pick, "HornR", PrimitiveType.Cube, new Vector3(0.35f, 0.445f, 0f), new Vector3(0.16f, 0.09f, 0.095f), steel, Quaternion.Euler(0f, 0f, -22f));
             models[1] = pick;
 
             Transform jack = NewToolRoot(anchor, "Jackhammer");
-            AddPart(jack, "Body", PrimitiveType.Cube, new Vector3(0f, 0.12f, 0.1f), new Vector3(0.18f, 0.42f, 0.18f), yellow);
-            AddPart(jack, "TopCap", PrimitiveType.Cube, new Vector3(0f, 0.34f, 0.1f), new Vector3(0.24f, 0.07f, 0.2f), dark);
-            AddPart(jack, "HandleBar", PrimitiveType.Cube, new Vector3(0f, 0.42f, 0.1f), new Vector3(0.44f, 0.06f, 0.06f), dark);
-            AddPart(jack, "Label", PrimitiveType.Cube, new Vector3(0f, 0.14f, 0.195f), new Vector3(0.1f, 0.1f, 0.02f), red);
-            AddPart(jack, "Chisel", PrimitiveType.Cube, new Vector3(0f, -0.25f, 0.1f), new Vector3(0.07f, 0.5f, 0.07f), steel);
-            AddPart(jack, "Tip", PrimitiveType.Cube, new Vector3(0f, -0.53f, 0.1f), new Vector3(0.05f, 0.1f, 0.05f), steel);
+            AddPart(jack, "HandleBar", PrimitiveType.Cube, new Vector3(0f, 0.02f, 0f), new Vector3(0.48f, 0.06f, 0.075f), dark);
+            AddPart(jack, "HandleCapL", PrimitiveType.Cube, new Vector3(-0.225f, 0.02f, 0f), new Vector3(0.045f, 0.075f, 0.09f), red);
+            AddPart(jack, "HandleCapR", PrimitiveType.Cube, new Vector3(0.225f, 0.02f, 0f), new Vector3(0.045f, 0.075f, 0.09f), red);
+            AddPart(jack, "PostL", PrimitiveType.Cube, new Vector3(-0.095f, -0.08f, 0f), new Vector3(0.05f, 0.16f, 0.08f), dark);
+            AddPart(jack, "PostR", PrimitiveType.Cube, new Vector3(0.095f, -0.08f, 0f), new Vector3(0.05f, 0.16f, 0.08f), dark);
+            AddPart(jack, "TopCap", PrimitiveType.Cube, new Vector3(0f, -0.1f, 0f), new Vector3(0.25f, 0.06f, 0.23f), dark);
+            AddPart(jack, "Body", PrimitiveType.Cube, new Vector3(0f, -0.27f, 0f), new Vector3(0.21f, 0.38f, 0.21f), yellow);
+            AddPart(jack, "Label", PrimitiveType.Cube, new Vector3(0f, -0.24f, 0.112f), new Vector3(0.1f, 0.1f, 0.02f), red);
+            AddPart(jack, "Vent", PrimitiveType.Cube, new Vector3(0f, -0.36f, 0.11f), new Vector3(0.16f, 0.035f, 0.015f), dark);
+            AddPart(jack, "Chisel", PrimitiveType.Cube, new Vector3(0f, -0.6f, 0f), new Vector3(0.07f, 0.28f, 0.07f), steel);
+            AddPart(jack, "Tip", PrimitiveType.Cube, new Vector3(0f, -0.77f, 0f), new Vector3(0.05f, 0.1f, 0.05f), steel);
             models[2] = jack;
 
             Transform dynamite = NewToolRoot(anchor, "Dynamite");
-            AddPart(dynamite, "StickL", PrimitiveType.Cube, new Vector3(-0.075f, 0.12f, 0.12f), new Vector3(0.062f, 0.28f, 0.062f), red);
-            AddPart(dynamite, "StickC", PrimitiveType.Cube, new Vector3(0f, 0.12f, 0.12f), new Vector3(0.062f, 0.28f, 0.062f), red);
-            AddPart(dynamite, "StickR", PrimitiveType.Cube, new Vector3(0.075f, 0.12f, 0.12f), new Vector3(0.062f, 0.28f, 0.062f), red);
-            AddPart(dynamite, "BandLow", PrimitiveType.Cube, new Vector3(0f, 0.04f, 0.12f), new Vector3(0.22f, 0.045f, 0.1f), wood);
-            AddPart(dynamite, "BandHigh", PrimitiveType.Cube, new Vector3(0f, 0.2f, 0.12f), new Vector3(0.22f, 0.045f, 0.1f), wood);
-            AddPart(dynamite, "Fuse", PrimitiveType.Cube, new Vector3(0.03f, 0.31f, 0.12f), new Vector3(0.025f, 0.11f, 0.025f), yellow, Quaternion.Euler(0f, 0f, -24f));
+            AddPart(dynamite, "StickL", PrimitiveType.Cube, new Vector3(-0.075f, 0.1f, 0f), new Vector3(0.062f, 0.28f, 0.062f), red);
+            AddPart(dynamite, "StickC", PrimitiveType.Cube, new Vector3(0f, 0.1f, 0f), new Vector3(0.062f, 0.28f, 0.062f), red);
+            AddPart(dynamite, "StickR", PrimitiveType.Cube, new Vector3(0.075f, 0.1f, 0f), new Vector3(0.062f, 0.28f, 0.062f), red);
+            AddPart(dynamite, "BandLow", PrimitiveType.Cube, new Vector3(0f, 0.02f, 0f), new Vector3(0.22f, 0.045f, 0.1f), wood);
+            AddPart(dynamite, "BandHigh", PrimitiveType.Cube, new Vector3(0f, 0.18f, 0f), new Vector3(0.22f, 0.045f, 0.1f), wood);
+            AddPart(dynamite, "Fuse", PrimitiveType.Cube, new Vector3(0.03f, 0.285f, 0f), new Vector3(0.025f, 0.11f, 0.025f), yellow, Quaternion.Euler(0f, 0f, -24f));
             models[3] = dynamite;
 
             Transform drill = NewToolRoot(anchor, "Drill");
-            AddPart(drill, "Motor", PrimitiveType.Cube, new Vector3(0f, 0.2f, 0.12f), new Vector3(0.17f, 0.26f, 0.26f), yellow);
-            AddPart(drill, "MotorTrim", PrimitiveType.Cube, new Vector3(0f, 0.2f, 0.255f), new Vector3(0.12f, 0.12f, 0.02f), dark);
-            AddPart(drill, "SideHandle", PrimitiveType.Cube, new Vector3(0.115f, 0.2f, 0.1f), new Vector3(0.05f, 0.06f, 0.16f), dark);
-            AddPart(drill, "Chuck", PrimitiveType.Cube, new Vector3(0f, -0.02f, 0.12f), new Vector3(0.11f, 0.14f, 0.11f), steel);
-            AddPart(drill, "Bit", PrimitiveType.Cube, new Vector3(0f, -0.26f, 0.12f), new Vector3(0.055f, 0.42f, 0.055f), steel);
-            AddPart(drill, "BitGlow", PrimitiveType.Cube, new Vector3(0f, -0.49f, 0.12f), new Vector3(0.04f, 0.08f, 0.04f), cyan);
+            AddPart(drill, "Grip", PrimitiveType.Cube, new Vector3(0f, 0f, 0f), new Vector3(0.07f, 0.16f, 0.1f), dark);
+            AddPart(drill, "RearHousing", PrimitiveType.Cube, new Vector3(0f, 0.05f, 0.065f), new Vector3(0.19f, 0.17f, 0.11f), yellow);
+            AddPart(drill, "Motor", PrimitiveType.Cube, new Vector3(0f, 0.06f, 0.25f), new Vector3(0.22f, 0.21f, 0.34f), yellow);
+            AddPart(drill, "MotorTrim", PrimitiveType.Cube, new Vector3(0f, 0.17f, 0.25f), new Vector3(0.14f, 0.025f, 0.22f), dark);
+            AddPart(drill, "SideHandle", PrimitiveType.Cube, new Vector3(-0.12f, 0.02f, 0.06f), new Vector3(0.065f, 0.17f, 0.085f), dark);
+            AddPart(drill, "SideBracket", PrimitiveType.Cube, new Vector3(-0.095f, 0.06f, 0.06f), new Vector3(0.06f, 0.06f, 0.08f), steel);
+            AddPart(drill, "Chuck", PrimitiveType.Cube, new Vector3(0f, 0.06f, 0.45f), new Vector3(0.13f, 0.13f, 0.11f), steel);
+            AddPart(drill, "Bit", PrimitiveType.Cube, new Vector3(0f, 0.06f, 0.6f), new Vector3(0.055f, 0.055f, 0.32f), steel);
+            AddPart(drill, "BitGlow", PrimitiveType.Cube, new Vector3(0f, 0.06f, 0.77f), new Vector3(0.04f, 0.04f, 0.065f), cyan);
             models[4] = drill;
 
             Transform cutter = NewToolRoot(anchor, "Cutter");
-            AddPart(cutter, "Grip", PrimitiveType.Cube, new Vector3(0f, -0.2f, 0.12f), new Vector3(0.06f, 0.18f, 0.08f), dark);
-            AddPart(cutter, "Body", PrimitiveType.Cube, new Vector3(0f, 0.08f, 0.12f), new Vector3(0.12f, 0.22f, 0.34f), dark);
-            AddPart(cutter, "TopCell", PrimitiveType.Cube, new Vector3(0f, 0.215f, 0.12f), new Vector3(0.045f, 0.035f, 0.24f), cyan);
-            AddPart(cutter, "Tank", PrimitiveType.Cube, new Vector3(0.09f, 0.08f, 0.04f), new Vector3(0.07f, 0.18f, 0.1f), steel);
-            AddPart(cutter, "Nozzle", PrimitiveType.Cube, new Vector3(0f, 0.08f, 0.34f), new Vector3(0.08f, 0.08f, 0.18f), steel);
-            AddPart(cutter, "Beam", PrimitiveType.Cube, new Vector3(0f, 0.08f, 0.5f), new Vector3(0.02f, 0.02f, 0.2f), cyan);
+            AddPart(cutter, "Grip", PrimitiveType.Cube, new Vector3(0f, 0f, -0.02f), new Vector3(0.06f, 0.16f, 0.08f), dark);
+            AddPart(cutter, "Body", PrimitiveType.Cube, new Vector3(0f, 0.1f, 0.08f), new Vector3(0.13f, 0.14f, 0.34f), dark);
+            AddPart(cutter, "TopCell", PrimitiveType.Cube, new Vector3(0f, 0.19f, 0.08f), new Vector3(0.05f, 0.035f, 0.24f), cyan);
+            AddPart(cutter, "Tank", PrimitiveType.Cube, new Vector3(0.085f, 0.08f, -0.01f), new Vector3(0.06f, 0.15f, 0.11f), steel);
+            AddPart(cutter, "Nozzle", PrimitiveType.Cube, new Vector3(0f, 0.1f, 0.29f), new Vector3(0.07f, 0.07f, 0.16f), steel);
+            AddPart(cutter, "Beam", PrimitiveType.Cube, new Vector3(0f, 0.1f, 0.46f), new Vector3(0.025f, 0.025f, 0.18f), cyan);
             models[5] = cutter;
 
             return models;

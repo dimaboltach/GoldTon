@@ -1110,7 +1110,8 @@ namespace GoldTon.UI
                             text = "Кристаллы растут друзами глубоко в породе — разбейте пять";
                             break;
                         case GoalSystem.GoalCollector:
-                            text = "Находки спрятаны в пещерах внутри горы";
+                            // v2.25: no bottom-left hint about findings for the Collector goal (removed on request).
+                            text = string.Empty;
                             break;
                         case GoalSystem.GoalTrucks:
                             text = "Отнесите руду к дробилке у лагеря (E): три полные фуры — 60 кг";
@@ -1127,6 +1128,7 @@ namespace GoldTon.UI
 
             if (string.IsNullOrEmpty(text))
             {
+                _contextHint.text = string.Empty;
                 _contextHint.style.display = DisplayStyle.None;
                 return;
             }

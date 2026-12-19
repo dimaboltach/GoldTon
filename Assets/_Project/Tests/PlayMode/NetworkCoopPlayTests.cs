@@ -86,6 +86,15 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(diff, Is.LessThan(0.03f), message + " (actual " + actual + ", expected " + expected + ")");
         }
 
+        private static void AssertHandNearGrip(Transform root, Transform toolMount, ToolId tool, bool leftHand, string message)
+        {
+            Transform arm = root.Find(leftHand ? "LeftArmPivot" : "RightArmPivot");
+            Transform hand = arm != null ? arm.Find("Hand") : null;
+            Assert.That(hand, Is.Not.Null, message);
+            Vector3 gripWorld = toolMount.TransformPoint(NetworkSession.GetToolGripLocal(tool, leftHand));
+            Assert.That(Vector3.Distance(hand.position, gripWorld), Is.LessThan(0.085f), message + " (hand " + hand.position + ", grip " + gripWorld + ")");
+        }
+
         [UnityTest]
         public System.Collections.IEnumerator Host_AndLoopbackClient_SyncWorldAvatarDigAndLeave()
         {
@@ -182,9 +191,9 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(roster.Count, Is.EqualTo(2), "The co-op roster lists host and client.");
             Assert.That(roster.Exists(p => p.Name == "Вася" && !p.IsHost), Is.True, "The roster contains the client's nickname.");
 
-            // Character customization (v2.24): the client sends its look; the host stores it, broadcasts PLOOK and
-            // applies it to the remote miner. Format: LOOK|skin|eyes|hairstyle|haircolor|headwear|uniform.
-            _writer.WriteLine("LOOK|2|3|2|4|2|5");
+            // Character customization (v2.24+): the client sends its look; the host stores it, broadcasts PLOOK and
+            // applies it to the remote miner. Format: LOOK|skin|eyes|hairstyle|haircolor|headwear|uniform|backpack.
+            _writer.WriteLine("LOOK|2|3|2|4|2|5|7");
             string plookLine = null;
             deadline = Time.realtimeSinceStartup + 4f;
             while (Time.realtimeSinceStartup < deadline && plookLine == null)
@@ -197,7 +206,7 @@ namespace GoldTon.Tests.PlayMode
                 yield return null;
             }
 
-            Assert.That(plookLine, Is.EqualTo("PLOOK|1|2|3|2|4|2|5"), "The host broadcasts the client's character look to every peer.");
+            Assert.That(plookLine, Is.EqualTo("PLOOK|1|2|3|2|4|2|5|7"), "The host broadcasts the client's character look (including backpack colour) to every peer.");
 
             // Client announces its miner: the host spawns a visible remote player at that position.
             _writer.WriteLine("P|1|-2.000|0.060|-20.000|45.0|10.0|2|0.50");
@@ -246,27 +255,58 @@ namespace GoldTon.Tests.PlayMode
             AssertRendererColor(remote.transform.Find("Jacket").GetComponent<Renderer>(), CharacterLookCatalog.UniformColors[5], "The remote avatar uses the chosen uniform colour.");
             AssertRendererColor(leftArmPivot.Find("Arm").GetComponent<Renderer>(), CharacterLookCatalog.UniformColors[5], "Sleeves share the uniform colour.");
             Assert.That(headRoot.Find("Headwear_2/Crown").GetComponent<Renderer>(), Is.Not.Null, "The cap crown exists.");
+            Transform backpack = remote.transform.Find("Backpack");
+            Assert.That(backpack, Is.Not.Null, "Every remote miner carries a backpack.");
+            AssertRendererColor(backpack.Find("Pack").GetComponent<Renderer>(), CharacterLookCatalog.BackpackColors[7], "The backpack uses the chosen colour.");
+            AssertRendererColor(backpack.Find("Lid").GetComponent<Renderer>(), CharacterLookCatalog.GetBackpackAccent(CharacterLookCatalog.BackpackColors[7]), "The backpack lid uses the lighter accent shade.");
+            AssertRendererColor(backpack.Find("StrapL").GetComponent<Renderer>(), CharacterLookCatalog.GetBackpackStrap(CharacterLookCatalog.BackpackColors[7]), "Shoulder straps use the darker shade of the backpack colour.");
+            Assert.That(backpack.Find("StrapR"), Is.Not.Null);
+            Assert.That(backpack.Find("Pocket"), Is.Not.Null, "The backpack has a front pocket.");
             Vector3 before = remote.transform.position;
             yield return new WaitForSeconds(0.35f);
             Assert.That(Vector3.Distance(remote.transform.position, new Vector3(-2f, 0.06f, -20f)), Is.LessThan(0.6f), "The remote avatar moves toward the position sent by the client.");
-            Transform toolAnchor = remote.transform.Find("RightArmPivot/Tool");
-            Assert.That(toolAnchor, Is.Not.Null, "Remote avatar has a tool anchor in the right hand.");
-            Assert.That(toolAnchor.Find("Jackhammer"), Is.Not.Null);
-            Assert.That(toolAnchor.Find("Shovel"), Is.Null, "The shovel was removed in v2.23.");
-            Assert.That(toolAnchor.Find("Jackhammer").gameObject.activeSelf, Is.True, "The tool the remote player selected (jackhammer, ToolId 2) is shown in their hand.");
-            Assert.That(toolAnchor.Find("Pick").gameObject.activeSelf, Is.False, "A different tool model is hidden.");
+            Assert.That(NetworkSession.IsTwoHandedTool(ToolId.Jackhammer), Is.True);
+            Assert.That(NetworkSession.IsTwoHandedTool(ToolId.Drill), Is.True);
+            Assert.That(NetworkSession.IsTwoHandedTool(ToolId.Pick), Is.False);
+            Assert.That(NetworkSession.IsTwoHandedTool(ToolId.Dynamite), Is.False);
+            Assert.That(NetworkSession.IsTwoHandedTool(ToolId.Cutter), Is.False);
+            Transform toolMount = remote.transform.Find("ToolMount");
+            Assert.That(toolMount, Is.Not.Null, "Remote avatar has a posed tool mount.");
+            Assert.That(toolMount.Find("Jackhammer"), Is.Not.Null);
+            Assert.That(toolMount.Find("Shovel"), Is.Null, "The shovel was removed in v2.23.");
+            Assert.That(toolMount.Find("Jackhammer").gameObject.activeSelf, Is.True, "The tool the remote player selected (jackhammer, ToolId 2) is shown.");
+            Assert.That(toolMount.Find("Pick").gameObject.activeSelf, Is.False, "A different tool model is hidden.");
+            AssertHandNearGrip(remote.transform, toolMount, ToolId.Jackhammer, false, "Right hand grips the jackhammer T-bar.");
+            AssertHandNearGrip(remote.transform, toolMount, ToolId.Jackhammer, true, "Left hand also grips the jackhammer T-bar: it is a two-handed tool.");
             _writer.WriteLine("P|1|-1.000|0.060|-19.000|90.0|0.0|1|0.00");
             yield return new WaitForSeconds(0.35f);
             Assert.That(remote.transform.position.x, Is.GreaterThan(before.x - 0.05f), "Avatar follows the client's updates.");
-            Assert.That(toolAnchor.Find("Pick").gameObject.activeSelf, Is.True, "Switching the remote player to the pick shows the pickaxe in their hand.");
-            Assert.That(toolAnchor.Find("Jackhammer").gameObject.activeSelf, Is.False);
+            Assert.That(toolMount.Find("Pick").gameObject.activeSelf, Is.True, "Switching the remote player to the pick shows the pickaxe in their hand.");
+            Assert.That(toolMount.Find("Jackhammer").gameObject.activeSelf, Is.False);
+            AssertHandNearGrip(remote.transform, toolMount, ToolId.Pick, false, "The pickaxe is held in the right hand.");
+            Transform pickShaft = toolMount.Find("Pick/Shaft");
+            Assert.That(pickShaft, Is.Not.Null);
+            Vector3 pickShaftLocal = remote.transform.InverseTransformDirection(pickShaft.up);
+            Assert.That(pickShaftLocal.z, Is.GreaterThan(0.15f), "The pickaxe is tilted forward ready to dig, not held as a vertical staff.");
+            Assert.That(Mathf.Abs(pickShaftLocal.x), Is.GreaterThan(0.15f), "The pickaxe shaft is angled out to the right side.");
+            Assert.That(pickShaftLocal.y, Is.GreaterThan(0.7f), "The pickaxe head stays raised above the hand in the ready pose.");
+            Assert.That(toolMount.Find("Pick/Head").position.y, Is.GreaterThan(toolMount.Find("Pick").position.y + 0.28f), "The pick head is above the grip.");
+            Transform pickFreeHand = leftArmPivot.Find("Hand");
+            Assert.That(Vector3.Distance(pickFreeHand.position, toolMount.TransformPoint(NetworkSession.GetToolGripLocal(ToolId.Pick, true))), Is.GreaterThan(0.25f), "The pickaxe is one-handed: the left hand is free.");
+            _writer.WriteLine("P|1|-1.000|0.060|-19.000|90.0|0.0|4|0.00");
+            yield return new WaitForSeconds(0.35f);
+            Assert.That(toolMount.Find("Drill").gameObject.activeSelf, Is.True, "Switching the remote player to the drill shows the drill.");
+            Assert.That(toolMount.Find("Pick").gameObject.activeSelf, Is.False);
+            AssertHandNearGrip(remote.transform, toolMount, ToolId.Drill, false, "Right hand grips the drill rear handle.");
+            AssertHandNearGrip(remote.transform, toolMount, ToolId.Drill, true, "Left hand grips the drill side handle: it is a two-handed tool.");
+            Assert.That(toolMount.Find("Drill/Bit"), Is.Not.Null, "The drill has a visible bit.");
             var nameplates = new System.Collections.Generic.List<NetworkSession.RemoteAvatarInfo>();
             _net.GetRemoteAvatars(nameplates);
             Assert.That(nameplates.Count, Is.EqualTo(1));
             Assert.That(nameplates[0].Name, Is.EqualTo("Вася"), "The remote avatar carries the nickname for the nameplate above its head.");
 
             // Changing the host's own look while hosting is pushed to every connected client immediately.
-            _net.Look = new CharacterLook { SkinTone = 0, EyeColor = 5, HairStyle = 1, HairColor = 3, Headwear = 5, UniformColor = 7 };
+            _net.Look = new CharacterLook { SkinTone = 0, EyeColor = 5, HairStyle = 1, HairColor = 3, Headwear = 5, UniformColor = 7, BackpackColor = 6 };
             string hostLookLine = null;
             deadline = Time.realtimeSinceStartup + 4f;
             while (Time.realtimeSinceStartup < deadline && hostLookLine == null)
@@ -279,7 +319,7 @@ namespace GoldTon.Tests.PlayMode
                 yield return null;
             }
 
-            Assert.That(hostLookLine, Is.EqualTo("PLOOK|0|0|5|1|3|5|7"), "Host look changes are broadcast to all clients immediately.");
+            Assert.That(hostLookLine, Is.EqualTo("PLOOK|0|0|5|1|3|5|7|6"), "Host look changes (including backpack colour) are broadcast to all clients immediately.");
 
             // Chat: host messages go to every client with the host's nickname; client messages are relayed with the client's name.
             string hostNick = _net.Nickname;
