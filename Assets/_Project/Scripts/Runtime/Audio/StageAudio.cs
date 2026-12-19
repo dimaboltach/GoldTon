@@ -20,6 +20,7 @@ namespace GoldTon.Audio
         [SerializeField] private AudioClip[] _boomClips = Array.Empty<AudioClip>();
         [SerializeField] private AudioClip[] _crushClips = Array.Empty<AudioClip>();
         [SerializeField] private AudioClip[] _truckClips = Array.Empty<AudioClip>();
+        [SerializeField] private AudioClip _rainClip;
         [SerializeField] private float _stepDistance = 1.55f;
         [SerializeField] private float _stepVolume = 0.32f;
 
@@ -38,11 +39,15 @@ namespace GoldTon.Audio
         private static AudioClip _rainClipCache;
         private float _rainVolume;
 
-        /// <summary>Extra clips authored by the scene builder: crusher loop and truck rumble.</summary>
-        public void ConfigureExtraClips(AudioClip[] crushClips, AudioClip[] truckClips)
+        /// <summary>The recorded CC0 rain loop wired by the scene builder (Ylmir, «Rain (loopable)», 45 s); empty in raw tests.</summary>
+        public AudioClip RainClip => _rainClip;
+
+        /// <summary>Extra clips authored by the scene builder: crusher loop, truck rumble and the weather rain loop.</summary>
+        public void ConfigureExtraClips(AudioClip[] crushClips, AudioClip[] truckClips, AudioClip rainClip = null)
         {
             _crushClips = crushClips ?? Array.Empty<AudioClip>();
             _truckClips = truckClips ?? Array.Empty<AudioClip>();
+            _rainClip = rainClip;
         }
 
         private void EnsureCrushLoop()
@@ -252,8 +257,9 @@ namespace GoldTon.Audio
         }
 
         /// <summary>
-        /// Weather ambience (feedback 17.12.2026: «звук дождя»): a procedurally synthesised seamless rain-noise loop that
-        /// fades in with rain / storm / hail (and whispers quietly in snow), scaled by the ambience volume setting.
+        /// Weather ambience: a real 45-second CC0 rain loop (Ylmir, OpenGameArt «Rain (loopable)», 3.ogg) wired by the
+        /// scene builder, fading in with rain / storm / hail (and whispering quietly in snow), scaled by the ambience
+        /// volume setting. The old 3-second procedural bed stays only as a fallback when no clip is assigned.
         /// </summary>
         private void UpdateWeatherAudio(float dt)
         {
@@ -264,6 +270,13 @@ namespace GoldTon.Audio
             {
                 // Soft background bed: loud hiss hurt the ears (feedback 18.12.2026: «ай, ушам больно»).
                 target = (weather.RainIntensity * 0.24f) + (weather.StormIntensity * 0.05f) + (weather.HailIntensity * 0.15f) + (weather.SnowIntensity * 0.045f);
+                // The recorded loop (3.ogg, RMS about -27 dBFS) is ~5 dB quieter than the old procedural bed (-22 dBFS);
+                // gain 1.78 keeps the same perceived rain level as before.
+                if (_rainClip != null)
+                {
+                    target *= 1.78f;
+                }
+
                 target *= Mathf.Clamp01(Mathf.Max(_ambienceScale, _sfxScale * 0.8f));
                 pitch = 1f + (weather.HailIntensity * 0.18f) - (weather.SnowIntensity * 0.08f);
             }
@@ -281,15 +294,21 @@ namespace GoldTon.Audio
 
             if (_rainSource == null)
             {
-                if (_rainClipCache == null)
+                AudioClip clip = _rainClip;
+                if (clip == null)
                 {
-                    _rainClipCache = CreateRainClip();
+                    if (_rainClipCache == null)
+                    {
+                        _rainClipCache = CreateRainClip();
+                    }
+
+                    clip = _rainClipCache;
                 }
 
                 var rainObject = new GameObject("RainLoop");
                 rainObject.transform.SetParent(transform, false);
                 _rainSource = rainObject.AddComponent<AudioSource>();
-                _rainSource.clip = _rainClipCache;
+                _rainSource.clip = clip;
                 _rainSource.loop = true;
                 _rainSource.spatialBlend = 0f;
                 _rainSource.playOnAwake = false;
@@ -306,7 +325,7 @@ namespace GoldTon.Audio
             _rainSource.pitch = Mathf.Lerp(_rainSource.pitch, pitch, 0.08f);
         }
 
-        /// <summary>Synthesises a 3-second seamless stereo-ish rain bed (hiss + soft low rumble + slow gusts) as mono PCM.</summary>
+        /// <summary>Fallback only: synthesises a 3-second seamless rain bed (hiss + soft low rumble + slow gusts) as mono PCM.</summary>
         private static AudioClip CreateRainClip()
         {
             const int sampleRate = 44100;

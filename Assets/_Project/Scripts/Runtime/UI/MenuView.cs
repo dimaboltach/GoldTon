@@ -31,9 +31,11 @@ namespace GoldTon.UI
 
     /// <summary>
     /// Full-screen menus transferred from the approved final HTML prototype (UI Toolkit):
-    /// Tab (upgrades), K (skill tree), B (build panel), Esc (pause/settings) and the final screen.
-    /// Opens on Input System callbacks, pauses the world (timeScale 0, cursor released), supports
-    /// keyboard navigation and pointer clicks, and renders only on state changes.
+    /// merchant shop (upgrades, E at the camp merchant), K (skill tree), Esc (pause/settings),
+    /// quests/almanac/network and the final screen. The shop is the only place upgrades are sold;
+    /// Tab no longer opens it from anywhere. Opens on Input System callbacks, pauses the world where
+    /// needed (timeScale 0, cursor released), supports keyboard navigation and pointer clicks, and
+    /// renders only on state changes.
     /// </summary>
     [RequireComponent(typeof(UIDocument))]
     public sealed class MenuView : MonoBehaviour
@@ -347,7 +349,7 @@ namespace GoldTon.UI
             }
         }
 
-        /// <summary>The player talked to the camp merchant: open the shop (upgrades) screen.</summary>
+        /// <summary>The player pressed E at the camp merchant: open the shop (upgrades) screen. Upgrades are sold only here.</summary>
         private void OnShopRequested()
         {
             if (_session == null)
@@ -515,9 +517,9 @@ namespace GoldTon.UI
             _session.CancelModes();
             _session.NotifyMenuOpen(true);
             _session.Walker?.UnlockCursor();
-            // Only the Esc pause menu and the final screen stop the world. Tab / K / B keep the river,
-            // the sluice washing, the fish window and active-skill timers running while the menu is open
-            // (feedback 16.12.2026); player input stays blocked through IsMenuOpen and the released cursor.
+            // Only the Esc pause menu, quests, almanac, network and the final screen stop the world. The
+            // merchant shop and K keep the world (and active-skill timers) running while the menu is open;
+            // player input stays blocked through IsMenuOpen and the released cursor.
             if (PausesWorld(screen))
             {
                 Time.timeScale = 0f;
@@ -664,7 +666,9 @@ namespace GoldTon.UI
             }
             else if (CurrentScreen == MenuScreen.None)
             {
-                OpenScreen(MenuScreen.Inventory);
+                // Upgrades are sold only by the camp merchant (E). Tab no longer opens the shop remotely:
+                // it just reminds the player where to go.
+                _session?.NotifyShopOnlyHint();
             }
         }
 
@@ -1270,7 +1274,7 @@ namespace GoldTon.UI
             }
         }
 
-        // ------------------------------------------------------------------ Tab: Inventory
+        // ------------------------------------------------------------------ Merchant shop: upgrades (Inventory)
 
         private VisualElement BuildInventoryScreen()
         {
@@ -1279,7 +1283,7 @@ namespace GoldTon.UI
             RegisterBackdropClose(layer, true);
             VisualElement window = El("window");
             window.AddToClassList("win-tab");
-            window.Add(BuildHead("СНАРЯЖЕНИЕ", "Улучшения покупаются за деньги и действуют сразу", BuildCoinsChip(_session.Coins)));
+            window.Add(BuildHead("МАГАЗИН ТОРГОВЦА", "Улучшения покупаются за деньги и действуют сразу", BuildCoinsChip(_session.Coins)));
 
             // Tools strip with current upgrade levels.
             VisualElement strip = Decor("tools-strip");
@@ -1417,7 +1421,7 @@ namespace GoldTon.UI
             }
 
             window.Add(cards);
-            window.Add(BuildFoot("Мир продолжает идти · деньги списываются сразу · клик вне окна закрывает его", new[] { "TAB", "Закрыть" }, new[] { "ESC", "Назад" }));
+            window.Add(BuildFoot("Лавка в лагере · мир продолжает идти · клик вне окна закрывает его", new[] { "ESC", "Закрыть" }));
             layer.Add(window);
             return layer;
         }
@@ -1866,7 +1870,7 @@ namespace GoldTon.UI
             Button continueButton = MakeButton("Продолжить", "btn-primary btn-lg", CloseScreen);
             continueButton.AddToClassList("menu-continue");
             top.Add(continueButton);
-            top.Add(Lbl("Сердце горы · v2.14", "menu-version"));
+            top.Add(Lbl("Сердце горы · v2.15", "menu-version"));
             window.Add(top);
 
             window.Add(Lbl("ЗВУК", "menu-section-title"));
@@ -2369,7 +2373,7 @@ namespace GoldTon.UI
                 }
             }
 
-            content.Add(Lbl("Все карточки покупаются за деньги в меню «Снаряжение» (Tab). Каждый следующий уровень карточки стоит в 2 раза дороже. Всего 12 карточек по 5 уровней — 60 покупок.", "almanac-p"));
+            content.Add(Lbl("Все карточки покупаются за деньги только в лавке торговца в лагере (подойди и нажми E). Каждый следующий уровень карточки стоит в 2 раза дороже. Всего 12 карточек по 5 уровней — 60 покупок.", "almanac-p"));
         }
 
         private void BuildAlmanacRocks(VisualElement content)
@@ -2402,11 +2406,11 @@ namespace GoldTon.UI
         private void BuildAlmanacMemo(VisualElement content)
         {
             content.Add(Lbl("ЗОЛОТО И ДЕНЬГИ", "almanac-section"));
-            content.Add(Lbl("• Золото измеряется в килограммах: 1,00 кг = 1 000 монет.\n• Руда копится в рюкзаке. Дробилка у лагеря (E) продаёт руду: золото уезжает на фуре, а тебе капают деньги.\n• На деньги покупаются инструменты, снаряжение и удача (Tab → «Снаряжение»). Цена каждого следующего уровня ×2.\n• Три полные фуры — это 60 кг отгруженного золота. Когда они уйдут, ты увидишь финал.", "almanac-p"));
+            content.Add(Lbl("• Золото измеряется в килограммах: 1,00 кг = 1 000 монет.\n• Руда копится в рюкзаке. Дробилка у лагеря (E) продаёт руду: золото уезжает на фуре, а тебе капают деньги.\n• На деньги покупаются инструменты, снаряжение и удача — только в лавке торговца в лагере (E). Цена каждого следующего уровня ×2.\n• Три полные фуры — это 60 кг отгруженного золота. Когда они уйдут, ты увидишь финал.", "almanac-p"));
             content.Add(Lbl("БОГ", "almanac-section"));
             content.Add(Lbl("• Вскроешь Сердце горы — Бог проснётся и один раз восстановит гору целиком: породу, жилы, кристаллы, пещеры, Сердце и самородки. Прогресс, инструменты и деньги остаются.\n• После эпилога нажми «Играть ещё» — Бог восстановит гору ещё раз, и можно копать дальше без целей.", "almanac-p"));
             content.Add(Lbl("УПРАВЛЕНИЕ", "almanac-section"));
-            content.Add(Lbl("WASD — идти · ПРОБЕЛ — прыжок (в воздухе сохраняется инерция) · CTRL / C — присесть\nЛКМ — удар / подобрать · ПКМ — замах кирки (держать до кольца, отпустить — удар)\n1–7 или колесо мыши — инструменты · E — дробилка · Q / F / R — венцы · TAB — снаряжение · K — навыки · J — задания · H — справочник · T — погода · ESC — меню", "almanac-p"));
+            content.Add(Lbl("WASD — идти · ПРОБЕЛ — прыжок (в воздухе сохраняется инерция) · CTRL / C — присесть\nЛКМ — удар / подобрать · ПКМ — замах кирки (держать до кольца, отпустить — удар)\n1–7 или колесо мыши — инструменты · E — дробилка / торговец · Q / F / R — венцы · K — навыки · J — задания · H — справочник · T — погода · ESC — меню", "almanac-p"));
         }
 
         // ------------------------------------------------------------------ Intro: story cards

@@ -168,6 +168,7 @@
 - **v2.13.1:** `Neck` в `BuildMerchantBody`/`BuildVillager`; `merchant-bubble` в `Hud.uxml`/`Hud.uss`, `HudView.RefreshMerchantBubble`, `GameSession.MerchantPhraseText` (фраза в пузыре вместо тоста), `TalkToMerchant` без `ToastRequested`, `_shopOpenDelay = 2,0`.
 - **v2.13.2:** `GameSession.TalkToMerchant` — мгновенный `ShopRequested`; `BackdropView` — материалы цветов 16–19 (`MaterialCount = 20`), `AddBackdropFlower`, кусты в `BuildBackdropGrass`.
 - **v2.14:** `PlayerProgression` — `HandsAutoPickupBaseMeters/StepMeters`, `HandsAutoPickupRadiusMeters`, `HandsAutoPickupLevel`, `NuggetCrystalGoldBp += hands*1000`, `DescribeUpgradeEffect(6)`; `PlayerTools.TickMagnet`/`MagnetReachable`; `NetworkSession.AddPart` — `DestroyImmediate(collider)`.
+- **v2.15:** `MenuView.OnInventoryPerformed` — `Tab` вне лавки вызывает `GameSession.NotifyShopOnlyHint()` (тост, кулдаун 2,5 с), `Inventory` открывается только по `ShopRequested` от торговца (`E`); окно «МАГАЗИН ТОРГОВЦА»; `HudView` — `E Магазин`; `StageAudio._rainClip`/`RainClip`, `ConfigureExtraClips(crush, truck, rainClip = null)`, громкость ×1.78 для записи; `Act01SceneBuilder.RainClipPath = Assets/ThirdParty/OGA/Ylmir/rain_loop.ogg` (Ylmir, CC0, 45 с, `3.ogg`).
 - **Что хранится:** экономика (`totalGoldDg`, `coins`), прогрессия (`xp`,
   `level`, `earnedPoints`, `spentPoints`, `goldXpApplied`, 11 уровней
   апгрейдов, 15 рангов навыков), цели (индекс, 10 флагов, счётчики), гора

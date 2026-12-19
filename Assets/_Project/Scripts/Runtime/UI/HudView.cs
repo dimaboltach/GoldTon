@@ -253,7 +253,7 @@ namespace GoldTon.UI
             }
 
             _keyHintsContainer.Clear();
-            _keyHintsContainer.Add(BuildKeyColumn(new[] { new[] { "TAB", "Снаряжение" }, new[] { "K", "Навыки" }, new[] { "J", "Задания" }, new[] { "H", "Справочник" }, new[] { "N", "Сеть" }, new[] { "ESC", "Меню" } }));
+            _keyHintsContainer.Add(BuildKeyColumn(new[] { new[] { "E", "Магазин" }, new[] { "K", "Навыки" }, new[] { "J", "Задания" }, new[] { "H", "Справочник" }, new[] { "N", "Сеть" }, new[] { "ESC", "Меню" } }));
             _keyHintsContainer.Add(BuildKeyColumn(new[] { new[] { "Q", "Азарт" }, new[] { "F", "Глаз" }, new[] { "R", "Дыхание" }, new[] { "T", "Погода" }, new[] { "SPACE", "Прыжок" }, new[] { "CTRL", "Присесть" } }));
         }
 
@@ -534,7 +534,7 @@ namespace GoldTon.UI
                 default:
                     placement = "coach-tip--money";
                     arrow = "▲";
-                    text = "Золото ушло на север — тебе деньги. Покупки — Tab.";
+                    text = "Золото ушло на север — тебе деньги. Улучшения — у торговца в лагере (E).";
                     break;
             }
 

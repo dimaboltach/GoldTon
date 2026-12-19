@@ -276,6 +276,16 @@ project-specific instruction wins; call out the override when it matters.
   `DescribeUpgradeEffect(6, …)` и «Справочник» обновлены; `NetworkSession.AddPart` — `DestroyImmediate(collider)`
   (фикс флейка кооп-теста). EditMode 25/25, PlayMode 21/21; Release/Pilot v2.14.0; архив
   `Builds/GoldTon-v2.14.0-win64.zip`.
+- **«Сердце горы» v2.15 (19.12.2026):** улучшения продаются **только в лавке торговца** (`E` у торговца →
+  `ShopRequested` → `Inventory`); `Tab` вне лавки больше не открывает магазин, а показывает тост
+  «Улучшения продаются только в лавке торговца в лагере — подойди и нажми E» (`GameSession.NotifyShopOnlyHint`,
+  `_shopHintCooldown` 2,5 с); в лавке `Tab` закрывает окно. Окно — «МАГАЗИН ТОРГОВЦА», футер `ESC Закрыть`; HUD-подсказка
+  `E Магазин` (вместо `TAB Снаряжение`), коуч-марк, сообщения `PlayerTools`, тост `GameSession` и «Справочник» обновлены.
+  **Дождь:** `Assets/ThirdParty/OGA/Ylmir/rain_loop.ogg` — `3.ogg` из CC0-пака Ylmir «Rain (loopable)» (45,00 с,
+  44,1 кГц, стерео Vorbis); `StageAudio._rainClip`/`RainClip`, `ConfigureExtraClips(crush, truck, rainClip = null)`,
+  `Act01SceneBuilder.RainClipPath`, громкость ×1.78 при назначенном клипе; `CreateRainClip` — только запасной вариант.
+  EditMode 25/25, PlayMode 23/23 (`Upgrades_AreSoldOnlyAtTheMerchant_NotByTab`, `RainLoop_UsesLongRecordedClip`);
+  Release/Pilot v2.15.0; архив `Builds/GoldTon-v2.15.0-win64.zip`.
 - **Открытые вопросы к человеку:** принять пивот и допущения (размеры горы и
   баланс ≈160 кг, 10 целей, 11 карточек, формулировки «Фонарь»/«Крепкая
   обувь», езда по пещерам, звуки прежние); что дальше — визуальный/звуковой

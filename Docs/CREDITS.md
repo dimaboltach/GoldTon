@@ -36,6 +36,7 @@ Kenney Nature Kit (вариант «всё из одного пака», `GoldTo
 | Park ambiences — `park_ambience_river.wav` | Thimras (OpenGameArt) | https://opengameart.org/content/park-ambiences | CC0 (`Docs/licenses/OpenGameArt/Thimras_park_ambiences.html`) | Из первых 75 с (HTTP Range) вырезан цикл 39 с с кроссфейдом 1,8 с, нормализован (−3 дБ), 48 кГц стерео → `park_ambience_river_loop.wav` | Эмбиент ручья (2D-петля) |
 | Forest Ambience | TinyWorlds (OpenGameArt) | https://opengameart.org/content/forest-ambience | CC0 | Без изменений (MP3) | Эмбиент леса (2D-петля) |
 | Town Theme RPG | cynicmusic (OpenGameArt) | https://opengameart.org/content/town-theme-rpg | CC0 | Без изменений (MP3) | Тёплая фоновая музыка |
+| Rain (loopable) — `3.ogg` | Ylmir (OpenGameArt) | https://opengameart.org/content/rain-loopable | CC0 (`Docs/licenses/OpenGameArt/Ylmir_rain_loopable.html`) | `3.ogg` (45,00 с, 44,1 кГц, стерео Vorbis) переименован в `rain_loop.ogg`, без обработки | Фон дождя / грозы / града / снега (`StageAudio`, `Assets/ThirdParty/OGA/Ylmir/`) |
 | RPG Audio (50), Impact Sounds (130), Interface Sounds (100), Music Jingles (85) | Kenney (kenney.nl) | https://kenney.nl/assets/rpg-audio · `impact-sounds` · `interface-sounds` · `music-jingles` | CC0 (`Docs/licenses/Kenney/`) | Отобрано 12 + 18 + 15 + 6 OGG; сжатие Vorbis в импорте | Шаги, копание, монеты, клики UI, «стук» желоба, джинглы (`Assets/ThirdParty/KenneyAudio/`) |
 
 ## VFX
@@ -93,5 +94,5 @@ Kenney Nature Kit (вариант «всё из одного пака», `GoldTo
 - Остальные ассеты — CC0, атрибуция не обязательна и приведена в таблицах выше.
 - Фильмы в игре (v2.9) — живой многоплановый кинопролёт камерой по собственной сцене проекта (`VillageView`, без видеофайлов, MP4-рендер и `FilmPlayer` удалены); сторонних видео, музыки и звука в них нет.
 - Деревья игровой зоны (`ForestView`), луг с травой и цветами (`MeadowView`), дорога-продолжение (`RoadMap`), фоновые горы/лес/водопад (`BackdropView`) и погода (`WeatherView`) — процедурная генерация в проекте, сторонних моделей, текстур и видео не используют.
-- Звук дождя (`StageAudio.CreateRainClip`) синтезируется процедурно в коде (белый шум + фильтры + кроссфейд петли), сторонних звуковых сэмплов не использует.
+- Звук дождя — запись **Ylmir «Rain (loopable)»** (`3.ogg`, 45 с, CC0, OpenGameArt; `Assets/ThirdParty/OGA/Ylmir/rain_loop.ogg`), назначенная в `StageAudio` через `Act01SceneBuilder.BuildAudio`. Процедурный `StageAudio.CreateRainClip` (3 с) оставлен только как запасной вариант, если клип почему-то не назначен.
 - Торговец и лавка (`BuildMerchant`, `MerchantNpcView`), фоновая трава (`BackdropView.BuildBackdropGrass`), икосаэдровые кроны (`ForestView`) — процедурная генерация в проекте, сторонних ассетов не используют.

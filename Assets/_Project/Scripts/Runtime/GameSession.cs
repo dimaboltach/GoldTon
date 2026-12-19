@@ -70,6 +70,7 @@ namespace GoldTon
         [SerializeField] private Vector3 _merchantPosition;
         private int _merchantTalkIndex;
         private float _shopOpenDelay;
+        private float _shopHintCooldown;
         private string _merchantPhraseText = string.Empty;
         private float _merchantPhraseTimer;
         private static readonly string[] MerchantPhrases =
@@ -297,7 +298,7 @@ namespace GoldTon
 
         /// <summary>
         /// Player pressed E at the merchant: he waves, says the next shop phrase (toast) and the shop / upgrades screen
-        /// is requested (feedback 18.12.2026: a living shop-keeper instead of only the Tab menu).
+        /// is requested. Upgrades are sold only here; Tab no longer opens the shop remotely.
         /// </summary>
         public void TalkToMerchant()
         {
@@ -316,6 +317,18 @@ namespace GoldTon
             // Feedback 18.12.2026: the shop opens IMMEDIATELY on E — no waiting delay.
             _shopOpenDelay = 0f;
             ShopRequested?.Invoke();
+        }
+
+        /// <summary>Pressed Tab outside the merchant: reminds the player that upgrades are sold only in the camp shop.</summary>
+        public void NotifyShopOnlyHint()
+        {
+            if (_shopHintCooldown > 0f)
+            {
+                return;
+            }
+
+            _shopHintCooldown = 2.5f;
+            ToastRequested?.Invoke("Улучшения продаются только в лавке торговца в лагере — подойди и нажми E", ToastKind.Default);
         }
 
         public void ConfigureStory(VillageView village)
@@ -1886,6 +1899,11 @@ namespace GoldTon
                 _merchantPhraseTimer = Mathf.Max(0f, _merchantPhraseTimer - Time.unscaledDeltaTime);
             }
 
+            if (_shopHintCooldown > 0f && Time.unscaledDeltaTime > 0f)
+            {
+                _shopHintCooldown = Mathf.Max(0f, _shopHintCooldown - Time.unscaledDeltaTime);
+            }
+
             if (_shopOpenDelay > 0f && Time.unscaledDeltaTime > 0f)
             {
                 _shopOpenDelay -= Time.unscaledDeltaTime;
@@ -2018,7 +2036,7 @@ namespace GoldTon
             {
                 case GoalSystem.GoalBlocks:
                     GrantXp(_balance.XpFirstToolUse);
-                    ToastRequested?.Invoke("Инструменты покупаются в меню улучшений — Tab", ToastKind.Default);
+                    ToastRequested?.Invoke("Инструменты покупаются в лавке торговца в лагере (E)", ToastKind.Default);
                     break;
                 case GoalSystem.GoalFirstGold:
                     GrantMilestone();

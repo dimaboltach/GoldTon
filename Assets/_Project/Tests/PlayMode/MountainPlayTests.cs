@@ -147,7 +147,8 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_root.Q("slot-item-3").ClassListContains("locked"), Is.True);
             Assert.That(_root.Q<Label>("level-text").text, Is.EqualTo("Ур. 1 · 0 / 100 XP"));
             Assert.That(_root.Q<Label>("context-hint").text, Does.StartWith("Возьмите кирку"));
-            Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Снаряжение"));
+            Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Магазин"));
+            Assert.That(LabelTexts(_root.Q("key-hints")), Does.Not.Contain("Снаряжение"));
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Навыки"));
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Прыжок"));
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Присесть"));
@@ -191,7 +192,7 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_root.Q<Label>("goal-eyebrow").text, Does.StartWith("ЦЕЛЬ "));
             Assert.That(_session.IsToolUnlocked(ToolId.Shovel), Is.False, "Tools after the pick are bought in the upgrade menu, not handed out by the first goal.");
             Assert.That(_root.Q("slot-item-3").ClassListContains("locked"), Is.True);
-            Assert.That(LabelTexts(_root.Q("toasts")), Does.Contain("Инструменты покупаются в меню улучшений — Tab"));
+            Assert.That(LabelTexts(_root.Q("toasts")), Does.Contain("Инструменты покупаются в лавке торговца в лагере (E)"));
 
             // Carry the ore to the yard crusher: stand next to it, the hint offers "E", crushing turns ore into coins.
             _session.Walker.RestorePose(new Vector3(_session.CrusherPosition.x, 0.06f, _session.CrusherPosition.z + 2.2f), 180f, 0f);
@@ -832,6 +833,44 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.BackpackGoldDg, Is.EqualTo(savedBackpackGold));
             Assert.That(_root.Q<Label>("backpack-text").text, Does.StartWith("РЮКЗАК " + savedBackpackCount + " / 80"));
             Assert.That(Object.FindAnyObjectByType<YardView>(), Is.Not.Null, "The processing yard (crusher + truck) is part of the scene.");
+        }
+
+        [UnityTest]
+        public IEnumerator Upgrades_AreSoldOnlyAtTheMerchant_NotByTab()
+        {
+            yield return null;
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None));
+
+            // Tab far from the merchant must not open the upgrade shop: only a reminder toast appears.
+            yield return PressKey(Key.Tab);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None), "Tab must not open the shop outside the merchant.");
+            Assert.That(LabelTexts(_root.Q("toasts")), Does.Contain("Улучшения продаются только в лавке торговца в лагере — подойди и нажми E"));
+
+            // Walk up to the merchant and press E: the shop (upgrades) opens.
+            Vector3 merchant = _session.MerchantPosition;
+            _walker.RestorePose(new Vector3(merchant.x, 0.06f, merchant.z + 2.2f), 180f, 0f);
+            Physics.SyncTransforms();
+            yield return null;
+            yield return null;
+            yield return PressKey(Key.E);
+            yield return null;
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Inventory), "E at the merchant opens the shop / upgrades screen.");
+
+            // Closing the shop returns to the world; Tab still refuses to reopen it remotely.
+            _menuView.CloseScreen();
+            yield return null;
+            yield return PressKey(Key.Tab);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None));
+        }
+
+        [UnityTest]
+        public IEnumerator RainLoop_UsesLongRecordedClip()
+        {
+            var audio = Object.FindAnyObjectByType<GoldTon.Audio.StageAudio>();
+            Assert.That(audio, Is.Not.Null, "StageAudio is part of the scene.");
+            Assert.That(audio.RainClip, Is.Not.Null, "The real CC0 rain recording must be wired by the scene builder.");
+            Assert.That(audio.RainClip.length, Is.GreaterThan(30f), "The rain loop must be long (45 s), not a 3-second procedural snippet.");
+            yield return null;
         }
     }
 }

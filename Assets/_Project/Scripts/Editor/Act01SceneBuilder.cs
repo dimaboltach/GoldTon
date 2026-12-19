@@ -39,6 +39,7 @@ namespace GoldTon.Editor
         private const string ParticleTexFolder = "Assets/ThirdParty/KenneyParticles/PNG/";
         private const string ForestClipPath = "Assets/ThirdParty/OGA/TinyWorlds/forest_ambience.mp3";
         private const string MusicClipPath = "Assets/ThirdParty/OGA/cynicmusic/town_theme_rpg.mp3";
+        private const string RainClipPath = "Assets/ThirdParty/OGA/Ylmir/rain_loop.ogg";
 
         private const float UpgradePriceGrowth = 2.0f;
 
@@ -89,7 +90,7 @@ namespace GoldTon.Editor
 
             PlayerSettings.productName = "Сердце горы";
             PlayerSettings.companyName = "GoldTon";
-            PlayerSettings.bundleVersion = "2.14.0";
+            PlayerSettings.bundleVersion = "2.15.0";
 
             BalanceConfig balance = EnsureBalanceConfig();
             Dictionary<string, Material> materials = EnsureMaterials();
@@ -1624,10 +1625,15 @@ namespace GoldTon.Editor
 
             AudioClip[] crushClips = LoadClips(impact + "impactSoft_heavy_000.ogg", impact + "impactWood_medium_000.ogg");
             AudioClip[] truckClips = LoadClips(impact + "impactWood_medium_000.ogg", impact + "footstep_wood_000.ogg");
+            AudioClip rainClip = AssetDatabase.LoadAssetAtPath<AudioClip>(RainClipPath);
+            if (rainClip == null)
+            {
+                Debug.LogWarning("[Act01SceneBuilder] Audio clip missing: " + RainClipPath);
+            }
 
             StageAudio stageAudio = audioObject.AddComponent<StageAudio>();
             stageAudio.Configure(session, walker, ambience, music, sfx, digClips, coinClips, stepClips, uiClips, boomClips);
-            stageAudio.ConfigureExtraClips(crushClips, truckClips);
+            stageAudio.ConfigureExtraClips(crushClips, truckClips, rainClip);
             return stageAudio;
         }
 

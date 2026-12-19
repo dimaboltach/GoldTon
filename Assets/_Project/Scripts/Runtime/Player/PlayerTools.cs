@@ -16,11 +16,11 @@ namespace GoldTon.Player
     /// </summary>
     public sealed class PlayerTools : MonoBehaviour
     {
-        private const string MessageShovelLocked = "Лопата: купите улучшение «Лопата» в меню (Tab)";
-        private const string MessageJackhammerLocked = "Отбойный молоток: купите улучшение в меню (Tab)";
-        private const string MessageDynamiteLocked = "Динамит: купите улучшение в меню (Tab)";
-        private const string MessageDrillLocked = "Алмазный бур: купите улучшение в меню (Tab)";
-        private const string MessageCutterLocked = "Плазменный резак: купите улучшение в меню (Tab)";
+        private const string MessageShovelLocked = "Лопата: купите улучшение «Лопата» в лавке торговца (E)";
+        private const string MessageJackhammerLocked = "Отбойный молоток: купите улучшение в лавке торговца (E)";
+        private const string MessageDynamiteLocked = "Динамит: купите улучшение в лавке торговца (E)";
+        private const string MessageDrillLocked = "Алмазный бур: купите улучшение в лавке торговца (E)";
+        private const string MessageCutterLocked = "Плазменный резак: купите улучшение в лавке торговца (E)";
         private const string MessageChargePlaced = "Заряд установлен — отходите!";
         private const string MessagePickAxe = "Возьмите инструмент (2–7)";
         private const string MessageBackpackFull = "Рюкзак полон — отнесите руду к дробилке у лагеря (E)";
@@ -761,7 +761,7 @@ namespace GoldTon.Player
                     ToolId best = ToolCatalog.BestToolFor(aimed);
                     if (tool == ToolId.Pick)
                     {
-                        _draft.Rows.Add(new HudHintRow(HudHintSegment.PlainText($"«{rockName}»: кирка не берёт — улучшите кирку (Tab) или возьмите {ToolCatalog.ToolName(best)}")));
+                        _draft.Rows.Add(new HudHintRow(HudHintSegment.PlainText($"«{rockName}»: кирка не берёт — улучшите кирку в лавке торговца (E) или возьмите {ToolCatalog.ToolName(best)}")));
                     }
                     else
                     {
