@@ -149,6 +149,8 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_root.Q<Label>("context-hint").text, Does.StartWith("Возьмите кирку"));
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Магазин"));
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Not.Contain("Снаряжение"));
+            Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Факел"));
+            Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Лестница"));
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Навыки"));
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Прыжок"));
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Присесть"));
@@ -871,6 +873,266 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(audio.RainClip, Is.Not.Null, "The real CC0 rain recording must be wired by the scene builder.");
             Assert.That(audio.RainClip.length, Is.GreaterThan(30f), "The rain loop must be long (45 s), not a 3-second procedural snippet.");
             yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator FirstPersonTools_UseDepthClearedViewModelCamera_AndCastNoShadows()
+        {
+            yield return null;
+            Camera main = _session.PlayerCamera;
+            Transform viewCameraTransform = main.transform.Find("ViewModelCamera");
+            Assert.That(viewCameraTransform, Is.Not.Null, "A dedicated depth-cleared ViewModelCamera must be a child of PlayerCamera.");
+            Camera viewCamera = viewCameraTransform.GetComponent<Camera>();
+            Assert.That(viewCamera, Is.Not.Null);
+            Assert.That(viewCamera.cullingMask, Is.EqualTo(1 << 31), "The viewmodel camera renders only the dedicated viewmodel layer (31).");
+            Assert.That(main.cullingMask & (1 << 31), Is.EqualTo(0), "The world camera must not draw viewmodel-layer renderers.");
+
+            // URP camera stacking: viewmodel camera is an Overlay with clearDepth in the base camera's stack.
+            System.Type camDataType = System.Type.GetType("UnityEngine.Rendering.Universal.UniversalAdditionalCameraData, Unity.RenderPipelines.Universal.Runtime");
+            Assert.That(camDataType, Is.Not.Null, "URP additional camera data type must be available in PlayMode.");
+            Component mainData = main.GetComponent(camDataType);
+            Component overlayData = viewCameraTransform.GetComponent(camDataType);
+            Assert.That(mainData, Is.Not.Null);
+            Assert.That(overlayData, Is.Not.Null);
+            Assert.That(camDataType.GetProperty("renderType").GetValue(overlayData).ToString(), Is.EqualTo("Overlay"));
+            Assert.That(camDataType.GetProperty("clearDepth").GetValue(overlayData), Is.EqualTo(true), "The overlay camera must clear depth so walls never clip the tool/hands.");
+            var stack = camDataType.GetProperty("cameraStack").GetValue(mainData) as System.Collections.IList;
+            Assert.That(stack, Is.Not.Null, "The base camera must have a URP camera stack.");
+            Assert.That(stack.Contains(viewCamera), Is.True, "The viewmodel overlay camera must be in the base camera's stack.");
+
+            Transform pivot = main.transform.Find("ToolPivot");
+            Assert.That(pivot, Is.Not.Null, "ToolPivot holds all seven first-person view models.");
+            Assert.That(pivot.gameObject.layer, Is.EqualTo(31));
+            int renderers = 0;
+            foreach (Transform model in pivot)
+            {
+                foreach (Renderer renderer in model.GetComponentsInChildren<Renderer>(true))
+                {
+                    renderers++;
+                    Assert.That(renderer.gameObject.layer, Is.EqualTo(31), model.name + " renderer must be on the viewmodel layer.");
+                    Assert.That(renderer.shadowCastingMode, Is.EqualTo(ShadowCastingMode.Off), model.name + " must not cast a (giant blurry) shadow.");
+                }
+            }
+
+            Assert.That(renderers, Is.GreaterThan(20), "All tool models (hands, pick, shovel, ...) must be present.");
+        }
+
+        [UnityTest]
+        public IEnumerator Snowfall_GraduallyWhitensWorldMaterials()
+        {
+            yield return null;
+            WeatherView weather = _session.Weather;
+            Assert.That(weather, Is.Not.Null);
+            GameObject ground = GameObject.Find("PlayGround");
+            Assert.That(ground, Is.Not.Null);
+            Material grass = ground.GetComponent<Renderer>().sharedMaterial;
+            Color before = grass.GetColor("_BaseColor");
+
+            weather.SetWeather(WeatherKind.Snow);
+            float deadline = Time.realtimeSinceStartup + 4.2f;
+            while (Time.realtimeSinceStartup < deadline)
+            {
+                yield return null;
+            }
+
+            Color after = grass.GetColor("_BaseColor");
+            Assert.That(weather.SnowCover, Is.GreaterThan(0.08f), "Snow must accumulate gradually while it snows.");
+            Assert.That(after.r, Is.GreaterThan(before.r + 0.01f), "The grass/ground surface must whiten as snow accumulates.");
+            Assert.That(after.g, Is.GreaterThan(before.g + 0.01f));
+            Assert.That(after.b, Is.GreaterThan(before.b + 0.01f));
+        }
+
+        [UnityTest]
+        public IEnumerator Footsteps_StopWhileAirborne_AndResumeOnGround()
+        {
+            yield return null;
+            var audio = Object.FindAnyObjectByType<GoldTon.Audio.StageAudio>();
+            Assert.That(audio, Is.Not.Null);
+            int before = audio.FootstepCount;
+
+            // Jump/fall through the air while holding W: the walking sound must stay silent.
+            _walker.RestorePose(new Vector3(4f, 4.6f, -21.5f), 90f, 0f);
+            Physics.SyncTransforms();
+            yield return null;
+            InputSystem.QueueStateEvent(_keyboard, new KeyboardState(Key.W));
+            InputSystem.Update();
+            float deadline = Time.realtimeSinceStartup + 0.65f;
+            while (Time.realtimeSinceStartup < deadline)
+            {
+                yield return null;
+                Assert.That(_walker.IsGrounded, Is.False, "The test player must still be falling.");
+            }
+
+            InputSystem.QueueStateEvent(_keyboard, new KeyboardState());
+            InputSystem.Update();
+            yield return null;
+            Assert.That(audio.FootstepCount, Is.EqualTo(before), "No footsteps may play while airborne (jumping/falling), even with W held.");
+
+            // On solid ground the footsteps come back.
+            _walker.RestorePose(new Vector3(0.5f, 0.06f, -21.5f), 90f, 0f);
+            Physics.SyncTransforms();
+            for (int i = 0; i < 4; i++) yield return null;
+            InputSystem.QueueStateEvent(_keyboard, new KeyboardState(Key.W));
+            InputSystem.Update();
+            float gameStart = Time.time;
+            deadline = Time.realtimeSinceStartup + 4f;
+            while (Time.time - gameStart < 1.4f && Time.realtimeSinceStartup < deadline)
+            {
+                yield return null;
+            }
+
+            InputSystem.QueueStateEvent(_keyboard, new KeyboardState());
+            InputSystem.Update();
+            yield return null;
+            Assert.That(audio.FootstepCount, Is.GreaterThan(before), "Footsteps must resume when walking on the ground.");
+        }
+
+        [UnityTest]
+        public IEnumerator JumpAndRunCards_IncreaseWalkerJumpAndSpeed()
+        {
+            yield return null;
+            float baseSpeed = _walker.SpeedMultiplier;
+            Assert.That(_walker.JumpHeightMultiplier, Is.EqualTo(1f).Within(0.001f));
+            _session.CreditMoney(1000L);
+            long coinsBefore = _session.Coins;
+            Assert.That(_session.TryBuyUpgradeNet(12), Is.True, "Buy the Jump card (index 12, 27 coins).");
+            Assert.That(_session.TryBuyUpgradeNet(13), Is.True, "Buy the Run card (index 13, 30 coins).");
+            yield return null;
+            Assert.That(_session.Coins, Is.EqualTo(coinsBefore - 57L));
+            Assert.That(_session.Progression.JumpHeightBp, Is.EqualTo(800));
+            Assert.That(_session.Progression.RunSpeedBp, Is.EqualTo(500));
+            Assert.That(_walker.JumpHeightMultiplier, Is.EqualTo(1.08f).Within(0.001f), "The Jump card must reach the walker.");
+            Assert.That(_walker.SpeedMultiplier, Is.EqualTo(baseSpeed * 1.05f).Within(0.01f), "The Run card must raise walker speed by 5 % per level.");
+        }
+
+        [UnityTest]
+        public IEnumerator TorchPlacement_EnforcesSpacingAgainstSpam()
+        {
+            yield return null;
+            Assert.That(_session.TryPlaceTorch(new Vector3(8f, 0.05f, 20f), Vector3.up), Is.True, "First torch places fine.");
+            Assert.That(_session.TorchCount, Is.EqualTo(1));
+            Assert.That(_session.IsTooCloseToTorch(new Vector3(9f, 0.05f, 20f)), Is.True);
+            Assert.That(_session.TryPlaceTorch(new Vector3(9f, 0.05f, 20f), Vector3.up), Is.False, "A torch only 1 m away must be rejected (min spacing 2.5 m).");
+            Assert.That(_session.TorchCount, Is.EqualTo(1));
+            Assert.That(_session.TryPlaceTorch(new Vector3(10.6f, 0.05f, 20f), Vector3.up), Is.True, "A torch 2.6 m away is allowed.");
+            Assert.That(_session.TorchCount, Is.EqualTo(2));
+            Assert.That(LabelTexts(_root.Q("toasts")), Does.Contain("Слишком близко к другому факелу — между факелами нужно не меньше 2,5 м"));
+        }
+
+        [UnityTest]
+        public IEnumerator LadderPlacement_CanBeClimbed()
+        {
+            // Open flat meadow south of the mountain. The ladder sits at x=0.94 facing west (outward = -X);
+            // the player starts in front of it at x=0.51 facing east (+X), i.e. facing the ladder/wall.
+            Vector3 ladderBase = new Vector3(0.94f, 0.02f, -21.5f);
+            Assert.That(_session.TryPlaceLadder(ladderBase, Vector3.left), Is.True, "Ladder places against a vertical surface.");
+            Assert.That(_session.LadderCount, Is.EqualTo(1));
+            _walker.RestorePose(new Vector3(0.51f, 0.02f, -21.5f), 90f, 0f);
+            Physics.SyncTransforms();
+            yield return null;
+            yield return null;
+
+            InputSystem.QueueStateEvent(_keyboard, new KeyboardState(Key.W));
+            InputSystem.Update();
+            float gameStart = Time.time;
+            float deadline = Time.realtimeSinceStartup + 4f;
+            while (Time.time - gameStart < 0.55f && Time.realtimeSinceStartup < deadline)
+            {
+                yield return null;
+            }
+
+            Assert.That(_walker.IsClimbing, Is.True, "Walking into the ladder (W) must start climbing.");
+            Assert.That(_walker.transform.position.y, Is.GreaterThan(0.45f), "Climbing W must raise the player up the ladder.");
+
+            InputSystem.QueueStateEvent(_keyboard, new KeyboardState());
+            InputSystem.Update();
+            yield return null;
+            yield return null;
+            Assert.That(_walker.IsClimbing, Is.True, "Releasing W holds the player on the ladder.");
+            float heldY = _walker.transform.position.y;
+            gameStart = Time.time;
+            deadline = Time.realtimeSinceStartup + 2f;
+            while (Time.time - gameStart < 0.2f && Time.realtimeSinceStartup < deadline)
+            {
+                yield return null;
+            }
+
+            Assert.That(Mathf.Abs(_walker.transform.position.y - heldY), Is.LessThan(0.08f), "Without W/S the player neither rises nor falls on the ladder.");
+
+            // Space hops off the ladder.
+            InputSystem.QueueStateEvent(_keyboard, new KeyboardState(Key.Space));
+            InputSystem.Update();
+            yield return null;
+            InputSystem.QueueStateEvent(_keyboard, new KeyboardState());
+            InputSystem.Update();
+            yield return null;
+            yield return null;
+            Assert.That(_walker.IsClimbing, Is.False, "Space jumps off the ladder.");
+        }
+
+        [UnityTest]
+        public IEnumerator Placeables_SurviveSaveAndReload()
+        {
+            yield return null;
+            Vector3 torchPos = new Vector3(8f, 0.05f, 20f);
+            Vector3 ladderPos = new Vector3(0.94f, 0.02f, -21.5f);
+            Assert.That(_session.TryPlaceTorch(torchPos, Vector3.up), Is.True);
+            Assert.That(_session.TryPlaceLadder(ladderPos, Vector3.left), Is.True);
+            Assert.That(_session.SaveNow(false), Is.True);
+
+            SceneManager.LoadScene("Act01_Verkhovye", LoadSceneMode.Single);
+            yield return null;
+            yield return null;
+            _session = Object.FindAnyObjectByType<GameSession>();
+            _root = Object.FindAnyObjectByType<UIDocument>().rootVisualElement;
+            Assert.That(_session.TorchCount, Is.EqualTo(1), "Placed torches survive save/load.");
+            Assert.That(_session.LadderCount, Is.EqualTo(1), "Placed ladders survive save/load.");
+            Assert.That(_session.Torches[0].transform.position.z, Is.EqualTo(torchPos.z).Within(0.05f));
+            Assert.That(_session.Ladders[0].BasePosition.x, Is.EqualTo(ladderPos.x).Within(0.05f));
+        }
+
+        [UnityTest]
+        public IEnumerator PauseMenu_ReturnToStartButton_KeepsResources()
+        {
+            yield return null;
+            _session.CreditMoney(321L);
+            _session.Progression.AddXp(150);
+            long coinsBefore = _session.Coins;
+            long goldBefore = _session.TotalGoldDg;
+            int xpBefore = _session.Progression.Xp;
+            int levelBefore = _session.Progression.Level;
+            int upgradesBefore = _session.Progression.TotalUpgradeLevels;
+
+            _walker.RestorePose(new Vector3(16f, 0.08f, 26f), 45f, 0f);
+            Physics.SyncTransforms();
+            yield return null;
+
+            _menuView.OpenScreen(MenuScreen.Pause);
+            yield return null;
+            bool foundButton = false;
+            foreach (Button button in _root.Query<Button>().ToList())
+            {
+                if (button.text == "Вернуться на старт")
+                {
+                    foundButton = true;
+                    break;
+                }
+            }
+
+            Assert.That(foundButton, Is.True, "The pause menu must contain the «Вернуться на старт» rescue button.");
+            _menuView.CloseScreen();
+            yield return null;
+
+            _session.ReturnToStartPosition();
+            yield return null;
+            Vector3 pos = _walker.transform.position;
+            Assert.That(Vector3.Distance(pos, _session.StartPosition), Is.LessThan(0.35f), "The player returns to the initial spawn position.");
+            Assert.That(_session.Coins, Is.EqualTo(coinsBefore), "Returning to start must not cost coins.");
+            Assert.That(_session.TotalGoldDg, Is.EqualTo(goldBefore), "Returning to start keeps gold/resources.");
+            Assert.That(_session.Progression.Xp, Is.EqualTo(xpBefore));
+            Assert.That(_session.Progression.Level, Is.EqualTo(levelBefore));
+            Assert.That(_session.Progression.TotalUpgradeLevels, Is.EqualTo(upgradesBefore));
+            Assert.That(LabelTexts(_root.Q("toasts")), Does.Contain("Возврат на старт — ресурсы, улучшения и прогресс сохранены"));
         }
     }
 }

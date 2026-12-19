@@ -49,7 +49,7 @@ namespace GoldTon.Editor
         };
 
         // Money coins (1 kg of gold = 1 000 coins), not grams of gold.
-        private static readonly int[] UpgradeBasePrices = { 24, 21, 84, 120, 210, 360, 14, 33, 24, 33, 45, 18 };
+        private static readonly int[] UpgradeBasePrices = { 24, 21, 84, 120, 210, 360, 14, 33, 24, 33, 45, 18, 27, 30 };
 
         // The big mountain (base radius 23 m around (0, 0, 8)) leaves the old small-world layout inside its foot,
         // so the camp, trees, boulders, decorations and the spawn are scaled around the mountain centre.
@@ -90,7 +90,7 @@ namespace GoldTon.Editor
 
             PlayerSettings.productName = "Сердце горы";
             PlayerSettings.companyName = "GoldTon";
-            PlayerSettings.bundleVersion = "2.15.0";
+            PlayerSettings.bundleVersion = "2.16.0";
 
             BalanceConfig balance = EnsureBalanceConfig();
             Dictionary<string, Material> materials = EnsureMaterials();
@@ -142,6 +142,8 @@ namespace GoldTon.Editor
             var dynamicRoot = new GameObject("Dynamic").transform;
             dynamicRoot.SetParent(environment, false);
             GameObject dynamiteTemplate = BuildDynamiteTemplate(dynamicRoot, materials);
+            GameObject torchTemplate = BuildTorchTemplate(dynamicRoot, materials);
+            GameObject ladderTemplate = BuildLadderTemplate(dynamicRoot, materials);
 
             // Player rig with the miner body (casts a shadow, visible when looking down) and all seven tool view models.
             Camera playerCamera = BuildPlayer(balance, materials, palette, out FirstPersonWalker walker, out PlayerTools playerTools, out FirstPersonViewTools viewTools, out Transform pickPivot, out GameObject[] toolModels);
@@ -155,6 +157,7 @@ namespace GoldTon.Editor
             session.Configure(balance, walker, playerTools, playerCamera, mountain, fx, nuggets, artifacts);
             session.ConfigureRespawn(SpawnPosition, SpawnYaw);
             session.ConfigureDynamite(dynamiteTemplate, dynamicRoot);
+            session.ConfigurePlaceables(torchTemplate, ladderTemplate);
             session.ConfigureYard(yard, CrusherPosition);
             session.ConfigureStory(village);
             BuildMerchant(environment, materials, session);
@@ -267,7 +270,7 @@ namespace GoldTon.Editor
             var weatherObject = new GameObject("Weather");
             weatherObject.transform.SetParent(parent, false);
             WeatherView weather = weatherObject.AddComponent<WeatherView>();
-            weather.Configure(sun, backdrop, materials["WeatherParticle"]);
+            weather.Configure(sun, backdrop, materials["WeatherParticle"], SnowMaterials(materials));
             return weather;
         }
 
@@ -1200,6 +1203,61 @@ namespace GoldTon.Editor
             return template;
         }
 
+        /// <summary>Placeable wall torch (G): wooden handle, glowing low-poly flame and a warm flickering point light.</summary>
+        private static GameObject BuildTorchTemplate(Transform parent, Dictionary<string, Material> materials)
+        {
+            var template = new GameObject("TorchTemplate");
+            template.transform.SetParent(parent, false);
+            template.transform.localPosition = Vector3.zero;
+            CreateBox(template.transform, "Handle", new Vector3(0f, 0.28f, 0f), new Vector3(0.065f, 0.56f, 0.065f), materials["WoodDark"], false);
+            CreateBox(template.transform, "Grip", new Vector3(0f, 0.14f, 0f), new Vector3(0.085f, 0.10f, 0.085f), materials["ColorTan"], false);
+            CreateBox(template.transform, "WickCup", new Vector3(0f, 0.56f, 0f), new Vector3(0.13f, 0.09f, 0.13f), materials["IronDark"], false);
+            CreatePrimitive(template.transform, "FlameOuter", PrimitiveType.Sphere, new Vector3(0f, 0.71f, 0f), new Vector3(0.17f, 0.25f, 0.17f), Quaternion.identity, materials["EmissionOrange"], false);
+            CreatePrimitive(template.transform, "FlameCore", PrimitiveType.Sphere, new Vector3(0f, 0.75f, 0f), new Vector3(0.10f, 0.15f, 0.10f), Quaternion.identity, materials["EmissionSpark"], false);
+
+            var lightObject = new GameObject("Light");
+            lightObject.transform.SetParent(template.transform, false);
+            lightObject.transform.localPosition = new Vector3(0f, 0.72f, 0f);
+            Light light = lightObject.AddComponent<Light>();
+            light.type = LightType.Point;
+            light.color = new Color(1f, 0.64f, 0.32f);
+            light.intensity = 2.6f;
+            light.range = 9.5f;
+            light.shadows = LightShadows.None;
+            AddUrpLightData(lightObject);
+
+            TorchLight torchLight = template.AddComponent<TorchLight>();
+            torchLight.Configure(light, 2.6f);
+            SetLayerRecursive(template, LayerMask.NameToLayer("Ignore Raycast"));
+            template.SetActive(false);
+            return template;
+        }
+
+        /// <summary>Placeable 4 m wooden ladder (L): two rails and rungs, no colliders (climbing is handled by FirstPersonWalker).</summary>
+        private static GameObject BuildLadderTemplate(Transform parent, Dictionary<string, Material> materials)
+        {
+            const float height = GameSession.LadderHeightMeters;
+            const float width = GameSession.LadderWidthMeters;
+            var template = new GameObject("LadderTemplate");
+            template.transform.SetParent(parent, false);
+            template.transform.localPosition = Vector3.zero;
+            float railX = (width * 0.5f) - 0.035f;
+            CreateBox(template.transform, "RailL", new Vector3(-railX, height * 0.5f, 0.035f), new Vector3(0.075f, height, 0.075f), materials["Wood"], false);
+            CreateBox(template.transform, "RailR", new Vector3(railX, height * 0.5f, 0.035f), new Vector3(0.075f, height, 0.075f), materials["Wood"], false);
+            int rung = 0;
+            for (float y = 0.24f; y < height - 0.08f; y += 0.36f)
+            {
+                CreateBox(template.transform, "Rung" + rung, new Vector3(0f, y, 0.035f), new Vector3(width - 0.05f, 0.055f, 0.065f), materials["WoodInner"], false);
+                rung++;
+            }
+
+            LadderView ladderView = template.AddComponent<LadderView>();
+            ladderView.Configure(height, width);
+            SetLayerRecursive(template, LayerMask.NameToLayer("Ignore Raycast"));
+            template.SetActive(false);
+            return template;
+        }
+
         // ------------------------------------------------------------------ Player
 
         private static Camera BuildPlayer(
@@ -1229,9 +1287,30 @@ namespace GoldTon.Editor
             cameraComponent.fieldOfView = balance.FieldOfView;
             cameraComponent.nearClipPlane = 0.05f;
             cameraComponent.farClipPlane = 460f;
+            // The first-person tool renders through a second depth-cleared camera on its own layer, so the weapon/hands
+            // never clip into walls, rocks or the cave ceiling when the player hugs geometry (feedback 20.12.2026).
+            const int viewModelLayer = 31;
+            cameraComponent.cullingMask = ~(1 << viewModelLayer);
             cameraObject.AddComponent<AudioListener>();
             AddUrpCameraData(cameraObject);
             EnablePostProcessing(cameraObject);
+
+            var viewCameraObject = new GameObject("ViewModelCamera");
+            viewCameraObject.transform.SetParent(cameraObject.transform, false);
+            viewCameraObject.transform.localPosition = Vector3.zero;
+            viewCameraObject.transform.localRotation = Quaternion.identity;
+            Camera viewCamera = viewCameraObject.AddComponent<Camera>();
+            viewCamera.clearFlags = CameraClearFlags.Nothing;
+            viewCamera.backgroundColor = cameraComponent.backgroundColor;
+            viewCamera.cullingMask = 1 << viewModelLayer;
+            viewCamera.fieldOfView = balance.FieldOfView;
+            viewCamera.nearClipPlane = 0.03f;
+            viewCamera.farClipPlane = 12f;
+            viewCamera.depth = cameraComponent.depth;
+            viewCamera.allowHDR = cameraComponent.allowHDR;
+            viewCamera.allowMSAA = cameraComponent.allowMSAA;
+            AddUrpCameraData(viewCameraObject);
+            ConfigureUrpOverlayCamera(cameraObject, viewCameraObject);
 
             // Miner's headlamp: a warm point light on the camera so caves and tunnels read in the dark.
             var lampObject = new GameObject("Headlamp");
@@ -1243,8 +1322,8 @@ namespace GoldTon.Editor
             headlamp.intensity = 1.5f;
             headlamp.range = 9.5f;
             headlamp.shadows = LightShadows.None;
-            // The headlamp lights the world, not the player's own body and view models (they live on the ignore-raycast layer).
-            headlamp.cullingMask = ~(1 << viewLayer);
+            // The headlamp lights the world, not the player's own body (ignore-raycast layer) or the view models (layer 31).
+            headlamp.cullingMask = ~((1 << viewLayer) | (1 << viewModelLayer));
             AddUrpLightData(lampObject);
 
             // Visible miner body on the walker root: casts a real shadow on the ground; the camera sits inside the
@@ -1258,11 +1337,11 @@ namespace GoldTon.Editor
 
             // First-person tool view models on a shoulder pivot (all seven built; only the selected one is active).
             var pivot = new GameObject("ToolPivot");
-            pivot.layer = viewLayer;
+            pivot.layer = viewModelLayer;
             pivot.transform.SetParent(cameraObject.transform, false);
             pivot.transform.localPosition = new Vector3(0.44f, -0.46f, 0.56f);
             pivot.transform.localRotation = Quaternion.Euler(-8f, -14f, 10f);
-            toolModels = BuildViewToolModels(pivot.transform, materials, viewLayer);
+            toolModels = BuildViewToolModels(pivot.transform, materials, viewModelLayer);
 
             playerTools = playerObject.AddComponent<PlayerTools>();
             viewTools = playerObject.AddComponent<FirstPersonViewTools>();
@@ -1377,6 +1456,14 @@ namespace GoldTon.Editor
         private static GameObject FinishModel(GameObject root, int layer)
         {
             SetLayerRecursive(root, layer);
+            // First-person tools/hands must never cast shadows: a view-model millimetres from the camera used to
+            // project a giant blurry hand shadow on the ground (feedback 20.12.2026, especially visible in Hands mode).
+            foreach (Renderer renderer in root.GetComponentsInChildren<Renderer>(true))
+            {
+                renderer.shadowCastingMode = ShadowCastingMode.Off;
+                renderer.receiveShadows = false;
+            }
+
             root.SetActive(false);
             return root;
         }
@@ -1918,6 +2005,35 @@ namespace GoldTon.Editor
             return materials;
         }
 
+        /// <summary>
+        /// Flat-colour outdoor palette that gradually turns snow-white while it snows (WeatherView.SnowCover).
+        /// Deliberately excludes player/viewmodel materials (Wood, Steel, Hand ...), glowing ore/crystal/heart,
+        /// water, sky and UI so only the world surface whitens.
+        /// </summary>
+        private static Material[] SnowMaterials(Dictionary<string, Material> materials)
+        {
+            string[] names =
+            {
+                "GroundGrass", "FarHill", "PathDirt", "Asphalt",
+                "BackdropGrass", "BackdropGrassDark", "BackdropRock", "BackdropRockDark",
+                "BackdropFoliageDark", "BackdropFoliageLight", "BackdropFoliageFall", "BackdropTrunk", "BackdropShore",
+                "RockSoil", "RockSandstone", "RockClay", "RockShale", "RockGranite", "RockBasalt", "RockGrass",
+                "MeadowGrass", "MeadowGrassLight", "MeadowGrassDark", "MeadowGrassDry", "Grass",
+                "LeafGreen", "LeafDark", "LeafFall", "LeafLight", "LeafGold", "Bark", "Birch", "BarkDark",
+                "Stone", "StoneDark", "Dirt", "TentGreen", "TentLight", "Thatch", "ThatchDark"
+            };
+            var list = new List<Material>(names.Length);
+            for (int i = 0; i < names.Length; i++)
+            {
+                if (materials.TryGetValue(names[i], out Material material) && material != null)
+                {
+                    list.Add(material);
+                }
+            }
+
+            return list.ToArray();
+        }
+
         /// <summary>Material order expected by BackdropView (MatGrass .. MatShore).</summary>
         private static Material[] BackdropMaterials(Dictionary<string, Material> materials)
         {
@@ -2227,6 +2343,55 @@ namespace GoldTon.Editor
         {
             Type type = Type.GetType("UnityEngine.Rendering.Universal.UniversalAdditionalCameraData, Unity.RenderPipelines.Universal.Runtime");
             if (type != null && cameraObject.GetComponent(type) == null) cameraObject.AddComponent(type);
+        }
+
+        /// <summary>
+        /// URP camera stacking: the main camera is Base, the viewmodel camera is an Overlay with clearDepth = true, so
+        /// it renders after the world (clearing depth only) and the tool/hands are never clipped by walls.
+        /// A second Base camera cannot be used: URP does not support Clear Flags = Depth on Base cameras (it becomes
+        /// SolidColor and wipes the world), hence the Overlay stack via reflection (the Editor assembly avoids a hard URP ref).
+        /// </summary>
+        private static void ConfigureUrpOverlayCamera(GameObject mainCameraObject, GameObject overlayCameraObject)
+        {
+            Type camDataType = Type.GetType("UnityEngine.Rendering.Universal.UniversalAdditionalCameraData, Unity.RenderPipelines.Universal.Runtime");
+            if (camDataType == null)
+            {
+                return;
+            }
+
+            Component mainData = mainCameraObject.GetComponent(camDataType) ?? mainCameraObject.AddComponent(camDataType);
+            Component overlayData = overlayCameraObject.GetComponent(camDataType) ?? overlayCameraObject.AddComponent(camDataType);
+            PropertyInfo renderTypeProp = camDataType.GetProperty("renderType");
+            if (renderTypeProp != null && renderTypeProp.CanWrite)
+            {
+                renderTypeProp.SetValue(mainData, Enum.ToObject(renderTypeProp.PropertyType, 0));   // Base
+                renderTypeProp.SetValue(overlayData, Enum.ToObject(renderTypeProp.PropertyType, 1)); // Overlay
+            }
+
+            PropertyInfo clearDepthProp = camDataType.GetProperty("clearDepth");
+            if (clearDepthProp != null && clearDepthProp.CanWrite)
+            {
+                clearDepthProp.SetValue(overlayData, true);
+            }
+
+            PropertyInfo postProp = camDataType.GetProperty("renderPostProcessing");
+            if (postProp != null && postProp.CanWrite)
+            {
+                postProp.SetValue(overlayData, false);
+            }
+
+            PropertyInfo stackProp = camDataType.GetProperty("cameraStack");
+            if (stackProp != null && stackProp.CanRead)
+            {
+                if (stackProp.GetValue(mainData) is System.Collections.IList stack)
+                {
+                    stack.Clear();
+                    stack.Add(overlayCameraObject.GetComponent<Camera>());
+                }
+            }
+
+            EditorUtility.SetDirty(mainData);
+            EditorUtility.SetDirty(overlayData);
         }
 
         private static void EnablePostProcessing(GameObject cameraObject)

@@ -34,6 +34,17 @@ namespace GoldTon.World
         [SerializeField] private Light _sun;
         [SerializeField] private BackdropView _backdrop;
         [SerializeField] private Material _particleMaterial;
+        [SerializeField] private Material[] _snowMaterials = Array.Empty<Material>();
+
+        // Snow cover: while it snows the exposed world palette gradually whitens (full white after ~12 s of snowfall)
+        // and melts back after the snow stops. The materials are flat-colour URP/Lit assets wired by the scene builder;
+        // their original _BaseColor values are cached in Awake and lerped toward snow white, then restored.
+        public const float SnowFillSeconds = 12f;
+        public const float SnowMeltSeconds = 24f;
+        private static readonly Color SnowTint = new Color(0.93f, 0.95f, 0.98f, 1f);
+        private Color[] _snowOriginalColors = Array.Empty<Color>();
+        private float _snowCover;
+        private float _appliedSnowCover = -1f;
 
         private GameSession _session;
         private Camera _camera;
@@ -76,6 +87,9 @@ namespace GoldTon.World
 
         public float StormIntensity => Mathf.Clamp01(_storm);
 
+        /// <summary>0..1 accumulated snow on the world surfaces (grows while it snows, melts afterwards).</summary>
+        public float SnowCover => _snowCover;
+
         /// <summary>Clock shown in the HUD: whole hours only (the chip ticks once per game hour, not every minute).</summary>
         public string TimeLabel
         {
@@ -86,11 +100,12 @@ namespace GoldTon.World
             }
         }
 
-        public void Configure(Light sun, BackdropView backdrop, Material particleMaterial)
+        public void Configure(Light sun, BackdropView backdrop, Material particleMaterial, Material[] snowMaterials = null)
         {
             _sun = sun;
             _backdrop = backdrop;
             _particleMaterial = particleMaterial;
+            _snowMaterials = snowMaterials ?? Array.Empty<Material>();
         }
 
         private void Awake()
@@ -101,8 +116,102 @@ namespace GoldTon.World
             ApplyQaArgs();
             SetupParticles();
             SnapWeather();
+            CacheSnowColors();
+            _appliedSnowCover = -1f;
+            ApplySnowVisuals();
             UpdateLighting(0f);
             UpdateParticles(0f);
+        }
+
+        private void OnDestroy()
+        {
+            // Shared material assets are edited in place while it snows; restore their authoring colours when the
+            // scene unloads so editor PlayMode tests and a second scene load start from clean values.
+            if (_snowMaterials == null || _snowOriginalColors == null || _snowOriginalColors.Length != _snowMaterials.Length)
+            {
+                return;
+            }
+
+            for (int i = 0; i < _snowMaterials.Length; i++)
+            {
+                Material material = _snowMaterials[i];
+                if (material == null)
+                {
+                    continue;
+                }
+
+                material.SetColor("_BaseColor", _snowOriginalColors[i]);
+                material.SetColor("_Color", _snowOriginalColors[i]);
+            }
+        }
+
+        private void CacheSnowColors()
+        {
+            _snowMaterials = _snowMaterials ?? Array.Empty<Material>();
+            _snowOriginalColors = new Color[_snowMaterials.Length];
+            for (int i = 0; i < _snowMaterials.Length; i++)
+            {
+                Material material = _snowMaterials[i];
+                if (material == null)
+                {
+                    continue;
+                }
+
+                _snowOriginalColors[i] = material.HasProperty("_BaseColor") ? material.GetColor("_BaseColor")
+                    : material.HasProperty("_Color") ? material.GetColor("_Color") : Color.white;
+            }
+        }
+
+        private void UpdateSnowCover(float dt)
+        {
+            if (_snow > 0.2f)
+            {
+                _snowCover = Mathf.MoveTowards(_snowCover, 1f, dt * Mathf.Max(0.25f, _snow) / SnowFillSeconds);
+            }
+            else
+            {
+                // Rain, storm and hail wash the snow away faster than plain thawing.
+                float meltSeconds = (_rain + _storm + _hail) > 0.25f ? SnowMeltSeconds * 0.45f : SnowMeltSeconds;
+                _snowCover = Mathf.MoveTowards(_snowCover, 0f, dt / meltSeconds);
+            }
+
+            if (Mathf.Abs(_snowCover - _appliedSnowCover) > 0.0004f)
+            {
+                ApplySnowVisuals();
+            }
+        }
+
+        private void ApplySnowVisuals()
+        {
+            _appliedSnowCover = _snowCover;
+            if (_snowMaterials == null || _snowOriginalColors == null || _snowOriginalColors.Length != _snowMaterials.Length)
+            {
+                return;
+            }
+
+            float blend = Smooth01(_snowCover) * 0.92f;
+            for (int i = 0; i < _snowMaterials.Length; i++)
+            {
+                Material material = _snowMaterials[i];
+                if (material == null)
+                {
+                    continue;
+                }
+
+                Color original = _snowOriginalColors[i];
+                Color color = Color.Lerp(original, new Color(SnowTint.r, SnowTint.g, SnowTint.b, original.a), blend);
+                material.SetColor("_BaseColor", color);
+                material.SetColor("_Color", color);
+            }
+        }
+
+        /// <summary>Directly selects the weather (tests / QA); by default it sticks like a manual T choice.</summary>
+        public void SetWeather(WeatherKind kind, bool manual = true)
+        {
+            _weather = kind;
+            _manualWeather = manual;
+            _autoTimer = 600f;
+            _lightningTimer = 2.2f;
         }
 
         private void ApplyQaArgs()
@@ -343,6 +452,7 @@ namespace GoldTon.World
             _hail = Mathf.MoveTowards(_hail, hail, rate);
             _storm = Mathf.MoveTowards(_storm, storm, rate);
 
+            UpdateSnowCover(dt);
             UpdateLighting(dt);
             UpdateParticles(dt);
         }

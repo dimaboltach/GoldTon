@@ -43,6 +43,8 @@ namespace GoldTon
         [SerializeField] private NuggetView[] _nuggets = Array.Empty<NuggetView>();
         [SerializeField] private ArtifactView[] _artifacts = Array.Empty<ArtifactView>();
         [SerializeField] private GameObject _dynamiteTemplate;
+        [SerializeField] private GameObject _torchTemplate;
+        [SerializeField] private GameObject _ladderTemplate;
         [SerializeField] private Transform _dynamicRoot;
         [SerializeField] private Vector3 _respawnPosition = new Vector3(-3f, 0.05f, -9.5f);
         [SerializeField] private float _respawnYaw = 0f;
@@ -113,6 +115,15 @@ namespace GoldTon
         private float _finaleCutsceneRemaining;
         private float _finaleCutsceneTotal;
 
+        // Placed torches and ladders (persisted in the save; torches enforce a minimum spacing to prevent light spam).
+        public const float MinTorchSpacingMeters = 2.5f;
+        public const float LadderHeightMeters = 4.0f;
+        public const float LadderWidthMeters = 0.62f;
+        private const int MaxPlacedTorches = 80;
+        private const int MaxPlacedLadders = 64;
+        private readonly List<TorchLight> _torches = new List<TorchLight>();
+        private readonly List<LadderView> _ladders = new List<LadderView>();
+
         // Assigned by Act01SceneBuilder and serialized in the scene: these references must survive the scene reload
         // (plain private fields without [SerializeField] came back null at runtime, so the crusher/trucks/village did nothing).
         [SerializeField] private YardView _yard;
@@ -170,6 +181,12 @@ namespace GoldTon
         public NetworkSession Network => _network;
 
         public WeatherView Weather => _weather;
+
+        public Vector3 StartPosition => _respawnPosition;
+        public int TorchCount => _torches.Count;
+        public int LadderCount => _ladders.Count;
+        public IReadOnlyList<TorchLight> Torches => _torches;
+        public IReadOnlyList<LadderView> Ladders => _ladders;
 
         public bool HasMerchant => _merchant != null;
 
@@ -284,6 +301,25 @@ namespace GoldTon
             _dynamicRoot = dynamicRoot;
         }
 
+        public void ConfigurePlaceables(GameObject torchTemplate, GameObject ladderTemplate)
+        {
+            _torchTemplate = torchTemplate;
+            _ladderTemplate = ladderTemplate;
+        }
+
+        /// <summary>Pause menu «Вернуться на старт»: free teleport back to the respawn point (stuck rescue, keeps all resources).</summary>
+        public void ReturnToStartPosition()
+        {
+            if (_walker == null)
+            {
+                return;
+            }
+
+            _walker.RestorePose(_respawnPosition, _respawnYaw, 0f);
+            SaveNow(false);
+            ToastRequested?.Invoke("Возврат на старт — ресурсы, улучшения и прогресс сохранены", ToastKind.Default);
+        }
+
         public void ConfigureYard(YardView yard, Vector3 crusherPosition)
         {
             _yard = yard;
@@ -347,6 +383,236 @@ namespace GoldTon
             GameObject charge = Instantiate(_dynamiteTemplate, position, _dynamiteTemplate.transform.rotation, _dynamicRoot != null ? _dynamicRoot : transform);
             charge.SetActive(true);
             return charge;
+        }
+
+        /// <summary>True when a torch at this point would break the 2.5 m spacing rule (no light spam in one spot).</summary>
+        public bool IsTooCloseToTorch(Vector3 position)
+        {
+            float limitSq = MinTorchSpacingMeters * MinTorchSpacingMeters;
+            for (int i = 0; i < _torches.Count; i++)
+            {
+                TorchLight torch = _torches[i];
+                if (torch != null && (torch.transform.position - position).sqrMagnitude < limitSq)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>Places a torch at a world point (oriented along the surface normal). Enforces spacing and a soft cap.</summary>
+        public bool TryPlaceTorch(Vector3 position, Vector3 normal)
+        {
+            if (_torchTemplate == null)
+            {
+                return false;
+            }
+
+            if (IsTooCloseToTorch(position))
+            {
+                ToastRequested?.Invoke("Слишком близко к другому факелу — между факелами нужно не меньше 2,5 м", ToastKind.Default);
+                return false;
+            }
+
+            if (_torches.Count >= MaxPlacedTorches)
+            {
+                ToastRequested?.Invoke("Достигнут предел факелов на этой карте", ToastKind.Default);
+                return false;
+            }
+
+            if (!SpawnTorchObject(position, normal))
+            {
+                return false;
+            }
+
+            ToastRequested?.Invoke("Факел установлен", ToastKind.Default);
+            SaveNow(false);
+            return true;
+        }
+
+        private bool SpawnTorchObject(Vector3 position, Vector3 normal)
+        {
+            if (_torchTemplate == null)
+            {
+                return false;
+            }
+
+            if (normal.sqrMagnitude < 0.0001f)
+            {
+                normal = Vector3.up;
+            }
+
+            normal.Normalize();
+            GameObject torchObject = Instantiate(_torchTemplate, position, Quaternion.FromToRotation(Vector3.up, normal), _dynamicRoot != null ? _dynamicRoot : transform);
+            torchObject.name = "Torch_" + _torches.Count;
+            torchObject.SetActive(true);
+            TorchLight torch = torchObject.GetComponent<TorchLight>();
+            if (torch == null)
+            {
+                Destroy(torchObject);
+                return false;
+            }
+
+            _torches.Add(torch);
+            return true;
+        }
+
+        /// <summary>Places a 4 m ladder with its base at basePosition, leaning on a wall whose outward normal is horizontal.</summary>
+        public bool TryPlaceLadder(Vector3 basePosition, Vector3 outwardNormal)
+        {
+            if (_ladderTemplate == null)
+            {
+                return false;
+            }
+
+            outwardNormal.y = 0f;
+            if (outwardNormal.sqrMagnitude < 0.01f)
+            {
+                return false;
+            }
+
+            outwardNormal.Normalize();
+            for (int i = 0; i < _ladders.Count; i++)
+            {
+                LadderView other = _ladders[i];
+                if (other != null && (other.BasePosition - basePosition).sqrMagnitude < 0.36f)
+                {
+                    ToastRequested?.Invoke("Слишком близко к другой лестнице", ToastKind.Default);
+                    return false;
+                }
+            }
+
+            if (_ladders.Count >= MaxPlacedLadders)
+            {
+                ToastRequested?.Invoke("Достигнут предел лестниц на этой карте", ToastKind.Default);
+                return false;
+            }
+
+            if (!SpawnLadderObject(basePosition, outwardNormal))
+            {
+                return false;
+            }
+
+            ToastRequested?.Invoke("Лестница установлена — идите к ней и нажмите W, чтобы забраться", ToastKind.Default);
+            SaveNow(false);
+            return true;
+        }
+
+        private bool SpawnLadderObject(Vector3 basePosition, Vector3 outwardNormal)
+        {
+            if (_ladderTemplate == null)
+            {
+                return false;
+            }
+
+            outwardNormal.y = 0f;
+            if (outwardNormal.sqrMagnitude < 0.0001f)
+            {
+                outwardNormal = Vector3.back;
+            }
+
+            outwardNormal.Normalize();
+            GameObject ladderObject = Instantiate(_ladderTemplate, basePosition, Quaternion.LookRotation(outwardNormal, Vector3.up), _dynamicRoot != null ? _dynamicRoot : transform);
+            ladderObject.name = "Ladder_" + _ladders.Count;
+            ladderObject.SetActive(true);
+            LadderView ladder = ladderObject.GetComponent<LadderView>();
+            if (ladder == null)
+            {
+                Destroy(ladderObject);
+                return false;
+            }
+
+            _ladders.Add(ladder);
+            return true;
+        }
+
+        private void ClearPlaceables()
+        {
+            for (int i = 0; i < _torches.Count; i++)
+            {
+                if (_torches[i] != null)
+                {
+                    Destroy(_torches[i].gameObject);
+                }
+            }
+
+            for (int i = 0; i < _ladders.Count; i++)
+            {
+                if (_ladders[i] != null)
+                {
+                    Destroy(_ladders[i].gameObject);
+                }
+            }
+
+            _torches.Clear();
+            _ladders.Clear();
+        }
+
+        private void RestorePlaceables(SaveData data)
+        {
+            ClearPlaceables();
+            if (data.placedTorches != null)
+            {
+                for (int i = 0; i + 5 < data.placedTorches.Length && _torches.Count < MaxPlacedTorches; i += 6)
+                {
+                    SpawnTorchObject(
+                        new Vector3(data.placedTorches[i], data.placedTorches[i + 1], data.placedTorches[i + 2]),
+                        new Vector3(data.placedTorches[i + 3], data.placedTorches[i + 4], data.placedTorches[i + 5]));
+                }
+            }
+
+            if (data.placedLadders != null)
+            {
+                for (int i = 0; i + 5 < data.placedLadders.Length && _ladders.Count < MaxPlacedLadders; i += 6)
+                {
+                    SpawnLadderObject(
+                        new Vector3(data.placedLadders[i], data.placedLadders[i + 1], data.placedLadders[i + 2]),
+                        new Vector3(data.placedLadders[i + 3], data.placedLadders[i + 4], data.placedLadders[i + 5]));
+                }
+            }
+        }
+
+        private float[] EncodeTorches()
+        {
+            var result = new float[_torches.Count * 6];
+            for (int i = 0; i < _torches.Count; i++)
+            {
+                TorchLight torch = _torches[i];
+                if (torch == null)
+                {
+                    continue;
+                }
+
+                Vector3 p = torch.transform.position;
+                Vector3 n = torch.transform.up;
+                int o = i * 6;
+                result[o] = p.x; result[o + 1] = p.y; result[o + 2] = p.z;
+                result[o + 3] = n.x; result[o + 4] = n.y; result[o + 5] = n.z;
+            }
+
+            return result;
+        }
+
+        private float[] EncodeLadders()
+        {
+            var result = new float[_ladders.Count * 6];
+            for (int i = 0; i < _ladders.Count; i++)
+            {
+                LadderView ladder = _ladders[i];
+                if (ladder == null)
+                {
+                    continue;
+                }
+
+                Vector3 p = ladder.BasePosition;
+                Vector3 n = ladder.OutwardNormal;
+                int o = i * 6;
+                result[o] = p.x; result[o + 1] = p.y; result[o + 2] = p.z;
+                result[o + 3] = n.x; result[o + 4] = n.y; result[o + 5] = n.z;
+            }
+
+            return result;
         }
 
         // ------------------------------------------------------------------ Tools
@@ -1316,7 +1582,9 @@ namespace GoldTon
                 godRestored = _godRestored,
                 finaleSeen = _finaleSeen || _finaleCutsceneActive,
                 introSeen = _introSeen || _introFilmActive,
-                tutorialStep = _tutorialStep
+                tutorialStep = _tutorialStep,
+                placedTorches = EncodeTorches(),
+                placedLadders = EncodeLadders()
             };
 
             data.artifactCollected = new bool[_artifacts.Length];
@@ -1438,6 +1706,7 @@ namespace GoldTon
                 _walker.RestorePose(position, yaw, pitch);
             }
 
+            RestorePlaceables(data);
             _backpackCount = Mathf.Max(0, data.backpackCount);
             _backpackGoldDg = Math.Max(0L, data.backpackGoldDg);
             if (_backpackCount == 0)
@@ -2086,6 +2355,7 @@ namespace GoldTon
                 int movementBp = _activeSkills != null ? _activeSkills.MovementBonusBp : 0;
                 float heavy = _progression.HeavyToolMultiplier(_selectedTool, ToolCatalog.HeavyWalkMultiplier(_selectedTool));
                 _walker.SpeedMultiplier = _progression.WalkSpeedMultiplier * (1f + (movementBp / 10000f)) * heavy;
+                _walker.JumpHeightMultiplier = _progression.JumpHeightMultiplier;
             }
         }
     }

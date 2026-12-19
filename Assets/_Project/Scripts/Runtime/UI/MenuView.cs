@@ -40,7 +40,7 @@ namespace GoldTon.UI
     [RequireComponent(typeof(UIDocument))]
     public sealed class MenuView : MonoBehaviour
     {
-        private const int MenuRowCount = 8;
+        private const int MenuRowCount = 9;
         private const int FinalButtonCount = 3;
 
         private static readonly string[] CardIconClasses = { "card-icon--gold", "card-icon--bucket", "card-icon--spade", "card-icon--mine", "card-icon--stack" };
@@ -639,6 +639,18 @@ namespace GoldTon.UI
             layer.Add(closeButton);
         }
 
+        /// <summary>Pause menu rescue button: return to the respawn point for free, keeping every resource.</summary>
+        private void ReturnToStart()
+        {
+            if (_session == null)
+            {
+                return;
+            }
+
+            CloseScreen();
+            _session.ReturnToStartPosition();
+        }
+
         private void RestartGame()
         {
             Time.timeScale = 1f;
@@ -987,11 +999,14 @@ namespace GoldTon.UI
                     AdjustPauseRow(_selectedMenuRow, 1);
                     break;
                 case 6:
+                    ReturnToStart();
+                    break;
+                case 7:
                     _confirmReset = true;
                     _confirmChoice = 0;
                     Rebuild();
                     break;
-                case 7:
+                case 8:
                     ExitGame();
                     break;
             }
@@ -1870,7 +1885,7 @@ namespace GoldTon.UI
             Button continueButton = MakeButton("Продолжить", "btn-primary btn-lg", CloseScreen);
             continueButton.AddToClassList("menu-continue");
             top.Add(continueButton);
-            top.Add(Lbl("Сердце горы · v2.15", "menu-version"));
+            top.Add(Lbl("Сердце горы · v2.16", "menu-version"));
             window.Add(top);
 
             window.Add(Lbl("ЗВУК", "menu-section-title"));
@@ -1910,16 +1925,19 @@ namespace GoldTon.UI
             }));
 
             VisualElement actions = Decor("menu-actions");
+            Button startButton = MakeButton("Вернуться на старт", null, ReturnToStart);
+            startButton.EnableInClassList("btn-focus", _selectedMenuRow == 6 && !_confirmReset);
+            actions.Add(startButton);
             Button restartButton = MakeButton("Начать заново", "btn-danger", () =>
             {
                 _confirmReset = true;
                 _confirmChoice = 0;
                 Rebuild();
             });
-            restartButton.EnableInClassList("btn-focus", _selectedMenuRow == 6 && !_confirmReset);
+            restartButton.EnableInClassList("btn-focus", _selectedMenuRow == 7 && !_confirmReset);
             actions.Add(restartButton);
             Button exitButton = MakeButton("Выйти в Windows", null, ExitGame);
-            exitButton.EnableInClassList("btn-focus", _selectedMenuRow == 7 && !_confirmReset);
+            exitButton.EnableInClassList("btn-focus", _selectedMenuRow == 8 && !_confirmReset);
             actions.Add(exitButton);
             window.Add(actions);
 
@@ -2352,11 +2370,13 @@ namespace GoldTon.UI
 
         private void BuildAlmanacGear(VisualElement content)
         {
-            string[] ids = { "lamp", "boots", "backpack", "luck", "sense" };
+            string[] ids = { "lamp", "boots", "jump", "run", "backpack", "luck", "sense" };
             string[] texts =
             {
                 "Шире чутьё к жилам и кристаллам: +10 % радиуса за уровень. Жилы, кристаллы и Сердце дают +6 % золота за уровень.",
                 "Ходьба быстрее: +6 % скорости за уровень. Тяжёлые инструменты легче: −15 % к замедлению за уровень (до −75 %).",
+                "+8 % к высоте прыжка за уровень (база 0,75 м → 1,05 м на 5 уровне). Легче запрыгивать на уступы и выбираться из ям.",
+                "+5 % к скорости бега за уровень. На 5 уровнях: +25 % — складывается с «Крепкой обувью» и навыком «Лёгкий шаг».",
                 "Стартовый рюкзак — 80 кусков руды, каждый уровень добавляет +40 (до 280). Полный рюкзак не даёт копать — несите руду к дробилке.",
                 "+6 % ко всему добытому золоту за уровень: руда в рюкзаке, самородки, кристаллы. На 5 уровнях: +30 %.",
                 "+10 % к золоту самородков и кристаллов за уровень. На 5 уровнях: +50 %."
@@ -2373,7 +2393,7 @@ namespace GoldTon.UI
                 }
             }
 
-            content.Add(Lbl("Все карточки покупаются за деньги только в лавке торговца в лагере (подойди и нажми E). Каждый следующий уровень карточки стоит в 2 раза дороже. Всего 12 карточек по 5 уровней — 60 покупок.", "almanac-p"));
+            content.Add(Lbl("Все карточки покупаются за деньги только в лавке торговца в лагере (подойди и нажми E). Каждый следующий уровень карточки стоит в 2 раза дороже. Всего 14 карточек по 5 уровней — 70 покупок.", "almanac-p"));
         }
 
         private void BuildAlmanacRocks(VisualElement content)
@@ -2410,7 +2430,7 @@ namespace GoldTon.UI
             content.Add(Lbl("БОГ", "almanac-section"));
             content.Add(Lbl("• Вскроешь Сердце горы — Бог проснётся и один раз восстановит гору целиком: породу, жилы, кристаллы, пещеры, Сердце и самородки. Прогресс, инструменты и деньги остаются.\n• После эпилога нажми «Играть ещё» — Бог восстановит гору ещё раз, и можно копать дальше без целей.", "almanac-p"));
             content.Add(Lbl("УПРАВЛЕНИЕ", "almanac-section"));
-            content.Add(Lbl("WASD — идти · ПРОБЕЛ — прыжок (в воздухе сохраняется инерция) · CTRL / C — присесть\nЛКМ — удар / подобрать · ПКМ — замах кирки (держать до кольца, отпустить — удар)\n1–7 или колесо мыши — инструменты · E — дробилка / торговец · Q / F / R — венцы · K — навыки · J — задания · H — справочник · T — погода · ESC — меню", "almanac-p"));
+            content.Add(Lbl("WASD — идти (у лестницы W — карабкаться вверх, S — спускаться) · ПРОБЕЛ — прыжок (в воздухе сохраняется инерция) · CTRL / C — присесть\nЛКМ — удар / подобрать · ПКМ — замах кирки (держать до кольца, отпустить — удар)\n1–7 или колесо мыши — инструменты · E — дробилка / торговец · G — факел · L — лестница · Q / F / R — венцы · K — навыки · J — задания · H — справочник · T — погода · ESC — меню («Вернуться на старт», если застрял)", "almanac-p"));
         }
 
         // ------------------------------------------------------------------ Intro: story cards

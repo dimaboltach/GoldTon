@@ -1,4 +1,5 @@
 using GoldTon.Economy;
+using GoldTon.World;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -25,6 +26,12 @@ namespace GoldTon.Player
         private float _verticalVelocity;
         private Vector3 _horizontalVelocity;
         private InputAction _crouchAction;
+        private GameSession _session;
+        private LadderView _climbLadder;
+        private bool _isClimbing;
+        private float _climbCooldown;
+        private float _jumpHeightMultiplier = 1f;
+        private const float ClimbSpeed = 2.35f;
         private bool _isCrouching;
         private float _standHeight;
         private float _crouchHeight;
@@ -49,6 +56,19 @@ namespace GoldTon.Player
         public bool IsGrounded => _characterController != null && _characterController.isGrounded;
 
         public bool IsCrouching => _isCrouching;
+
+        public bool IsClimbing => _isClimbing;
+
+        /// <summary>Multiplier for the jump height from the «Прыжок» card (1 = base 0.75 m, 1.40 at level 5).</summary>
+        public float JumpHeightMultiplier
+        {
+            get => _jumpHeightMultiplier;
+            set
+            {
+                _jumpHeightMultiplier = Mathf.Clamp(value, 0.5f, 3f);
+                RefreshJumpSpeed();
+            }
+        }
 
         /// <summary>0 = standing, 1 = fully crouched (used by the shadow body so the shadow crouches too).</summary>
         public float CrouchAmount
@@ -116,7 +136,8 @@ namespace GoldTon.Player
             _characterController.skinWidth = 0.04f;
             // High-FPS machines produce sub-millimetre per-frame moves; the default 1 mm threshold would drop them.
             _characterController.minMoveDistance = 0f;
-            _jumpSpeed = Mathf.Sqrt(2f * Mathf.Abs(Gravity) * Mathf.Max(0.05f, _balance.JumpHeightMeters));
+            _session = _session != null ? _session : FindAnyObjectByType<GameSession>();
+            RefreshJumpSpeed();
 
             if (_cameraTransform != null)
             {
@@ -222,6 +243,8 @@ namespace GoldTon.Player
             _verticalVelocity = 0f;
             _horizontalVelocity = Vector3.zero;
             _isCrouching = false;
+            StopClimbing();
+            _climbCooldown = 0f;
             if (_cameraTransform != null)
             {
                 _cameraTransform.localRotation = Quaternion.Euler(_pitchDegrees, 0f, 0f);
@@ -298,10 +321,24 @@ namespace GoldTon.Player
             }
         }
 
+        private void RefreshJumpSpeed()
+        {
+            if (_balance == null)
+            {
+                return;
+            }
+
+            _jumpSpeed = Mathf.Sqrt(2f * Mathf.Abs(Gravity) * Mathf.Max(0.05f, _balance.JumpHeightMeters * _jumpHeightMultiplier));
+        }
+
         private void UpdateMovement()
         {
             float dt = Time.deltaTime;
             bool grounded = _characterController.isGrounded;
+            if (_climbCooldown > 0f)
+            {
+                _climbCooldown = Mathf.Max(0f, _climbCooldown - dt);
+            }
 
             // Crouch: hold Ctrl (or C). Standing up again requires free headroom above the crouched capsule.
             bool wantCrouch = _crouchAction != null && _crouchAction.IsPressed();
@@ -329,6 +366,20 @@ namespace GoldTon.Player
             }
 
             Vector2 moveInput = _moveAction.ReadValue<Vector2>();
+            // Ladders: walking into a placed ladder (W while facing the wall) climbs it; S backs down onto it from
+            // the top; Space hops off. While climbing gravity is off and the player holds on when no key is pressed.
+            if (_isClimbing)
+            {
+                UpdateClimbing(moveInput, dt);
+                return;
+            }
+
+            if (Mathf.Abs(moveInput.y) > 0.15f && TryStartClimb(moveInput))
+            {
+                UpdateClimbing(moveInput, dt);
+                return;
+            }
+
             Vector3 horizontal = (transform.right * moveInput.x) + (transform.forward * moveInput.y);
             if (horizontal.sqrMagnitude > 1f)
             {
@@ -380,6 +431,215 @@ namespace GoldTon.Player
             {
                 _verticalVelocity = 0f;
             }
+        }
+
+        // ------------------------------------------------------------------ Ladders
+
+        private bool TryStartClimb(Vector2 moveInput)
+        {
+            if (_climbCooldown > 0f || _session == null || _characterController == null)
+            {
+                return false;
+            }
+
+            var ladders = _session.Ladders;
+            if (ladders == null || ladders.Count == 0)
+            {
+                return false;
+            }
+
+            bool wantUp = moveInput.y > 0.15f;
+            bool wantDown = moveInput.y < -0.15f;
+            if (!wantUp && !wantDown)
+            {
+                return false;
+            }
+
+            LadderView best = null;
+            float bestScore = float.MaxValue;
+            for (int i = 0; i < ladders.Count; i++)
+            {
+                LadderView ladder = ladders[i];
+                if (ladder == null || !ladder.isActiveAndEnabled)
+                {
+                    continue;
+                }
+
+                Vector3 local = ladder.ToLocal(transform.position);
+                if (local.y < -0.25f || local.y > ladder.Height + 0.45f)
+                {
+                    continue;
+                }
+
+                if (local.z < -0.25f || local.z > 0.95f || Mathf.Abs(local.x) > (ladder.Width * 0.5f) + 0.38f)
+                {
+                    continue;
+                }
+
+                float facing = Vector3.Dot(transform.forward, -ladder.OutwardNormal);
+                if (wantUp)
+                {
+                    if (facing < 0.10f || local.y >= ladder.Height - 0.08f)
+                    {
+                        continue;
+                    }
+                }
+                else
+                {
+                    if (facing < -0.45f || local.y <= 0.30f)
+                    {
+                        continue;
+                    }
+                }
+
+                float score = Mathf.Abs(local.x) + Mathf.Abs(local.z - 0.43f);
+                if (score < bestScore)
+                {
+                    best = ladder;
+                    bestScore = score;
+                }
+            }
+
+            if (best == null)
+            {
+                return false;
+            }
+
+            _climbLadder = best;
+            _isClimbing = true;
+            _verticalVelocity = 0f;
+            _horizontalVelocity = Vector3.zero;
+            return true;
+        }
+
+        private void UpdateClimbing(Vector2 moveInput, float dt)
+        {
+            if (_climbLadder == null)
+            {
+                StopClimbing();
+                return;
+            }
+
+            LadderView ladder = _climbLadder;
+            Vector3 feet = transform.position;
+            Vector3 local = ladder.ToLocal(feet);
+            float inputY = Mathf.Abs(moveInput.y) > 0.15f ? Mathf.Sign(moveInput.y) : 0f;
+
+            if (_jumpRequested)
+            {
+                // Jump off the ladder backwards and away from the wall.
+                _jumpRequested = false;
+                Vector3 outwardJump = ladder.OutwardNormal;
+                StopClimbing();
+                _verticalVelocity = _jumpSpeed * 0.85f;
+                _horizontalVelocity = outwardJump * 3.2f;
+                return;
+            }
+
+            if (inputY > 0f && local.y >= ladder.Height - 0.10f)
+            {
+                LadderView next = FindLadderAbove(ladder, feet);
+                if (next != null)
+                {
+                    _climbLadder = next;
+                    ladder = next;
+                    local = ladder.ToLocal(feet);
+                }
+                else if (HasStepOffSpace(ladder, feet))
+                {
+                    // Top of the ladder with open space ahead: step off onto the ledge.
+                    StopClimbing();
+                    _climbCooldown = 0.45f;
+                    _verticalVelocity = 1.15f;
+                    _horizontalVelocity = transform.forward * Mathf.Max(2.0f, _balance.WalkSpeed * 0.65f);
+                    return;
+                }
+                else
+                {
+                    // Rock wall continues above: hold at the top of this ladder (place another one to go higher).
+                    inputY = 0f;
+                }
+            }
+
+            Vector3 targetLine = ladder.BasePosition + (ladder.OutwardNormal * 0.43f);
+            Vector3 snap = targetLine - transform.position;
+            snap.y = 0f;
+            snap = Vector3.ClampMagnitude(snap, 4f * dt);
+            Vector3 step = (Vector3.up * (inputY * ClimbSpeed * dt)) + snap;
+            _characterController.Move(step);
+            _verticalVelocity = 0f;
+            _horizontalVelocity = Vector3.zero;
+
+            local = ladder.ToLocal(transform.position);
+            if (local.z < -0.30f || local.z > 1.15f || Mathf.Abs(local.x) > (ladder.Width * 0.5f) + 0.55f)
+            {
+                StopClimbing();
+                return;
+            }
+
+            if (inputY < 0f && local.y <= 0.02f && _characterController.isGrounded)
+            {
+                StopClimbing();
+                return;
+            }
+
+            if (local.y < -0.30f)
+            {
+                StopClimbing();
+            }
+        }
+
+        private LadderView FindLadderAbove(LadderView current, Vector3 feet)
+        {
+            if (_session == null)
+            {
+                return null;
+            }
+
+            var ladders = _session.Ladders;
+            if (ladders == null || ladders.Count == 0)
+            {
+                return null;
+            }
+
+            LadderView best = null;
+            float bestTop = current.TopPosition.y + 0.25f;
+            for (int i = 0; i < ladders.Count; i++)
+            {
+                LadderView ladder = ladders[i];
+                if (ladder == null || ladder == current || ladder.TopPosition.y <= bestTop)
+                {
+                    continue;
+                }
+
+                Vector3 local = ladder.ToLocal(feet);
+                if (local.y < -0.15f || local.y > ladder.Height - 0.15f)
+                {
+                    continue;
+                }
+
+                if (local.z < -0.25f || local.z > 0.95f || Mathf.Abs(local.x) > (ladder.Width * 0.5f) + 0.38f)
+                {
+                    continue;
+                }
+
+                best = ladder;
+                bestTop = ladder.TopPosition.y;
+            }
+
+            return best;
+        }
+
+        private static bool HasStepOffSpace(LadderView ladder, Vector3 feet)
+        {
+            Vector3 origin = feet + (Vector3.up * 0.75f) + (ladder.OutwardNormal * 0.15f);
+            return !Physics.Raycast(origin, -ladder.OutwardNormal, 0.95f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        }
+
+        private void StopClimbing()
+        {
+            _isClimbing = false;
+            _climbLadder = null;
         }
 
         /// <summary>Can the capsule return to full standing height without clipping into a ceiling?</summary>

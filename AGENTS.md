@@ -286,6 +286,22 @@ project-specific instruction wins; call out the override when it matters.
   `Act01SceneBuilder.RainClipPath`, громкость ×1.78 при назначенном клипе; `CreateRainClip` — только запасной вариант.
   EditMode 25/25, PlayMode 23/23 (`Upgrades_AreSoldOnlyAtTheMerchant_NotByTab`, `RainLoop_UsesLongRecordedClip`);
   Release/Pilot v2.15.0; архив `Builds/GoldTon-v2.15.0-win64.zip`.
+- **«Сердце горы» v2.16 (20.12.2026):** viewmodel-слой 31 + URP overlay-камера `ViewModelCamera` (`clearDepth`, в `cameraStack`
+  main-камеры через `ConfigureUrpOverlayCamera`; main исключает слой 31) — оружие/руки не режутся стенами; `FinishModel` отключает
+  тени view-model (фикс огромной тени руки). **Снег:** `WeatherView.SnowCover` (12 с набор, 24 с таяние; дождь/гроза/град ×2,2),
+  `SnowMaterials` (40 материалов) → плавный лерп `_BaseColor` к белому, `OnDestroy` восстанавливает, `SetWeather` для QA.
+  **Шаги:** `StageAudio` молчит при `!IsGrounded || IsClimbing`, `FootstepCount`. **Карточки 12 «Прыжок» (27 монет, +8 % высоты/ур.)
+  и 13 «Бег» (30 монет, +5 % скорости/ур.)**: `UpgradeCount = 14`, 70 покупок, полный набор 32 333 монеты (`JumpHeightBp`,
+  `RunSpeedBp`, `WalkSpeedBp`, `FirstPersonWalker.JumpHeightMultiplier`, `GameSession.ApplyBonuses`); `BalanceConfig.cs/.asset`,
+  «Справочник», `Hud.uss` (`card-icon--jump/run`). **Пауза:** `MenuRowCount = 9`, кнопка «Вернуться на старт» (ряд 6) →
+  `GameSession.ReturnToStartPosition()` (телепорт на `_respawnPosition`, ресурсы/прогресс сохраняются, `SaveNow(false)`, тост);
+  restart ряд 7, exit ряд 8. **Факелы `G`:** `BuildTorchTemplate`, `TorchLight` (мерцание), `TryPlaceTorch` — промежуток ≥ 2,5 м
+  (`MinTorchSpacingMeters`, `IsTooCloseToTorch`), лимит 80, кулдаун 0,25 с, `placedTorches` в сейве. **Лестницы `L`:**
+  `BuildLadderTemplate` (4,0×0,62 м), `LadderView`, `TryPlaceLadder` (стена/склон, основание у ног, можно с лестницы, лимит 64),
+  лазание в `FirstPersonWalker` (`IsClimbing`, W/S 2,35 м/с, Space — спрыгнуть, шаг на уступ/упор в стену, `FindLadderAbove`,
+  переключение на следующую лестницу), `placedLadders` в сейве; HUD-подсказки `G Факел`, `L Лестница`. EditMode 25/25,
+  PlayMode 31/31 (+8 тестов; `MiningInputTests` флейки: порог 2,5 с и допуск самородка ≤10 dg); Release/Pilot v2.16.0; архив
+  `Builds/GoldTon-v2.16.0-win64.zip`.
 - **Открытые вопросы к человеку:** принять пивот и допущения (размеры горы и
   баланс ≈160 кг, 10 целей, 11 карточек, формулировки «Фонарь»/«Крепкая
   обувь», езда по пещерам, звуки прежние); что дальше — визуальный/звуковой

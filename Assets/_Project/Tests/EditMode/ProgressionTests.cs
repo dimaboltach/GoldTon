@@ -59,13 +59,17 @@ namespace GoldTon.Tests.EditMode
         }
 
         [Test]
-        public void Upgrades_ElevenCards_FiftyFiveLevels_WithBonuses()
+        public void Upgrades_FourteenCards_SeventyLevels_WithBonuses()
         {
             BalanceConfig balance = CreateBalance();
             var ledger = new GoldLedger();
             var progression = new PlayerProgression(balance, ledger);
-            Assert.That(PlayerProgression.UpgradeCount, Is.EqualTo(12));
-            Assert.That(PlayerProgression.TotalUpgradePurchases, Is.EqualTo(60));
+            Assert.That(PlayerProgression.UpgradeCount, Is.EqualTo(14));
+            Assert.That(PlayerProgression.TotalUpgradePurchases, Is.EqualTo(70));
+            Assert.That(PlayerProgression.GetUpgradeDef(12).Name, Is.EqualTo("Прыжок"));
+            Assert.That(PlayerProgression.GetUpgradeDef(13).Name, Is.EqualTo("Бег"));
+            Assert.That(PlayerProgression.GetUpgradeDef(12).TabName, Is.EqualTo("Снаряжение"));
+            Assert.That(PlayerProgression.GetUpgradeDef(13).TabName, Is.EqualTo("Снаряжение"));
             Assert.That(PlayerProgression.GetUpgradeDef(0).Name, Is.EqualTo("Кирка"));
             Assert.That(PlayerProgression.GetUpgradeDef(0).Tab, Is.EqualTo(UpgradeTab.Tools));
             Assert.That(PlayerProgression.GetUpgradeDef(7).TabName, Is.EqualTo("Снаряжение"));
@@ -110,13 +114,26 @@ namespace GoldTon.Tests.EditMode
             Assert.That(progression.BackpackCapacity, Is.EqualTo(120), "Each backpack level adds 40 pieces.");
             Assert.That(progression.GetUpgradePrice(11), Is.EqualTo(36), "Backpack card doubles in price like the others.");
             Assert.That(progression.TotalUpgradeLevels, Is.EqualTo(9));
-            Assert.That(progression.TryBuyUpgrade(12), Is.False, "Unknown card index.");
+            Assert.That(progression.TryBuyUpgrade(14), Is.False, "Unknown card index.");
 
-            // Heavy tool penalty is softened by the boots upgrade.
+            // Jump and run cards (feedback 20.12.2026): +8 % jump height and +5 % run speed per level.
+            Assert.That(progression.GetUpgradePrice(12), Is.EqualTo(27), "Jump card starts at 27 coins.");
+            Assert.That(progression.TryBuyUpgrade(12), Is.True, "Jump card.");
+            Assert.That(progression.JumpHeightBp, Is.EqualTo(800));
+            Assert.That(progression.JumpHeightMultiplier, Is.EqualTo(1.08f).Within(0.0001f));
+            Assert.That(progression.GetUpgradePrice(13), Is.EqualTo(30), "Run card starts at 30 coins.");
+            Assert.That(progression.TryBuyUpgrade(13), Is.True, "Run card.");
+            Assert.That(progression.RunSpeedBp, Is.EqualTo(500));
+            Assert.That(progression.RunSpeedMultiplier, Is.EqualTo(1.05f).Within(0.0001f));
+            Assert.That(progression.WalkSpeedBp, Is.EqualTo(500), "Run adds +5 % to walk/run speed on its own.");
+            Assert.That(progression.TotalUpgradeLevels, Is.EqualTo(11));
+
+            // Heavy tool penalty is softened by the boots upgrade; boots + run speed stack in WalkSpeedBp.
             Assert.That(progression.HeavyToolMultiplier(ToolId.Cutter, 0.78f), Is.EqualTo(0.78f).Within(0.001f));
             Assert.That(progression.TryBuyUpgrade(8), Is.True);
             Assert.That(progression.HeavyToolMultiplier(ToolId.Cutter, 0.78f), Is.EqualTo(1f - (0.22f * 0.85f)).Within(0.001f));
-            Assert.That(progression.WalkSpeedBp, Is.EqualTo(600));
+            Assert.That(progression.WalkSpeedBp, Is.EqualTo(1100), "Boots (+6 %) and Run (+5 %) stack.");
+            Assert.That(progression.WalkSpeedMultiplier, Is.EqualTo(1.11f).Within(0.0001f));
         }
 
         [Test]
@@ -319,9 +336,9 @@ namespace GoldTon.Tests.EditMode
                 }
             }
 
-            Assert.That(purchases, Is.EqualTo(PlayerProgression.TotalUpgradePurchases), "All 60 upgrades (12 cards x 5) can be bought.");
-            Assert.That(total, Is.EqualTo(30566L), "Full upgrade set costs 30 566 coins with x2.0 price growth.");
-            Assert.That(progression.TotalUpgradeLevels, Is.EqualTo(60));
+            Assert.That(purchases, Is.EqualTo(PlayerProgression.TotalUpgradePurchases), "All 70 upgrades (14 cards x 5) can be bought.");
+            Assert.That(total, Is.EqualTo(32333L), "Full upgrade set costs 32 333 coins with x2.0 price growth.");
+            Assert.That(progression.TotalUpgradeLevels, Is.EqualTo(70));
 
             var grid = new GoldTon.World.MountainGrid();
             Debug.Log($"[Economy] totalUpgradeCostCoins={total} mountainGoldDg={grid.InitialGoldDg} ratioKg={(grid.InitialGoldDg / (double)(total * EconomyRules.MoneyCoinDg)):0.00}");

@@ -42,6 +42,9 @@ namespace GoldTon.Audio
         /// <summary>The recorded CC0 rain loop wired by the scene builder (Ylmir, «Rain (loopable)», 45 s); empty in raw tests.</summary>
         public AudioClip RainClip => _rainClip;
 
+        /// <summary>How many footstep sounds have been played (used by tests to verify silence while airborne).</summary>
+        public int FootstepCount { get; private set; }
+
         /// <summary>Extra clips authored by the scene builder: crusher loop, truck rumble and the weather rain loop.</summary>
         public void ConfigureExtraClips(AudioClip[] crushClips, AudioClip[] truckClips, AudioClip rainClip = null)
         {
@@ -387,6 +390,15 @@ namespace GoldTon.Audio
                 return;
             }
 
+            // No footsteps while airborne (jumping / falling) or while climbing a ladder: the walking sound must stop
+            // as soon as the feet leave the ground, even if W is held and the player keeps moving forward.
+            if (!_walker.IsGrounded || _walker.IsClimbing)
+            {
+                _hasStepOrigin = false;
+                _stepAccumulator = 0f;
+                return;
+            }
+
             Vector3 position = _walker.transform.position;
             if (!_hasStepOrigin)
             {
@@ -410,6 +422,7 @@ namespace GoldTon.Audio
             if (_stepAccumulator >= _stepDistance)
             {
                 _stepAccumulator -= _stepDistance;
+                FootstepCount++;
                 PlayRandom(_stepClips, _stepVolume, 0.9f, 1.08f);
             }
         }

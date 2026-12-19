@@ -69,12 +69,12 @@ namespace GoldTon.Progression
     }
 
     /// <summary>
-    /// «Сердце горы» progression: levels 1-20, skill points, 11 upgrade cards x 5 levels (55 purchases),
+    /// «Сердце горы» progression: levels 1-20, skill points, 14 upgrade cards x 5 levels (70 purchases),
     /// 3 skill branches x (4 passives x 2 ranks + crown) and the additive basis-point bonuses they give.
     /// </summary>
     public sealed class PlayerProgression
     {
-        public const int UpgradeCount = 12;
+        public const int UpgradeCount = 14;
         public const int SkillBranchCount = 3;
         public const int NodesPerBranch = 4;
         public const int SkillsPerBranch = 5;
@@ -86,10 +86,10 @@ namespace GoldTon.Progression
         {
             100, 250, 500, 850, 1300, 1900, 2700, 3700, 5000, 6700, 8900, 11700, 15200, 19500, 25000, 32000, 41000, 53000, 70000
         };
-        // Base prices of the 12 cards in MONEY coins (not gold): [pick, shovel, jackhammer, dynamite, drill, cutter,
-        // hands, lamp, boots, luck, sense, backpack]. The company pays 1 000 coins per 1 kg of gold, so a full set
-        // of 60 purchases (x2.0 per level) costs 30 566 coins ≈ 30,6 kg of gold; the big mountain holds ~312 kg.
-        private static readonly int[] DefaultBasePrices = { 24, 21, 84, 120, 210, 360, 14, 33, 24, 33, 45, 18 };
+        // Base prices of the 14 cards in MONEY coins (not gold): [pick, shovel, jackhammer, dynamite, drill, cutter,
+        // hands, lamp, boots, luck, sense, backpack, jump, run]. The company pays 1 000 coins per 1 kg of gold, so a
+        // full set of 70 purchases (x2.0 per level) costs 32 333 coins ≈ 32,3 kg of gold; the big mountain holds ~312 kg.
+        private static readonly int[] DefaultBasePrices = { 24, 21, 84, 120, 210, 360, 14, 33, 24, 33, 45, 18, 27, 30 };
         // The starting backpack is deliberately small (feedback 16.12.2026: a 250-piece sack let the player dig on
         // the surface for five minutes and then haul everything at once). 80 pieces + 40 per backpack card level.
         public const int BaseBackpackCapacity = 80;
@@ -111,7 +111,9 @@ namespace GoldTon.Progression
             new UpgradeDef(8, "boots", "Крепкая обувь", UpgradeTab.Mechanization, "card-icon--beach", "Быстрее ходьба, легче тяжёлые инструменты"),
             new UpgradeDef(9, "luck", "Старательская жилка", UpgradeTab.Washing, "card-icon--gold", "Больше золота из любой породы"),
             new UpgradeDef(10, "sense", "Золотое чутьё", UpgradeTab.Washing, "card-icon--stack", "Больше золота из самородков и кристаллов"),
-            new UpgradeDef(11, "backpack", "Рюкзак", UpgradeTab.Mechanization, "card-icon--backpack", "Больше руды в рюкзаке — реже ходить к дробилке")
+            new UpgradeDef(11, "backpack", "Рюкзак", UpgradeTab.Mechanization, "card-icon--backpack", "Больше руды в рюкзаке — реже ходить к дробилке"),
+            new UpgradeDef(12, "jump", "Прыжок", UpgradeTab.Mechanization, "card-icon--jump", "Выше прыжок: легче запрыгивать на уступы и выбираться из ям"),
+            new UpgradeDef(13, "run", "Бег", UpgradeTab.Mechanization, "card-icon--run", "Быстрее бег: больше расстояния за то же время")
         };
 
         // Point cost to raise a passive skill from rank r to r+1: the higher the rank, the more points it takes.
@@ -191,6 +193,8 @@ namespace GoldTon.Progression
         public int VeinGoldBp { get; private set; }
         public int NuggetCrystalGoldBp { get; private set; }
         public int WalkSpeedBp { get; private set; }
+        public int JumpHeightBp { get; private set; }
+        public int RunSpeedBp { get; private set; }
         public int HeavyPenaltyReductionBp { get; private set; }
         public int DigRadiusBp { get; private set; }
         public int ToolSpeedSkillBp { get; private set; }
@@ -231,6 +235,8 @@ namespace GoldTon.Progression
             ? 0f
             : HandsAutoPickupBaseMeters + ((_upgradeLevels[6] - 1) * HandsAutoPickupStepMeters);
         public float WalkSpeedMultiplier => 1f + (WalkSpeedBp / 10000f);
+        public float JumpHeightMultiplier => 1f + (JumpHeightBp / 10000f);
+        public float RunSpeedMultiplier => 1f + (RunSpeedBp / 10000f);
         public int HoldDurationBonusBp => _skillRanks[12] * 800;
 
         public int GetToolPowerBp(ToolId tool)
@@ -423,7 +429,9 @@ namespace GoldTon.Progression
                 case 8: return level <= 0 ? "обычная скорость ходьбы и полный вес инструментов" : $"+{6 * next} % к скорости ходьбы, −{Math.Min(100, 15 * next)} % к тяжести инструментов";
                 case 9: return level <= 0 ? "золото из породы без бонуса" : $"+{6 * next} % ко всему добытому золоту";
                 case 10: return level <= 0 ? "золото самородков и кристаллов без бонуса" : $"+{10 * next} % к золоту самородков и кристаллов";
-                default: return level <= 0 ? $"рюкзак на {BaseBackpackCapacity} кусков руды" : $"рюкзак на {BaseBackpackCapacity + (level * BackpackCapacityPerLevel)} кусков руды";
+                case 11: return level <= 0 ? $"рюкзак на {BaseBackpackCapacity} кусков руды" : $"рюкзак на {BaseBackpackCapacity + (level * BackpackCapacityPerLevel)} кусков руды";
+                case 12: return level <= 0 ? "обычная высота прыжка" : $"+{8 * next} % к высоте прыжка";
+                default: return level <= 0 ? "обычная скорость бега" : $"+{5 * next} % к скорости бега";
             }
         }
 
@@ -659,6 +667,8 @@ namespace GoldTon.Progression
             int boots = _upgradeLevels[8];
             int luck = _upgradeLevels[9];
             int sense = _upgradeLevels[10];
+            int jump = _upgradeLevels[12];
+            int run = _upgradeLevels[13];
 
             int grip = _skillRanks[0];
             int swing = _skillRanks[1];
@@ -682,7 +692,9 @@ namespace GoldTon.Progression
             RockGoldBp = (careful * 200) + (luck * 600) + (courage * 200);
             VeinGoldBp = lamp * 600;
             NuggetCrystalGoldBp = (sense * 1000) + (luckSkill * 800) + (courage * 200) + (hands * 1000);
-            WalkSpeedBp = (lightStep * 300) + (boots * 600);
+            JumpHeightBp = jump * 800;
+            RunSpeedBp = run * 500;
+            WalkSpeedBp = (lightStep * 300) + (boots * 600) + (run * 500);
             HeavyPenaltyReductionBp = boots * 1500;
             XpBonusBp = savvy * 1000;
             SenseRadiusBp = (lamp * 1000) + (shine * 2000);

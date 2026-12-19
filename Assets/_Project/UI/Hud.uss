@@ -1301,6 +1301,8 @@
 .card-icon--coins { background-image: url("Icons/ui-gold/coins-pile.png"); }
 .card-icon--chest { background-image: url("Icons/ui-gold/locked-chest.png"); }
 .card-icon--beach { background-image: url("Icons/ui-gold/beach-bucket.png"); }
+.card-icon--jump { background-image: url("Icons/ui-gold/spade.png"); }
+.card-icon--run { background-image: url("Icons/ui-gold/miner.png"); }
 /* All three tabs share the same card grid: same container height (two rows), same card size and paddings. */
 .cards { flex-direction: row; flex-wrap: wrap; align-items: flex-start; align-content: flex-start; height: 564px; margin-top: 2px; }
 .card {

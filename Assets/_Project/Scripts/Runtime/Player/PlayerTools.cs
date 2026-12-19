@@ -25,6 +25,9 @@ namespace GoldTon.Player
         private const string MessagePickAxe = "Возьмите инструмент (2–7)";
         private const string MessageBackpackFull = "Рюкзак полон — отнесите руду к дробилке у лагеря (E)";
         private const float CrusherInteractRange = 3.4f;
+        private const float TorchRange = 4.6f;
+        private const float LadderRange = 4.8f;
+        private const float PlaceableCooldownSeconds = 0.25f;
 
         private sealed class HudDraft
         {
@@ -93,6 +96,10 @@ namespace GoldTon.Player
         private InputAction _interactAction;
         private InputAction _scrollAction;
         private InputAction _weatherAction;
+        private InputAction _torchAction;
+        private InputAction _ladderAction;
+        private float _torchCooldown;
+        private float _ladderCooldown;
         private float _wheelCooldown;
         private bool _waitForSecondaryRelease;
         private readonly HudDraft _draft = new HudDraft();
@@ -150,6 +157,8 @@ namespace GoldTon.Player
             _interactAction = new InputAction("Interact", InputActionType.Button, "<Keyboard>/e");
             _scrollAction = new InputAction("ScrollTool", InputActionType.Value, "<Mouse>/scroll");
             _weatherAction = new InputAction("Weather", InputActionType.Button, "<Keyboard>/t");
+            _torchAction = new InputAction("PlaceTorch", InputActionType.Button, "<Keyboard>/g");
+            _ladderAction = new InputAction("PlaceLadder", InputActionType.Button, "<Keyboard>/l");
             _primaryAction.Enable();
             _secondaryAction.Enable();
             _qAction.Enable();
@@ -158,6 +167,8 @@ namespace GoldTon.Player
             _interactAction.Enable();
             _scrollAction.Enable();
             _weatherAction.Enable();
+            _torchAction.Enable();
+            _ladderAction.Enable();
         }
 
         private void OnDestroy()
@@ -187,6 +198,10 @@ namespace GoldTon.Player
             _scrollAction?.Dispose();
             _weatherAction?.Disable();
             _weatherAction?.Dispose();
+            _torchAction?.Disable();
+            _torchAction?.Dispose();
+            _ladderAction?.Disable();
+            _ladderAction?.Dispose();
         }
 
         public void Tick(float deltaTime)
@@ -197,6 +212,15 @@ namespace GoldTon.Player
             }
 
             UpdateDynamiteTimers(deltaTime);
+            if (_torchCooldown > 0f)
+            {
+                _torchCooldown = Mathf.Max(0f, _torchCooldown - deltaTime);
+            }
+
+            if (_ladderCooldown > 0f)
+            {
+                _ladderCooldown = Mathf.Max(0f, _ladderCooldown - deltaTime);
+            }
 
             if (_walker != null)
             {
@@ -452,6 +476,87 @@ namespace GoldTon.Player
             {
                 _session.TryActivateCrown(ActiveSkills.SlotBreath);
             }
+
+            if (_torchAction != null && _torchAction.WasPressedThisFrame())
+            {
+                TryPlaceTorch();
+            }
+
+            if (_ladderAction != null && _ladderAction.WasPressedThisFrame())
+            {
+                TryPlaceLadder();
+            }
+        }
+
+        /// <summary>G: places a burning torch on the aimed surface (within 4.6 m). Spacing (2.5 m) is enforced by the session.</summary>
+        private void TryPlaceTorch()
+        {
+            if (_torchCooldown > 0f || _camera == null || _session == null)
+            {
+                return;
+            }
+
+            _torchCooldown = PlaceableCooldownSeconds;
+            Ray ray = new Ray(_camera.transform.position, _camera.transform.forward);
+            if (!Physics.Raycast(ray, out RaycastHit hit, TorchRange, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            {
+                _session.Notify("Факел: наведитесь на пол, стену или свод");
+                return;
+            }
+
+            Vector3 position = hit.point + (hit.normal * 0.06f);
+            _session.TryPlaceTorch(position, hit.normal);
+        }
+
+        /// <summary>
+        /// L: places a 4 m wooden ladder against the aimed wall/slope (within 4.8 m), base at the player's feet.
+        /// Ladders can also be placed while climbing to chain a taller climb.
+        /// </summary>
+        private void TryPlaceLadder()
+        {
+            if (_ladderCooldown > 0f || _camera == null || _session == null || _walker == null)
+            {
+                return;
+            }
+
+            _ladderCooldown = PlaceableCooldownSeconds;
+            Ray ray = new Ray(_camera.transform.position, _camera.transform.forward);
+            if (!Physics.Raycast(ray, out RaycastHit hit, LadderRange, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            {
+                _session.Notify("Лестница: наведитесь на стену или склон");
+                return;
+            }
+
+            if (Mathf.Abs(hit.normal.y) > 0.58f)
+            {
+                _session.Notify("Лестница: наведитесь на стену или склон, а не на пол");
+                return;
+            }
+
+            if (!_walker.IsGrounded && !_walker.IsClimbing)
+            {
+                _session.Notify("Лестницу можно ставить, стоя на земле или на лестнице");
+                return;
+            }
+
+            Vector3 outward = hit.normal;
+            outward.y = 0f;
+            if (outward.sqrMagnitude < 0.01f)
+            {
+                _session.Notify("Лестница: нужна вертикальная стена");
+                return;
+            }
+
+            outward.Normalize();
+            Vector3 probeOrigin = new Vector3(hit.point.x, _walker.transform.position.y, hit.point.z) + (outward * 0.55f) + (Vector3.up * 1.0f);
+            if (!Physics.Raycast(probeOrigin, -outward, out RaycastHit wallHit, 1.05f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            {
+                _session.Notify("Лестница: стена уходит из-под основания — наведитесь на стену пониже");
+                return;
+            }
+
+            Vector3 basePosition = new Vector3(wallHit.point.x, _walker.transform.position.y, wallHit.point.z) + (outward * 0.06f);
+            _session.TryPlaceLadder(basePosition, outward);
         }
 
         private void PressSlot(ToolId tool)

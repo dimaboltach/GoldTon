@@ -253,8 +253,8 @@ namespace GoldTon.UI
             }
 
             _keyHintsContainer.Clear();
-            _keyHintsContainer.Add(BuildKeyColumn(new[] { new[] { "E", "Магазин" }, new[] { "K", "Навыки" }, new[] { "J", "Задания" }, new[] { "H", "Справочник" }, new[] { "N", "Сеть" }, new[] { "ESC", "Меню" } }));
-            _keyHintsContainer.Add(BuildKeyColumn(new[] { new[] { "Q", "Азарт" }, new[] { "F", "Глаз" }, new[] { "R", "Дыхание" }, new[] { "T", "Погода" }, new[] { "SPACE", "Прыжок" }, new[] { "CTRL", "Присесть" } }));
+            _keyHintsContainer.Add(BuildKeyColumn(new[] { new[] { "E", "Магазин" }, new[] { "K", "Навыки" }, new[] { "J", "Задания" }, new[] { "H", "Справочник" }, new[] { "N", "Сеть" }, new[] { "G", "Факел" }, new[] { "ESC", "Меню" } }));
+            _keyHintsContainer.Add(BuildKeyColumn(new[] { new[] { "Q", "Азарт" }, new[] { "F", "Глаз" }, new[] { "R", "Дыхание" }, new[] { "T", "Погода" }, new[] { "L", "Лестница" }, new[] { "SPACE", "Прыжок" }, new[] { "CTRL", "Присесть" } }));
         }
 
         private static VisualElement BuildKeyColumn(string[][] rows)

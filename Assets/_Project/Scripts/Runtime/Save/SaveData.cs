@@ -66,6 +66,11 @@ namespace GoldTon.Save
         // Small coach-mark tips (0..4, 4 = all seen) — added in v7 together with money coins.
         public int tutorialStep;
 
+        // Placeables (optional since v2.16; older v7 saves simply have empty arrays):
+        // six floats per item — world position (x,y,z) and normal (nx,ny,nz). Ladders use the horizontal outward normal.
+        public float[] placedTorches = Array.Empty<float>();
+        public float[] placedLadders = Array.Empty<float>();
+
         // Player pose
         public float playerX;
         public float playerY;
