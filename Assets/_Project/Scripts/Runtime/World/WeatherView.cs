@@ -273,6 +273,13 @@ namespace GoldTon.World
             _lightningTimer = 2.2f;
         }
 
+        /// <summary>Directly sets the in-game clock (tests / QA). Time still advances slowly from there.</summary>
+        public void SetTimeOfDay(float hours)
+        {
+            _timeHours = Mathf.Repeat(hours, 24f);
+            UpdateLighting(0f);
+        }
+
         private void ApplyQaArgs()
         {
             string[] args = Environment.GetCommandLineArgs();

@@ -66,6 +66,35 @@ namespace GoldTon.World
         private Renderer[] _truckRenderers;
         private MaterialPropertyBlock _truckMpb;
 
+        // v2.29 visible resource handoff: glowing ore chunks fly in arcs from the player's backpack into the hopper.
+        [SerializeField] private Material _pourGoldMaterial;
+        [SerializeField] private Material _pourHighlightMaterial;
+        private sealed class PourChunk
+        {
+            public GameObject Object;
+            public Transform Transform;
+            public Vector3 Start;
+            public Vector3 End;
+            public Vector3 Side;
+            public float Elapsed;
+            public float Duration;
+            public float ArcHeight;
+            public float Spin;
+            public float Scale;
+            public bool Active;
+        }
+
+        private const int PourChunkPoolSize = 28;
+        private readonly List<PourChunk> _pourChunks = new List<PourChunk>(PourChunkPoolSize);
+        private float _pourRemaining;
+        private float _pourTotal;
+        private float _pourEmitTimer;
+        private int _pourEmitIndex;
+        private int _pourEmitTarget;
+        private int _pourEmittedCount;
+        private Vector3 _pourOrigin;
+        private bool _pourChunksBuilt;
+
         // Forward-only loop route (feedback 16.12.2026: the truck used to reverse into the yard and vanished on a
         // tiny road; now it leaves forward behind the hillock and comes back forward around the east turnaround lane).
         // Feedback 17.12.2026: the hillock must not stand on the road — the truck follows the asphalt loop road
@@ -96,6 +125,33 @@ namespace GoldTon.World
 
         public bool IsProgressBarVisible => _progressBack != null && _progressBack.gameObject.activeSelf;
 
+        /// <summary>True while the player's ore load is being poured into the hopper (v2.29).</summary>
+        public bool IsPouring => _pourRemaining > 0f;
+
+        /// <summary>How many ore chunks have been launched into the hopper during the current/last pour.</summary>
+        public int PourEmittedCount => _pourEmittedCount;
+
+        /// <summary>How many handoff ore chunks are currently flying through the air.</summary>
+        public int ActivePourChunkCount
+        {
+            get
+            {
+                int count = 0;
+                for (int i = 0; i < _pourChunks.Count; i++)
+                {
+                    if (_pourChunks[i].Active)
+                    {
+                        count++;
+                    }
+                }
+
+                return count;
+            }
+        }
+
+        /// <summary>World-space point inside the hopper mouth where the handoff chunks fly (tests/QA).</summary>
+        public Vector3 PourTargetPosition => HopperMouthPosition();
+
         public float ProgressBarFill
         {
             get
@@ -123,9 +179,13 @@ namespace GoldTon.World
             Transform progressFill,
             ParticleSystem crusherDust,
             ParticleSystem crusherSparks,
-            Transform truckColliderRoot)
+            Transform truckColliderRoot,
+            Material pourGoldMaterial = null,
+            Material pourHighlightMaterial = null)
         {
             _crusherHead = crusherHead;
+            _pourGoldMaterial = pourGoldMaterial;
+            _pourHighlightMaterial = pourHighlightMaterial;
             _drum = drum;
             _truck = truck;
             _cargo = cargo;
@@ -246,6 +306,177 @@ namespace GoldTon.World
                 else
                 {
                     r.SetPropertyBlock(null);
+                }
+            }
+        }
+
+        /// <summary>
+        /// v2.29: starts the visible resource handoff from the player's backpack into the crusher hopper. The chunks
+        /// are pure visuals (no colliders, Ignore Raycast layer): they arc from a point in front of the camera into
+        /// the hopper and vanish there while the backpack itself is already empty.
+        /// </summary>
+        public void PlayPour(float seconds, Vector3 fromWorldPosition, int pieces)
+        {
+            EnsurePourChunks();
+            for (int i = 0; i < _pourChunks.Count; i++)
+            {
+                PourChunk chunk = _pourChunks[i];
+                chunk.Active = false;
+                if (chunk.Object != null && chunk.Object.activeSelf)
+                {
+                    chunk.Object.SetActive(false);
+                }
+            }
+
+            _pourTotal = Mathf.Max(0.25f, seconds);
+            _pourRemaining = _pourTotal;
+            _pourOrigin = fromWorldPosition;
+            _pourEmitTarget = Mathf.Clamp(8 + (Mathf.Max(1, pieces) / 8), 8, PourChunkPoolSize);
+            _pourEmitIndex = 0;
+            _pourEmittedCount = 0;
+            _pourEmitTimer = 0f;
+        }
+
+        /// <summary>Stops launching new handoff chunks (the ones already in the air finish their short arc).</summary>
+        public void StopPour()
+        {
+            _pourRemaining = 0f;
+            _pourEmitTarget = _pourEmitIndex;
+        }
+
+        private Vector3 HopperMouthPosition()
+        {
+            Vector3 basePosition = _crusherHead != null ? _crusherHead.position : (_truckParkedPosition + new Vector3(-5.1f, 0f, 1.7f));
+            return basePosition + new Vector3(0f, 2.95f, -0.1f);
+        }
+
+        private void EnsurePourChunks()
+        {
+            if (_pourChunksBuilt)
+            {
+                return;
+            }
+
+            _pourChunksBuilt = true;
+            Material gold = _pourGoldMaterial;
+            Material highlight = _pourHighlightMaterial;
+            if (gold == null)
+            {
+                Shader lit = Shader.Find("Universal Render Pipeline/Lit");
+                if (lit != null)
+                {
+                    gold = new Material(lit) { name = "PourGold_Runtime" };
+                    gold.SetColor("_BaseColor", new Color(0.96f, 0.73f, 0.23f, 1f));
+                    gold.EnableKeyword("_EMISSION");
+                    gold.SetColor("_EmissionColor", new Color(0.45f, 0.30f, 0.06f, 1f));
+                }
+            }
+
+            if (highlight == null)
+            {
+                highlight = gold;
+            }
+
+            for (int i = 0; i < PourChunkPoolSize; i++)
+            {
+                GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                go.name = "PourOre_" + i;
+                go.transform.SetParent(transform, false);
+                go.layer = 2; // Ignore Raycast: handoff chunks never intercept aiming or physics.
+                Collider collider = go.GetComponent<Collider>();
+                if (collider != null)
+                {
+                    Destroy(collider);
+                }
+
+                MeshRenderer renderer = go.GetComponent<MeshRenderer>();
+                if (renderer != null)
+                {
+                    renderer.sharedMaterial = (i % 3 == 0) ? highlight : gold;
+                    renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    renderer.receiveShadows = false;
+                }
+
+                go.SetActive(false);
+                _pourChunks.Add(new PourChunk
+                {
+                    Object = go,
+                    Transform = go.transform
+                });
+            }
+        }
+
+        private void LaunchPourChunk(int index)
+        {
+            if (_pourChunks.Count == 0)
+            {
+                return;
+            }
+
+            PourChunk chunk = _pourChunks[index % _pourChunks.Count];
+            Vector3 target = HopperMouthPosition() + new Vector3(
+                UnityEngine.Random.Range(-0.32f, 0.32f),
+                UnityEngine.Random.Range(-0.05f, 0.12f),
+                UnityEngine.Random.Range(-0.28f, 0.28f));
+            Vector3 start = _pourOrigin + new Vector3(
+                UnityEngine.Random.Range(-0.16f, 0.16f),
+                UnityEngine.Random.Range(-0.12f, 0.12f),
+                UnityEngine.Random.Range(-0.12f, 0.12f));
+            chunk.Start = start;
+            chunk.End = target;
+            chunk.Side = new Vector3(UnityEngine.Random.Range(-0.45f, 0.45f), 0f, UnityEngine.Random.Range(-0.35f, 0.35f));
+            chunk.Elapsed = 0f;
+            chunk.Duration = UnityEngine.Random.Range(0.42f, 0.64f);
+            chunk.ArcHeight = UnityEngine.Random.Range(0.55f, 1.15f);
+            chunk.Spin = UnityEngine.Random.Range(160f, 520f);
+            chunk.Scale = UnityEngine.Random.Range(0.065f, 0.105f);
+            chunk.Active = true;
+            chunk.Transform.position = start;
+            chunk.Transform.rotation = UnityEngine.Random.rotationUniform;
+            chunk.Transform.localScale = Vector3.one * chunk.Scale;
+            chunk.Object.SetActive(true);
+        }
+
+        private void UpdatePour(float dt)
+        {
+            if (_pourRemaining > 0f)
+            {
+                _pourRemaining = Mathf.Max(0f, _pourRemaining - dt);
+                _pourEmitTimer -= dt;
+                float interval = _pourTotal / Mathf.Max(1, _pourEmitTarget);
+                int guard = 0;
+                while (_pourEmitTimer <= 0f && _pourEmitIndex < _pourEmitTarget && guard++ < 4)
+                {
+                    LaunchPourChunk(_pourEmitIndex);
+                    _pourEmitIndex++;
+                    _pourEmittedCount++;
+                    _pourEmitTimer += Mathf.Max(0.02f, interval);
+                }
+            }
+
+            for (int i = 0; i < _pourChunks.Count; i++)
+            {
+                PourChunk chunk = _pourChunks[i];
+                if (!chunk.Active)
+                {
+                    continue;
+                }
+
+                chunk.Elapsed += dt;
+                float t = Mathf.Clamp01(chunk.Elapsed / Mathf.Max(0.05f, chunk.Duration));
+                // Accelerating arc: starts from the player's backpack, peaks above the path, drops into the hopper.
+                float eased = t * t * (3f - (2f * t));
+                Vector3 position = Vector3.Lerp(chunk.Start, chunk.End, eased)
+                    + (chunk.Side * Mathf.Sin(t * Mathf.PI))
+                    + (Vector3.up * (chunk.ArcHeight * 4f * t * (1f - t)));
+                chunk.Transform.position = position;
+                chunk.Transform.Rotate(chunk.Spin * dt, chunk.Spin * 0.7f * dt, chunk.Spin * 0.45f * dt, Space.Self);
+                float shrink = t > 0.72f ? Mathf.Clamp01((1f - t) / 0.28f) : 1f;
+                chunk.Transform.localScale = Vector3.one * (chunk.Scale * Mathf.Max(0.05f, shrink));
+                if (t >= 1f)
+                {
+                    chunk.Active = false;
+                    chunk.Object.SetActive(false);
                 }
             }
         }
@@ -460,6 +691,7 @@ namespace GoldTon.World
             }
 
             UpdateCrush(dt);
+            UpdatePour(dt);
             if (_convoyActive)
             {
                 UpdateConvoy(dt);

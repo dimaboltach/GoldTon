@@ -27,7 +27,8 @@ namespace GoldTon.UI
         Quests,
         Almanac,
         Network,
-        Character
+        Character,
+        MainMenu
     }
 
     /// <summary>
@@ -41,8 +42,10 @@ namespace GoldTon.UI
     [RequireComponent(typeof(UIDocument))]
     public sealed class MenuView : MonoBehaviour
     {
-        private const int MenuRowCount = 9;
         private const int FinalButtonCount = 3;
+        private const int MenuTabCount = 3;
+        private const string MenuVersion = "v2.29";
+        private static readonly string[] MenuTabNames = { "Музыка", "Управление", "Сеть" };
 
         private static readonly string[] CardIconClasses = { "card-icon--gold", "card-icon--bucket", "card-icon--spade", "card-icon--mine", "card-icon--stack" };
         private static readonly string[] BranchIconClasses = { "branch-icon--gold", "branch-icon--miner", "branch-icon--spade" };
@@ -100,8 +103,9 @@ namespace GoldTon.UI
         // Build state
         private int _selectedBuildRow;
 
-        // Pause state
+        // Main / pause menu state
         private int _selectedMenuRow;
+        private int _menuTab;
         private bool _confirmReset;
         private int _confirmChoice;
         private float _overallVolume = 0.8f;
@@ -171,6 +175,21 @@ namespace GoldTon.UI
         private void Start()
         {
             ApplySettingsOnStart();
+
+            if (_session != null && _session.FrontEndMenuActive && CurrentScreen == MenuScreen.None)
+            {
+                // v2.29: every normal launch opens on the main menu with the live game world as its backdrop.
+                OpenScreen(MenuScreen.MainMenu);
+                int qaTab = ParseQaMenuTab();
+                if (qaTab >= 0 && qaTab != _menuTab)
+                {
+                    _menuTab = qaTab;
+                    _selectedMenuRow = GetMenuControlCount();
+                    Rebuild();
+                }
+
+                return;
+            }
 
             if (_session != null && _session.IntroFilmActive && CurrentScreen == MenuScreen.None)
             {
@@ -505,6 +524,31 @@ namespace GoldTon.UI
 
         // ------------------------------------------------------------------ Open / close
 
+        private static int ParseQaMenuTab()
+        {
+            string[] args = Environment.GetCommandLineArgs();
+            int index = Array.IndexOf(args, "-qaMenuTab");
+            if (index < 0 || index + 1 >= args.Length)
+            {
+                return -1;
+            }
+
+            switch (args[index + 1].Trim().ToLowerInvariant())
+            {
+                case "music":
+                case "0":
+                    return 0;
+                case "controls":
+                case "1":
+                    return 1;
+                case "network":
+                case "2":
+                    return 2;
+                default:
+                    return -1;
+            }
+        }
+
         public void OpenScreen(MenuScreen screen)
         {
             if (_session == null || _overlayRoot == null || CurrentScreen == screen || CurrentScreen == MenuScreen.Final)
@@ -524,13 +568,10 @@ namespace GoldTon.UI
             _session.CancelModes();
             _session.NotifyMenuOpen(true);
             _session.Walker?.UnlockCursor();
-            // Only the Esc pause menu, quests, almanac, network and the final screen stop the world. The
-            // merchant shop and K keep the world (and active-skill timers) running while the menu is open;
-            // player input stays blocked through IsMenuOpen and the released cursor.
-            if (PausesWorld(screen))
-            {
-                Time.timeScale = 0f;
-            }
+            // Only the main / Esc pause menu, quests, almanac, network and the final screen stop the world. The
+            // merchant shop, K, the style pavilion and the intro film keep the world (and active-skill timers)
+            // running while the menu is open; player input stays blocked through IsMenuOpen and the released cursor.
+            Time.timeScale = PausesWorld(screen) ? 0f : 1f;
 
             switch (screen)
             {
@@ -544,17 +585,14 @@ namespace GoldTon.UI
                 case MenuScreen.Build:
                     _selectedBuildRow = 0;
                     break;
+                case MenuScreen.MainMenu:
                 case MenuScreen.Pause:
+                case MenuScreen.Network:
+                    _menuTab = screen == MenuScreen.Network ? 2 : 0;
                     _confirmReset = false;
                     _confirmChoice = 0;
-                    _selectedMenuRow = 0;
-                    if (_session.Walker != null)
-                    {
-                        _sensitivity = Mathf.InverseLerp(0.04f, 0.20f, _session.Walker.LookSensitivity);
-                        _invertY = _session.Walker.InvertY;
-                    }
-
-                    _fullscreen = Screen.fullScreen;
+                    RefreshMenuSettingsFromSession();
+                    _selectedMenuRow = GetMenuControlCount();
                     break;
                 case MenuScreen.Final:
                     _finalSelection = 0;
@@ -575,22 +613,65 @@ namespace GoldTon.UI
                     _almanacTab = 0;
                     Time.timeScale = 0f;
                     break;
-                case MenuScreen.Network:
-                    Time.timeScale = 0f;
-                    break;
             }
 
             Rebuild();
             ScreenChanged?.Invoke();
         }
 
-        private static bool PausesWorld(MenuScreen screen)
+        private void RefreshMenuSettingsFromSession()
         {
-            return screen == MenuScreen.Pause || screen == MenuScreen.Final || screen == MenuScreen.God
-                || screen == MenuScreen.Quests || screen == MenuScreen.Almanac || screen == MenuScreen.Network;
+            if (_session != null && _session.Walker != null)
+            {
+                _sensitivity = Mathf.InverseLerp(0.04f, 0.20f, _session.Walker.LookSensitivity);
+                _invertY = _session.Walker.InvertY;
+            }
+
+            _fullscreen = Screen.fullScreen;
         }
 
+        private static bool PausesWorld(MenuScreen screen)
+        {
+            return screen == MenuScreen.MainMenu || screen == MenuScreen.Pause || screen == MenuScreen.Final
+                || screen == MenuScreen.God || screen == MenuScreen.Quests || screen == MenuScreen.Almanac
+                || screen == MenuScreen.Network;
+        }
+
+        /// <summary>
+        /// Closes the current overlay. On the starting main menu this acts as the primary «Играть» / «Продолжить»
+        /// action (the intro film may open next); every other screen simply resumes gameplay.
+        /// </summary>
         public void CloseScreen()
+        {
+            if (CurrentScreen == MenuScreen.MainMenu)
+            {
+                PlayFromMainMenu();
+                return;
+            }
+
+            CloseScreenCore();
+        }
+
+        /// <summary>v2.29: «Играть» / «Продолжить» on the starting main menu.</summary>
+        public void PlayFromMainMenu()
+        {
+            if (CurrentScreen != MenuScreen.MainMenu || _session == null)
+            {
+                return;
+            }
+
+            bool introStarted = _session.StartFromMainMenu();
+            if (introStarted)
+            {
+                // Fresh profile: switch from the main menu straight to the cinematic intro film overlay.
+                OpenScreen(MenuScreen.Intro);
+                return;
+            }
+
+            CloseScreenCore();
+        }
+
+        private void CloseScreenCore()
         {
             if (CurrentScreen == MenuScreen.None || _session == null)
             {
@@ -801,6 +882,18 @@ namespace GoldTon.UI
                 return;
             }
 
+            if (CurrentScreen == MenuScreen.MainMenu)
+            {
+                // The starting main menu stays open until the player chooses «Играть» / «Выйти».
+                if (_confirmReset)
+                {
+                    _confirmReset = false;
+                    Rebuild();
+                }
+
+                return;
+            }
+
             if (CurrentScreen == MenuScreen.Intro || CurrentScreen == MenuScreen.God)
             {
                 CloseScreen();
@@ -818,7 +911,7 @@ namespace GoldTon.UI
                 return;
             }
 
-            if (CurrentScreen == MenuScreen.Pause && _confirmReset)
+            if ((CurrentScreen == MenuScreen.Pause || CurrentScreen == MenuScreen.Network) && _confirmReset)
             {
                 _confirmReset = false;
                 Rebuild();
@@ -862,7 +955,9 @@ namespace GoldTon.UI
                 case MenuScreen.Build:
                     TryInstallSluiceFromMenu();
                     break;
+                case MenuScreen.MainMenu:
                 case MenuScreen.Pause:
+                case MenuScreen.Network:
                     ActivateSelectedMenuRow();
                     break;
                 case MenuScreen.Final:
@@ -948,7 +1043,6 @@ namespace GoldTon.UI
                 case MenuScreen.Intro:
                 case MenuScreen.Quests:
                 case MenuScreen.Almanac:
-                case MenuScreen.Network:
                 case MenuScreen.Character:
                     // Static reading/customization screens: Esc / click outside closes them; options are clicked.
                     if (CurrentScreen == MenuScreen.Almanac && horizontal)
@@ -982,8 +1076,10 @@ namespace GoldTon.UI
                     _selectedBuildRow = (_selectedBuildRow + direction + 3) % 3;
                     Rebuild();
                     break;
+                case MenuScreen.MainMenu:
                 case MenuScreen.Pause:
-                    MovePauseSelection(direction, horizontal);
+                case MenuScreen.Network:
+                    MoveMainMenuSelection(direction, horizontal);
                     break;
                 case MenuScreen.Final:
                     if (_finalConfirm)
@@ -1000,7 +1096,35 @@ namespace GoldTon.UI
             }
         }
 
-        private void MovePauseSelection(int direction, bool horizontal)
+        private bool IsStartupMainMenu => CurrentScreen == MenuScreen.MainMenu;
+
+        // Settings occupy rows 0..2 on the «Музыка» and «Управление» tabs; the «Сеть» tab has none. Action
+        // buttons (Играть / Продолжить, Вернуться на старт, Начать заново, Выйти) follow as the last rows.
+        private int GetMenuControlCount()
+        {
+            return _menuTab == 2 ? 0 : 3;
+        }
+
+        private int GetMenuActionCount()
+        {
+            return IsStartupMainMenu ? 3 : 4;
+        }
+
+        private void SwitchMenuTab(int tab)
+        {
+            int next = Mathf.Clamp(tab, 0, MenuTabCount - 1);
+            if (next == _menuTab)
+            {
+                return;
+            }
+
+            _menuTab = next;
+            _confirmReset = false;
+            _selectedMenuRow = GetMenuControlCount();
+            Rebuild();
+        }
+
+        private void MoveMainMenuSelection(int direction, bool horizontal)
         {
             if (_confirmReset)
             {
@@ -1009,46 +1133,57 @@ namespace GoldTon.UI
                 return;
             }
 
-            if (horizontal && _selectedMenuRow >= 0 && _selectedMenuRow <= 5)
+            int controlCount = GetMenuControlCount();
+            int total = controlCount + GetMenuActionCount();
+            if (horizontal && _selectedMenuRow >= 0 && _selectedMenuRow < controlCount)
             {
-                AdjustPauseRow(_selectedMenuRow, direction);
+                AdjustMainMenuRow(_selectedMenuRow, direction);
                 return;
             }
 
-            _selectedMenuRow = (_selectedMenuRow + direction + MenuRowCount) % MenuRowCount;
+            _selectedMenuRow = (((_selectedMenuRow + direction) % total) + total) % total;
             Rebuild();
         }
 
-        private void AdjustPauseRow(int row, int direction)
+        private void AdjustMainMenuRow(int row, int direction)
         {
-            const float step = 0.05f;
-            switch (row)
+            const float step = 0.05f; // 5 % volume / sensitivity step
+            if (_menuTab == 0)
             {
-                case 0:
-                    _overallVolume = Mathf.Clamp01(_overallVolume + (direction * step));
-                    ApplyAudioSettings();
-                    break;
-                case 1:
-                    _musicVolume = Mathf.Clamp01(_musicVolume + (direction * step));
-                    ApplyAudioSettings();
-                    break;
-                case 2:
-                    _sfxVolume = Mathf.Clamp01(_sfxVolume + (direction * step));
-                    ApplyAudioSettings();
-                    break;
-                case 3:
-                    _sensitivity = Mathf.Clamp01(_sensitivity + (direction * step));
-                    ApplySensitivity();
-                    break;
-                case 4:
-                    _invertY = !_invertY;
-                    ApplySensitivity();
-                    break;
-                case 5:
-                    _fullscreen = !_fullscreen;
-                    Screen.fullScreen = _fullscreen;
-                    SaveSetting(PrefFullscreen, _fullscreen ? 1 : 0);
-                    break;
+                switch (row)
+                {
+                    case 0:
+                        _overallVolume = Mathf.Clamp01(_overallVolume + (direction * step));
+                        ApplyAudioSettings();
+                        break;
+                    case 1:
+                        _musicVolume = Mathf.Clamp01(_musicVolume + (direction * step));
+                        ApplyAudioSettings();
+                        break;
+                    case 2:
+                        _sfxVolume = Mathf.Clamp01(_sfxVolume + (direction * step));
+                        ApplyAudioSettings();
+                        break;
+                }
+            }
+            else if (_menuTab == 1)
+            {
+                switch (row)
+                {
+                    case 0:
+                        _sensitivity = Mathf.Clamp01(_sensitivity + (direction * step));
+                        ApplySensitivity();
+                        break;
+                    case 1:
+                        _invertY = !_invertY;
+                        ApplySensitivity();
+                        break;
+                    case 2:
+                        _fullscreen = !_fullscreen;
+                        Screen.fullScreen = _fullscreen;
+                        SaveSetting(PrefFullscreen, _fullscreen ? 1 : 0);
+                        break;
+                }
             }
 
             Rebuild();
@@ -1071,24 +1206,48 @@ namespace GoldTon.UI
                 return;
             }
 
-            switch (_selectedMenuRow)
+            int controlCount = GetMenuControlCount();
+            if (_selectedMenuRow < controlCount)
+            {
+                AdjustMainMenuRow(_selectedMenuRow, 1);
+                return;
+            }
+
+            int action = _selectedMenuRow - controlCount;
+            if (IsStartupMainMenu)
+            {
+                switch (action)
+                {
+                    case 0:
+                        PlayFromMainMenu();
+                        break;
+                    case 1:
+                        _confirmReset = true;
+                        _confirmChoice = 0;
+                        Rebuild();
+                        break;
+                    case 2:
+                        ExitGame();
+                        break;
+                }
+
+                return;
+            }
+
+            switch (action)
             {
                 case 0:
                     CloseScreen();
                     break;
-                case 4:
-                case 5:
-                    AdjustPauseRow(_selectedMenuRow, 1);
-                    break;
-                case 6:
+                case 1:
                     ReturnToStart();
                     break;
-                case 7:
+                case 2:
                     _confirmReset = true;
                     _confirmChoice = 0;
                     Rebuild();
                     break;
-                case 8:
+                case 3:
                     ExitGame();
                     break;
             }
@@ -1347,8 +1506,10 @@ namespace GoldTon.UI
                 case MenuScreen.Build:
                     _overlayRoot.Add(BuildBuildScreen());
                     break;
+                case MenuScreen.MainMenu:
                 case MenuScreen.Pause:
-                    _overlayRoot.Add(BuildPauseScreen());
+                case MenuScreen.Network:
+                    _overlayRoot.Add(BuildMainMenuScreen());
                     break;
                 case MenuScreen.Final:
                     _overlayRoot.Add(BuildFinalScreen());
@@ -1364,9 +1525,6 @@ namespace GoldTon.UI
                     break;
                 case MenuScreen.Almanac:
                     _overlayRoot.Add(BuildAlmanacScreen());
-                    break;
-                case MenuScreen.Network:
-                    _overlayRoot.Add(BuildNetworkScreen());
                     break;
                 case MenuScreen.Character:
                     _overlayRoot.Add(BuildCharacterScreen());
@@ -1975,81 +2133,114 @@ namespace GoldTon.UI
             return row;
         }
 
-        // ------------------------------------------------------------------ Esc: Pause menu
+        // ------------------------------------------------------------------ Main / Esc pause menu (v2.29)
 
-        private VisualElement BuildPauseScreen()
+        /// <summary>
+        /// Unified main menu (startup, Esc pause and N network): the live game world stays visible behind the
+        /// translucent layer, the left column holds the title and game actions, the right column has the three
+        /// tabs «Музыка», «Управление» and «Сеть».
+        /// </summary>
+        private VisualElement BuildMainMenuScreen()
         {
+            bool startup = IsStartupMainMenu;
             VisualElement layer = El("overlay-layer");
-            VisualElement window = El("window");
-            window.AddToClassList("win-menu");
-            window.Add(BuildHead("МЕНЮ", "Мир на паузе · игра автоматически сохраняется"));
+            layer.name = "main-menu-layer";
+            layer.AddToClassList("main-menu-layer");
 
-            VisualElement top = Decor("menu-top");
-            Button continueButton = MakeButton("Продолжить", "btn-primary btn-lg", CloseScreen);
-            continueButton.AddToClassList("menu-continue");
-            top.Add(continueButton);
-            top.Add(Lbl("Сердце горы · v2.27", "menu-version"));
-            window.Add(top);
+            VisualElement root = Decor("main-menu-root");
+            root.name = "main-menu-root";
+            root.Add(BuildMainMenuBrand(startup));
+            root.Add(BuildMainMenuSide(startup));
+            layer.Add(root);
+            return layer;
+        }
 
-            window.Add(Lbl("ЗВУК", "menu-section-title"));
-            window.Add(BuildSliderRow(0, "Громкость: общая", _overallVolume, value =>
-            {
-                _overallVolume = value;
-                ApplyAudioSettings();
-            }));
-            window.Add(BuildSliderRow(1, "Музыка", _musicVolume, value =>
-            {
-                _musicVolume = value;
-                ApplyAudioSettings();
-            }));
-            window.Add(BuildSliderRow(2, "Эффекты", _sfxVolume, value =>
-            {
-                _sfxVolume = value;
-                ApplyAudioSettings();
-            }));
+        private VisualElement BuildMainMenuBrand(bool startup)
+        {
+            VisualElement brand = El("main-menu-brand");
+            brand.Add(Lbl("GOLDTON · СЕРДЦЕ ГОРЫ", "main-menu-eyebrow"));
+            brand.Add(Lbl("СЕРДЦЕ ГОРЫ", "main-menu-title"));
+            string lead = startup
+                ? (_session.HasExistingSave
+                    ? "Сохранение загружено. Продолжите путь к Сердцу горы или начните заново."
+                    : "Гора полна золота, а деревня ждёт воду. Начните с кирки — тяжёлые инструменты купите в лагере.")
+                : "Мир на паузе · игра автоматически сохраняется";
+            brand.Add(Lbl(lead, "main-menu-lead"));
 
-            window.Add(Lbl("УПРАВЛЕНИЕ", "menu-section-title"));
-            window.Add(BuildSliderRow(3, "Чувствительность мыши", _sensitivity, value =>
-            {
-                _sensitivity = value;
-                ApplySensitivity();
-            }));
-            window.Add(BuildToggleRow(4, "Инвертировать Y", _invertY, () =>
-            {
-                _invertY = !_invertY;
-                ApplySensitivity();
-                Rebuild();
-            }));
-            window.Add(BuildToggleRow(5, "Полноэкранный режим", _fullscreen, () =>
-            {
-                _fullscreen = !_fullscreen;
-                Screen.fullScreen = _fullscreen;
-                Rebuild();
-            }));
+            VisualElement chips = Decor("main-menu-chips");
+            chips.Add(BuildMenuChip("Кирка → отбойник → бур → резак", "Прокачка инструментов"));
+            chips.Add(BuildMenuChip("Рюкзак → дробилка → деньги", "Руда превращается в монеты в лагере"));
+            brand.Add(chips);
 
-            VisualElement actions = Decor("menu-actions");
-            Button startButton = MakeButton("Вернуться на старт", null, ReturnToStart);
-            startButton.EnableInClassList("btn-focus", _selectedMenuRow == 6 && !_confirmReset);
-            actions.Add(startButton);
-            Button restartButton = MakeButton("Начать заново", "btn-danger", () =>
+            VisualElement actions = Decor("main-menu-actions");
+            int controlCount = GetMenuControlCount();
+
+            if (startup)
             {
-                _confirmReset = true;
-                _confirmChoice = 0;
-                Rebuild();
-            });
-            restartButton.EnableInClassList("btn-focus", _selectedMenuRow == 7 && !_confirmReset);
-            actions.Add(restartButton);
-            Button exitButton = MakeButton("Выйти в Windows", null, ExitGame);
-            exitButton.EnableInClassList("btn-focus", _selectedMenuRow == 8 && !_confirmReset);
-            actions.Add(exitButton);
-            window.Add(actions);
+                Button play = MakeButton(_session.HasExistingSave ? "Продолжить" : "Играть", "btn-primary btn-xl", PlayFromMainMenu);
+                play.name = "main-menu-play-button";
+                play.AddToClassList("main-menu-btn");
+                play.EnableInClassList("btn-focus", _selectedMenuRow == controlCount && !_confirmReset);
+                actions.Add(play);
+
+                Button restart = MakeButton("Начать заново", "btn-lg", () =>
+                {
+                    _confirmReset = true;
+                    _confirmChoice = 0;
+                    Rebuild();
+                });
+                restart.name = "main-menu-restart-button";
+                restart.AddToClassList("main-menu-btn");
+                restart.EnableInClassList("btn-focus", _selectedMenuRow == controlCount + 1 && !_confirmReset);
+                actions.Add(restart);
+
+                Button exit = MakeButton("Выйти в Windows", "btn-lg", ExitGame);
+                exit.name = "main-menu-exit-button";
+                exit.AddToClassList("main-menu-btn");
+                exit.EnableInClassList("btn-focus", _selectedMenuRow == controlCount + 2 && !_confirmReset);
+                actions.Add(exit);
+            }
+            else
+            {
+                Button resume = MakeButton("Продолжить", "btn-primary btn-xl", CloseScreen);
+                resume.name = "main-menu-play-button";
+                resume.AddToClassList("main-menu-btn");
+                resume.EnableInClassList("btn-focus", _selectedMenuRow == controlCount && !_confirmReset);
+                actions.Add(resume);
+
+                Button returnButton = MakeButton("Вернуться на старт", "btn-lg", ReturnToStart);
+                returnButton.name = "pause-return-start-button";
+                returnButton.AddToClassList("main-menu-btn");
+                returnButton.EnableInClassList("btn-focus", _selectedMenuRow == controlCount + 1 && !_confirmReset);
+                actions.Add(returnButton);
+
+                Button restart = MakeButton("Начать заново", "btn-danger btn-lg", () =>
+                {
+                    _confirmReset = true;
+                    _confirmChoice = 0;
+                    Rebuild();
+                });
+                restart.name = "pause-restart-button";
+                restart.AddToClassList("main-menu-btn");
+                restart.EnableInClassList("btn-focus", _selectedMenuRow == controlCount + 2 && !_confirmReset);
+                actions.Add(restart);
+
+                Button exit = MakeButton("Выйти в Windows", "btn-lg", ExitGame);
+                exit.name = "main-menu-exit-button";
+                exit.AddToClassList("main-menu-btn");
+                exit.EnableInClassList("btn-focus", _selectedMenuRow == controlCount + 3 && !_confirmReset);
+                actions.Add(exit);
+            }
+
+            brand.Add(actions);
 
             if (_confirmReset)
             {
                 VisualElement confirm = El("confirm");
+                confirm.AddToClassList("main-menu-confirm");
                 VisualElement textCol = Decor("confirm-text");
                 textCol.Add(Lbl("Начать заново?", "confirm-line"));
-                textCol.Add(Lbl("Весь прогресс будет потерян: золото, улучшения и навыки.", "confirm-line"));
+                textCol.Add(Lbl("Весь прогресс будет потерян: золото, улучшения, навыки и открытая гора.", "confirm-line"));
                 confirm.Add(textCol);
                 Button cancelButton = MakeButton("Отмена", "btn-ghost btn-sm", () =>
                 {
@@ -2061,12 +2252,135 @@ namespace GoldTon.UI
                 Button confirmButton = MakeButton("Да, начать заново", "btn-solid-danger btn-sm", RestartGame);
                 confirmButton.EnableInClassList("btn-focus", _confirmChoice == 1);
                 confirm.Add(confirmButton);
-                window.Add(confirm);
+                brand.Add(confirm);
             }
 
-            window.Add(BuildFoot("Выход в Windows сохраняет игру", new[] { "ESC", "Продолжить" }));
-            layer.Add(window);
-            return layer;
+            brand.Add(Lbl("Сердце горы · " + MenuVersion, "main-menu-version"));
+            return brand;
+        }
+
+        private static VisualElement BuildMenuChip(string title, string subtitle)
+        {
+            VisualElement chip = Decor("main-menu-chip");
+            chip.Add(Lbl(title, "main-menu-chip-title"));
+            chip.Add(Lbl(subtitle, "main-menu-chip-sub"));
+            return chip;
+        }
+
+        private VisualElement BuildMainMenuSide(bool startup)
+        {
+            VisualElement side = El("main-menu-side");
+            VisualElement head = Decor("main-menu-side-head");
+            head.Add(Lbl("МЕНЮ", "main-menu-kicker"));
+            head.Add(Lbl("Музыка, управление и совместная игра", "main-menu-side-title"));
+            side.Add(head);
+
+            VisualElement tabs = Decor("tabs");
+            tabs.AddToClassList("main-menu-tabs");
+            for (int i = 0; i < MenuTabCount; i++)
+            {
+                int tab = i;
+                Button tabButton = MakeButton(MenuTabNames[i], null, () => SwitchMenuTab(tab));
+                tabButton.name = "menu-tab-" + i;
+                tabButton.AddToClassList("tab");
+                tabButton.EnableInClassList("is-active", _menuTab == i);
+                tabs.Add(tabButton);
+            }
+
+            side.Add(tabs);
+
+            VisualElement content = Decor("main-menu-tab-content");
+            switch (_menuTab)
+            {
+                case 0:
+                    BuildMusicTabContent(content);
+                    break;
+                case 1:
+                    BuildControlsTabContent(content);
+                    break;
+                default:
+                    content.Add(BuildNetworkTabContent(_session.Network));
+                    break;
+            }
+
+            side.Add(content);
+            side.Add(Lbl("Настройки сохраняются сразу · выберите вкладку мышью", "main-menu-foot"));
+            return side;
+        }
+
+        private void BuildMusicTabContent(VisualElement content)
+        {
+            content.Add(Lbl("ЗВУК", "menu-section-title first"));
+            content.Add(Lbl("Общая громкость, музыка и эффекты. Изменения слышны сразу и сохраняются между запусками.", "main-menu-tab-desc"));
+            content.Add(BuildSliderRow(0, "Общая громкость", _overallVolume, value =>
+            {
+                _overallVolume = value;
+                ApplyAudioSettings();
+            }));
+            content.Add(BuildSliderRow(1, "Музыка", _musicVolume, value =>
+            {
+                _musicVolume = value;
+                ApplyAudioSettings();
+            }));
+            content.Add(BuildSliderRow(2, "Эффекты", _sfxVolume, value =>
+            {
+                _sfxVolume = value;
+                ApplyAudioSettings();
+            }));
+
+            VisualElement note = Decor("main-menu-note");
+            note.Add(Lbl("СОВЕТ", "main-menu-note-title"));
+            note.Add(Lbl("В лагере у торговца (E) покупаются улучшения, а у дробилки (E) руда из рюкзака превращается в деньги.", "main-menu-note-text"));
+            content.Add(note);
+        }
+
+        private void BuildControlsTabContent(VisualElement content)
+        {
+            content.Add(Lbl("УПРАВЛЕНИЕ", "menu-section-title first"));
+            content.Add(Lbl("Чувствительность мыши и основные клавиши. Подробности по инструментам — в «Справочнике» (H).", "main-menu-tab-desc"));
+            content.Add(BuildSliderRow(0, "Чувствительность мыши", _sensitivity, value =>
+            {
+                _sensitivity = value;
+                ApplySensitivity();
+            }));
+            content.Add(BuildToggleRow(1, "Инвертировать Y", _invertY, () =>
+            {
+                _invertY = !_invertY;
+                ApplySensitivity();
+                Rebuild();
+            }));
+            content.Add(BuildToggleRow(2, "Полноэкранный режим", _fullscreen, () =>
+            {
+                _fullscreen = !_fullscreen;
+                Screen.fullScreen = _fullscreen;
+                SaveSetting(PrefFullscreen, _fullscreen ? 1 : 0);
+                Rebuild();
+            }));
+
+            content.Add(Lbl("КЛАВИШИ И МЫШЬ", "menu-section-title"));
+            VisualElement grid = Decor("controls-grid");
+            AddControlHint(grid, "WASD", "идти · у лестницы W/S — вверх и вниз");
+            AddControlHint(grid, "Мышь", "осмотреться");
+            AddControlHint(grid, "ЛКМ", "удар инструментом · подобрать руду и находки");
+            AddControlHint(grid, "ПКМ", "замах кирки: держать до кольца и отпустить");
+            AddControlHint(grid, "1–6 · колесо", "выбрать инструмент");
+            AddControlHint(grid, "Пробел", "прыжок");
+            AddControlHint(grid, "Ctrl / C", "присесть");
+            AddControlHint(grid, "E", "дробилка · торговец · стилист");
+            AddControlHint(grid, "G · L", "поставить факел · лестницу");
+            AddControlHint(grid, "Q · F · R", "активные венцы");
+            AddControlHint(grid, "K · J · H", "навыки · задания · справочник");
+            AddControlHint(grid, "Enter", "чат в кооперативе");
+            AddControlHint(grid, "Esc", "меню и пауза");
+            content.Add(grid);
+        }
+
+        private static void AddControlHint(VisualElement parent, string key, string text)
+        {
+            VisualElement row = Decor("controls-row");
+            row.Add(Lbl(key, "controls-key"));
+            row.Add(Lbl(text, "controls-text"));
+            parent.Add(row);
         }
 
         private VisualElement BuildSliderRow(int rowIndex, string label, float value01, Action<float> onChanged)
@@ -2432,7 +2746,7 @@ namespace GoldTon.UI
                 case "jackhammer":
                     return "Твёрдая порода: сланец, гранит, базальт (×1,85–2,0). Быстро долбит глубокие пласты, где кирке не хватает силы. Каждый уровень: +7 % скорости и +7 % силы.";
                 case "dynamite":
-                    return "Заряды покупаются в лавке торговца поштучно (30 монет за штуку) и тратятся по одному при закладке по ЛКМ. Заряд ложится на поверхность, фитиль 1,8 с — отходите! Взрыв выносит большой объём породы. Перезарядка 10 с; улучшения увеличивают радиус взрыва (+8 % за уровень) и сокращают перезарядку.";
+                    return "Заряды покупаются в лавке торговца поштучно (от 30 монет, каждый следующий дороже) и тратятся по одному при закладке по ЛКМ. Заряд ложится на поверхность, фитиль 1,8 с — отходите! Взрыв выносит большой объём породы. Перезарядка 10 с; улучшения увеличивают радиус взрыва (+8 % за уровень) и сокращают перезарядку.";
                 case "drill":
                     return "Жилы и кристаллы: ×2,05 по золотым жилам и ×2,4 по кристаллам. Точно и быстро берёт то, что кирке даётся тяжело. Улучшения: +7 % скорости, +5 % силы.";
                 case "cutter":
@@ -2474,14 +2788,14 @@ namespace GoldTon.UI
             string[] ids = { "lamp", "boots", "crusher", "jump", "run", "backpack", "luck", "sense" };
             string[] texts =
             {
-                "Шире чутьё к жилам и кристаллам: +10 % радиуса за уровень. Жилы, кристаллы и Сердце дают +6 % золота за уровень.",
-                "Ходьба быстрее: +6 % скорости за уровень. Тяжёлые инструменты легче: −15 % к замедлению за уровень (до −75 %).",
-                "Скорость переработки руды в дробилке: +25 % за уровень (до ×2,25 на 5 уровне). Чем больше руды в корзине, тем дольше идёт переработка.",
-                "+8 % к высоте прыжка за уровень (база 0,75 м → 1,05 м на 5 уровне). Легче запрыгивать на уступы и выбираться из ям.",
-                "+5 % к скорости бега за уровень. На 5 уровнях: +25 % — складывается с «Крепкой обувью» и навыком «Лёгкий шаг».",
-                "Стартовый рюкзак — 80 кусков руды, каждый уровень добавляет +30 (до 380 на 10 уровне). Полный рюкзак не даёт копать — несите руду к дробилке.",
-                "+6 % ко всему добытому золоту за уровень: руда в рюкзаке, самородки, кристаллы. На 5 уровнях: +30 %.",
-                "+10 % к золоту самородков и кристаллов за уровень. На 5 уровнях: +50 %."
+                "Шире чутьё к жилам и кристаллам: +10 % радиуса за уровень. Жилы, кристаллы и Сердце дают +6 % золота за уровень. 12 уровней: +120 % радиуса и +72 % золота.",
+                "Ходьба быстрее: +6 % скорости за уровень. Тяжёлые инструменты легче: −15 % к замедлению за уровень (до −75 % на 5 уровне, дальше — только скорость). 12 уровней: +72 % скорости.",
+                "Скорость переработки руды в дробилке: +25 % за уровень (до ×4,0 на 12 уровне). Чем больше руды в корзине, тем дольше идёт переработка.",
+                "+8 % к высоте прыжка за уровень (база 0,75 м → 1,47 м на 12 уровне). Легче запрыгивать на уступы и выбираться из ям.",
+                "+5 % к скорости бега за уровень. На 12 уровнях: +60 % — складывается с «Крепкой обувью» и навыком «Лёгкий шаг».",
+                "Стартовый рюкзак — 80 кусков руды, каждый уровень добавляет +30 (до 440 на 12 уровне). Полный рюкзак не даёт копать — несите руду к дробилке.",
+                "+6 % ко всему добытому золоту за уровень: руда в рюкзаке, самородки, кристаллы. На 12 уровнях: +72 %.",
+                "+10 % к золоту самородков и кристаллов за уровень. На 12 уровнях: +120 %."
             };
             for (int i = 0; i < ids.Length; i++)
             {
@@ -2495,7 +2809,7 @@ namespace GoldTon.UI
                 }
             }
 
-            content.Add(Lbl("Все карточки покупаются за деньги только в лавке торговца в лагере (подойди и нажми E). Каждый следующий уровень карточки стоит в 2 раза дороже (у «Рюкзака» — ×1,5, у него 10 уровней). Всего 75 покупок. Заряды динамита покупаются там же поштучно.", "almanac-p"));
+            content.Add(Lbl("Все карточки покупаются за деньги только в лавке торговца в лагере (подойди и нажми E). Каждый следующий уровень карточки стоит в 1,35 раза дороже (у «Рюкзака» — ×1,3). У каждой карточки 12 уровней, всего 168 покупок. Кирка — самый дешёвый первый инструмент; отбойник, бур и резак стоят в несколько раз дороже, поэтому сначала выгодно прокачать кирку. Заряды динамита покупаются там же поштучно.", "almanac-p"));
         }
 
         private void BuildAlmanacRocks(VisualElement content)
@@ -2528,7 +2842,7 @@ namespace GoldTon.UI
         private void BuildAlmanacMemo(VisualElement content)
         {
             content.Add(Lbl("ЗОЛОТО И ДЕНЬГИ", "almanac-section"));
-            content.Add(Lbl("• Золото измеряется в килограммах: 1,00 кг = 1 000 монет.\n• Руда копится в рюкзаке. Дробилка у лагеря (E) продаёт руду: золото уезжает на фуре, а тебе капают деньги.\n• На деньги покупаются инструменты, снаряжение и удача — только в лавке торговца в лагере (E). Цена каждого следующего уровня ×2.\n• Три полные фуры — это 60 кг отгруженного золота. Когда они уйдут, ты увидишь финал.", "almanac-p"));
+            content.Add(Lbl("• Золото измеряется в килограммах: 1,00 кг = 1 000 монет.\n• Руда копится в рюкзаке. Дробилка у лагеря (E) продаёт руду: золото уезжает на фуре, а тебе капают деньги.\n• На деньги покупаются инструменты, снаряжение и удача — только в лавке торговца в лагере (E). Цена каждого следующего уровня ×1,35 (у рюкзака ×1,3), у карточек по 12 уровней.\n• Три полные фуры — это 60 кг отгруженного золота. Когда они уйдут, ты увидишь финал.", "almanac-p"));
             content.Add(Lbl("БОГ", "almanac-section"));
             content.Add(Lbl("• Вскроешь Сердце горы — Бог проснётся и один раз восстановит гору целиком: породу, жилы, кристаллы, пещеры, Сердце и самородки. Прогресс, инструменты и деньги остаются.\n• После эпилога нажми «Играть ещё» — Бог восстановит гору ещё раз, и можно копать дальше без целей.", "almanac-p"));
             content.Add(Lbl("УПРАВЛЕНИЕ", "almanac-section"));

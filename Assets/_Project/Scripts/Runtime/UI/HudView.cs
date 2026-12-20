@@ -49,7 +49,10 @@ namespace GoldTon.UI
         private VisualElement _backpackRow;
         private Label _backpackText;
         private VisualElement _backpackFill;
+        private Label _backpackState;
+        private Label _backpackGold;
         private Label _orePopup;
+        private bool _hudHiddenByState;
         private VisualElement _coachTip;
         private Label _coachArrow;
         private Label _coachText;
@@ -212,6 +215,8 @@ namespace GoldTon.UI
             _backpackRow = _root.Q<VisualElement>("backpack-row");
             _backpackText = _root.Q<Label>("backpack-text");
             _backpackFill = _root.Q<VisualElement>("backpack-fill");
+            _backpackState = _root.Q<Label>("backpack-state");
+            _backpackGold = _root.Q<Label>("backpack-gold");
             _orePopup = _root.Q<Label>("ore-popup");
             _coachTip = _root.Q<VisualElement>("coach-tip");
             _coachArrow = _root.Q<Label>("coach-arrow");
@@ -290,6 +295,7 @@ namespace GoldTon.UI
             BuildKeyHints();
             _root.schedule.Execute(() =>
             {
+                RefreshHudVisibility();
                 RefreshCinemaOverlay();
                 RefreshSkyChip();
                 RefreshPlaceableChip();
@@ -360,8 +366,10 @@ namespace GoldTon.UI
             }
 
             _keyHintsContainer.Clear();
-            _keyHintsContainer.Add(BuildKeyColumn(new[] { new[] { "E", "Магазин" }, new[] { "K", "Навыки" }, new[] { "J", "Задания" }, new[] { "H", "Справочник" }, new[] { "N", "Сеть" }, new[] { "G", "Факел" }, new[] { "ESC", "Меню" } }));
-            _keyHintsContainer.Add(BuildKeyColumn(new[] { new[] { "Q", "Азарт" }, new[] { "F", "Глаз" }, new[] { "R", "Дыхание" }, new[] { "L", "Лестница" }, new[] { "SPACE", "Прыжок" }, new[] { "CTRL", "Присесть" } }));
+            // v2.29: «Сеть», «Прыжок», «Присесть» and «Меню» are no longer advertised in the bottom-right hints —
+            // network and audio/controls live in the main / pause menu, movement is taught in the controls tab.
+            _keyHintsContainer.Add(BuildKeyColumn(new[] { new[] { "E", "Магазин" }, new[] { "K", "Навыки" }, new[] { "J", "Задания" }, new[] { "H", "Справочник" }, new[] { "G", "Факел" } }));
+            _keyHintsContainer.Add(BuildKeyColumn(new[] { new[] { "Q", "Азарт" }, new[] { "F", "Глаз" }, new[] { "R", "Дыхание" }, new[] { "L", "Лестница" } }));
         }
 
         private static VisualElement BuildKeyColumn(string[][] rows)
@@ -399,6 +407,7 @@ namespace GoldTon.UI
             _session.ToolUnlockChanged += OnToolUnlockChanged;
             _session.BackpackChanged += OnBackpackChanged;
             _session.OreGained += OnOreGained;
+            _session.OreHandedOff += OnOreHandedOff;
             _session.CrushCompleted += OnCrushCompleted;
             _session.TutorialChanged += OnTutorialChanged;
             _session.IntroFilmStarted += OnIntroFilmStateChanged;
@@ -428,6 +437,7 @@ namespace GoldTon.UI
             _session.ToolUnlockChanged -= OnToolUnlockChanged;
             _session.BackpackChanged -= OnBackpackChanged;
             _session.OreGained -= OnOreGained;
+            _session.OreHandedOff -= OnOreHandedOff;
             _session.CrushCompleted -= OnCrushCompleted;
             _session.TutorialChanged -= OnTutorialChanged;
             _session.IntroFilmStarted -= OnIntroFilmStateChanged;
@@ -633,7 +643,16 @@ namespace GoldTon.UI
         {
             if (_hudRoot != null && _session != null)
             {
-                _hudRoot.style.display = _session.IsFilmPlaying ? DisplayStyle.None : DisplayStyle.Flex;
+                // v2.29: the starting main menu shows the live game world as a clean backdrop, so the HUD hides
+                // together with the intro/finale films; it returns as soon as gameplay starts.
+                bool hide = _session.IsFilmPlaying || _session.FrontEndMenuActive;
+                if (hide == _hudHiddenByState)
+                {
+                    return;
+                }
+
+                _hudHiddenByState = hide;
+                _hudRoot.style.display = hide ? DisplayStyle.None : DisplayStyle.Flex;
             }
         }
 
@@ -648,7 +667,7 @@ namespace GoldTon.UI
                 return;
             }
 
-            if (_session.IntroFilmActive || !_session.HasTutorialTip)
+            if (_session.IntroFilmActive || _session.FrontEndMenuActive || !_session.HasTutorialTip)
             {
                 _coachTip.style.display = DisplayStyle.None;
                 return;
@@ -721,6 +740,19 @@ namespace GoldTon.UI
             _orePopupGoldDg += goldDg;
             _orePopupLastTime = now;
             ShowOrePopup($"+{_orePopupPieces} руды · +{HudFormatting.FormatGoldCompact(_orePopupGoldDg)}", false, 1600);
+        }
+
+        /// <summary>v2.29: immediate feedback at the new backpack bar when the load is handed over to the crusher.</summary>
+        private void OnOreHandedOff(int pieces, long goldDg)
+        {
+            if (!_isBound || pieces <= 0)
+            {
+                return;
+            }
+
+            _orePopupPieces = 941; // keep the next OreGained popup from merging with this handoff message
+            _orePopupGoldDg = 0L;
+            ShowOrePopup($"В дробилку: {pieces} руды · {HudFormatting.FormatGoldKg(goldDg)}", false, 1800);
         }
 
         private void OnCrushCompleted(int pieces, long goldDg)
@@ -998,11 +1030,12 @@ namespace GoldTon.UI
             }
 
             int capacity = Mathf.Max(1, _session.BackpackCapacity);
-            int count = _session.BackpackCount;
+            int count = Mathf.Clamp(_session.BackpackCount, 0, capacity);
+            bool pouring = _session.IsPouringCrusher;
+            bool crushing = _session.IsCrushing;
             if (_backpackText != null)
             {
-                string suffix = _session.IsCrushing ? " · переработка…" : string.Empty;
-                _backpackText.text = $"РЮКЗАК {Mathf.Min(count, capacity)} / {capacity}{suffix}";
+                _backpackText.text = $"{count} / {capacity}";
             }
 
             if (_backpackFill != null)
@@ -1010,10 +1043,48 @@ namespace GoldTon.UI
                 _backpackFill.style.width = Length.Percent(Mathf.Clamp01(count / (float)capacity) * 100f);
             }
 
+            if (_backpackGold != null)
+            {
+                _backpackGold.text = count > 0 ? HudFormatting.FormatGoldKg(_session.BackpackGoldDg) : HudFormatting.FormatGoldKg(0L);
+            }
+
+            if (_backpackState != null)
+            {
+                string state;
+                if (pouring)
+                {
+                    state = "Передаю руду в дробилку…";
+                }
+                else if (crushing && count <= 0)
+                {
+                    state = "Руда в дробилке · переработка…";
+                }
+                else if (count <= 0)
+                {
+                    state = "Пусто — копайте породу";
+                }
+                else if (count >= capacity)
+                {
+                    state = "Полон — несите к дробилке (E)";
+                }
+                else if (count * 4 >= capacity * 3)
+                {
+                    state = "Почти полон — пора к дробилке";
+                }
+                else
+                {
+                    state = "Готово к сдаче у дробилки (E)";
+                }
+
+                _backpackState.text = state;
+            }
+
             if (_backpackRow != null)
             {
                 _backpackRow.EnableInClassList("is-full", count >= capacity);
-                _backpackRow.EnableInClassList("is-busy", _session.IsCrushing);
+                _backpackRow.EnableInClassList("is-busy", pouring || crushing);
+                _backpackRow.EnableInClassList("is-pouring", pouring);
+                _backpackRow.EnableInClassList("is-empty", count <= 0 && !pouring && !crushing);
             }
         }
 

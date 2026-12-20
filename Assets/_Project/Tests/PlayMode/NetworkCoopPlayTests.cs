@@ -41,11 +41,7 @@ namespace GoldTon.Tests.PlayMode
             _session = UnityEngine.Object.FindAnyObjectByType<GameSession>();
             _net = _session.Network;
             MenuView menu = UnityEngine.Object.FindAnyObjectByType<MenuView>();
-            if (menu != null && menu.CurrentScreen == MenuScreen.Intro)
-            {
-                menu.CloseScreen();
-                yield return null;
-            }
+            yield return PlayModeTestUtils.EnterGameplay(menu, _session);
 
             _lines.Clear();
         }

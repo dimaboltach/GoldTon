@@ -46,15 +46,17 @@ namespace GoldTon.Editor
         private const string BlizzardClipPath = "Assets/_Project/Audio/blizzard_loop.wav";
         private const string ThunderClipFolder = "Assets/ThirdParty/Freesound/Thunder/";
 
-        private const float UpgradePriceGrowth = 2.0f;
+        private const float UpgradePriceGrowth = 1.35f;
+        private const int UpgradeMaxLevel = 12;
 
         private static readonly int[] XpThresholds =
         {
             100, 250, 500, 850, 1300, 1900, 2700, 3700, 5000, 6700, 8900, 11700, 15200, 19500, 25000, 32000, 41000, 53000, 70000
         };
 
-        // Money coins (1 kg of gold = 1 000 coins), not grams of gold (v2.23 layout without the removed shovel card).
-        private static readonly int[] UpgradeBasePrices = { 24, 84, 120, 210, 360, 14, 33, 24, 60, 18, 27, 30, 33, 45 };
+        // Money coins (1 kg of gold = 1 000 coins), not grams of gold. v2.29 balance: pick stays the cheap first path
+        // (24), while jackhammer (420), drill (900) and cutter (1800) are several times more expensive.
+        private static readonly int[] UpgradeBasePrices = { 24, 420, 120, 900, 1800, 14, 33, 24, 60, 18, 27, 30, 33, 45 };
 
         // The big mountain (base radius 23 m around (0, 0, 8)) leaves the old small-world layout inside its foot,
         // so the camp, trees, boulders, decorations and the spawn are scaled around the mountain centre.
@@ -103,7 +105,7 @@ namespace GoldTon.Editor
 
             PlayerSettings.productName = "Сердце горы";
             PlayerSettings.companyName = "GoldTon";
-            PlayerSettings.bundleVersion = "2.28.0";
+            PlayerSettings.bundleVersion = "2.29.0";
 
             BalanceConfig balance = EnsureBalanceConfig();
             Dictionary<string, Material> materials = EnsureMaterials();
@@ -121,7 +123,7 @@ namespace GoldTon.Editor
             BackdropView backdrop = BuildTerrain(environment, materials, palette);
             BuildCamp(environment, materials, palette);
             BuildDecor(environment, materials, palette);
-            YardView yard = BuildYard(environment, materials);
+            YardView yard = BuildYard(environment, materials, palette);
             BuildWeather(environment, sun, backdrop, materials);
             VillageView village = BuildVillage(environment, materials);
 
@@ -301,19 +303,65 @@ namespace GoldTon.Editor
             var camp = new GameObject("Camp").transform;
             camp.SetParent(parent, false);
             Material fallback = materials["DefaultMat"];
-            // v2.28: the tent moved away from the yard road to the quiet western camp meadow.
+
+            // v2.29 camp layout: the formerly isolated barrel, crate and stump now form a coherent campfire / camp-work
+            // corner around the fire together with logs, a log stack, a pan and a pickaxe; the tent area gets a second
+            // small tent and its own props, and paths + lanterns tie the whole camp together.
             CreateBox(camp, "TentPad", new Vector3(TentPosition.x, 0.003f, TentPosition.z), new Vector3(5.8f, 0.006f, 5.4f), materials["PathDirt"], false);
             PlaceModel(camp, QuaterniusModelFolder + "Tent.obj", "Tent", TentPosition, 2.1f, 30f, palette, fallback, true, true);
-            PlaceModel(camp, QuaterniusModelFolder + "Barrel.obj", "Barrel", WorldPos(-6.8f, -11.4f), 1.0f, 15f, palette, fallback, true, true);
-            PlaceModel(camp, QuaterniusModelFolder + "Crate.obj", "Crate", WorldPos(-6.0f, -10.9f), 0.68f, -20f, palette, fallback, true, true);
-            PlaceModel(camp, QuaterniusModelFolder + "TreeStumpMoss.obj", "Stump", WorldPos(-5.4f, -10.2f), 0.55f, 40f, palette, fallback, true, true);
-            PlaceModel(camp, QuaterniusModelFolder + "Bonfire.obj", "Bonfire", WorldPos(-6.4f, -8.5f), 0.3f, 0f, palette, fallback, true, false);
-            PlaceModel(camp, KenneyModelFolder + "log.fbx", "SitLog", WorldPos(-7.5f, -8.2f), 0.4f, 96f, palette, fallback, true, true);
+
+            // Second small tent on its own pad (Kenney Nature Kit) — a lived-in miners' camp instead of one lonely tent.
+            Vector3 smallTentPos = new Vector3(-32.4f, 0f, -29.9f);
+            CreateBox(camp, "SmallTentPad", new Vector3(smallTentPos.x, 0.003f, smallTentPos.z), new Vector3(4.0f, 0.006f, 3.6f), materials["PathDirt"], false);
+            PlaceModel(camp, KenneyModelFolder + "tent_smallClosed.fbx", "SmallTent", smallTentPos, 1.78f, -18f, palette, fallback, true, true);
+
+            // Tent-side props: supply crate, water barrel and a sitting log beside the big tent.
+            PlaceModel(camp, QuaterniusModelFolder + "Crate.obj", "TentCrate", new Vector3(-28.05f, 0f, -25.05f), 0.58f, 14f, palette, fallback, true, true);
+            PlaceModel(camp, QuaterniusModelFolder + "Barrel.obj", "TentBarrel", new Vector3(-32.15f, 0f, -26.55f), 0.9f, 25f, palette, fallback, true, true);
+            PlaceModel(camp, KenneyModelFolder + "log.fbx", "TentLog", new Vector3(-31.15f, 0f, -24.25f), 0.4f, 24f, palette, fallback, true, true);
+
+            // Trampled trail from the main camp dirt to the style pavilion and on to the tents.
+            CreateBox(camp, "WestPath", new Vector3(-21.9f, 0.0025f, -23.65f), new Vector3(8.8f, 0.005f, 1.65f), materials["PathDirt"], false, Quaternion.Euler(0f, -5f, 0f));
+            CreateBox(camp, "TentPath", new Vector3(-28.5f, 0.0025f, -25.1f), new Vector3(6.6f, 0.005f, 1.45f), materials["PathDirt"], false, Quaternion.Euler(0f, 28f, 0f));
+
+            // --- Campfire / camp-work corner
+            Vector3 firePos = WorldPos(-6.4f, -8.5f);
+            PlaceModel(camp, KenneyModelFolder + "campfire_stones.fbx", "CampfireStones", firePos, 0.18f, 0f, palette, fallback, false, false);
+            PlaceModel(camp, QuaterniusModelFolder + "Bonfire.obj", "Bonfire", firePos, 0.3f, 0f, palette, fallback, true, false);
+
+            // Seating logs are arranged around the fire (east and south-west; the mossy stump is the third seat).
+            PlaceModel(camp, KenneyModelFolder + "log.fbx", "SitLog", new Vector3(firePos.x + 1.62f, 0f, firePos.z + 0.28f), 0.42f, 14f, palette, fallback, true, true);
+            PlaceModel(camp, KenneyModelFolder + "log_large.fbx", "SitLogSW", new Vector3(firePos.x - 0.86f, 0f, firePos.z - 1.42f), 0.5f, 62f, palette, fallback, true, true);
+
+            // The mossy stump is now part of the fire circle (north-west of the fire) with a gold-panning pan on top.
+            Vector3 stumpPos = new Vector3(firePos.x - 1.25f, 0f, firePos.z + 0.98f);
+            PlaceModel(camp, QuaterniusModelFolder + "TreeStumpMoss.obj", "Stump", stumpPos, 0.55f, 40f, palette, fallback, true, true);
+            PlaceModel(camp, QuaterniusModelFolder + "Pan.obj", "StumpPan", stumpPos + new Vector3(0f, 0.55f, 0f), 0.1f, 24f, palette, fallback, true, false);
+
+            // Barrel + two stacked crates right beside the stump: one tight supply cluster instead of loose props.
+            Vector3 barrelPos = new Vector3(firePos.x - 2.35f, 0f, firePos.z + 0.2f);
+            PlaceModel(camp, QuaterniusModelFolder + "Barrel.obj", "Barrel", barrelPos, 1.0f, 18f, palette, fallback, true, true);
+            Vector3 cratePos = new Vector3(firePos.x - 2.52f, 0f, firePos.z - 0.72f);
+            PlaceModel(camp, QuaterniusModelFolder + "Crate.obj", "Crate", cratePos, 0.68f, -18f, palette, fallback, true, true);
+            PlaceModel(camp, QuaterniusModelFolder + "Crate.obj", "CrateTop", new Vector3(cratePos.x + 0.03f, 0.68f, cratePos.z + 0.04f), 0.42f, 16f, palette, fallback, true, true);
+
+            // Chopped firewood stack completes the corner (Kenney log_stack).
+            PlaceModel(camp, KenneyModelFolder + "log_stack.fbx", "LogStack", new Vector3(firePos.x - 3.45f, 0f, firePos.z - 1.18f), 0.74f, 6f, palette, fallback, true, true);
+
+            // A camp pickaxe leaning by the crate (Quaternius textured model, atlas mapped to PickaxeWoodMat).
+            var pickPalette = new Dictionary<string, Material> { { "Atlas", materials["PickaxeWoodMat"] } };
+            PlaceModel(camp, QuaterniusModelFolder + "PickaxeWood.obj", "CampPickaxe", new Vector3(cratePos.x - 0.62f, 0f, cratePos.z + 0.42f), 0.62f, 28f, pickPalette, materials["PickaxeWoodMat"], true, false);
+
+            // Wooden camp sign at the path junction towards the style pavilion.
+            PlaceModel(camp, KenneyModelFolder + "sign.fbx", "CampSign", new Vector3(firePos.x - 4.6f, 0f, firePos.z - 1.7f), 1.15f, 104f, palette, fallback, true, true);
+
+            // Warm camp lanterns along the trail (emissive block + point light, no shadows).
+            BuildCampLantern(camp, "CampLanternPath", new Vector3(-19.1f, 0f, -24.35f), materials);
+            BuildCampLantern(camp, "CampLanternPavilion", new Vector3(-28.35f, 0f, -24.85f), materials);
 
             var fireLightObject = new GameObject("CampfireLight");
             fireLightObject.transform.SetParent(camp, false);
-            Vector3 firePosition = WorldPos(-6.4f, -8.5f);
-            fireLightObject.transform.position = new Vector3(firePosition.x, 0.55f, firePosition.z);
+            fireLightObject.transform.position = new Vector3(firePos.x, 0.55f, firePos.z);
             Light fireLight = fireLightObject.AddComponent<Light>();
             fireLight.type = LightType.Point;
             fireLight.color = new Color(1f, 0.62f, 0.3f);
@@ -321,6 +369,30 @@ namespace GoldTon.Editor
             fireLight.range = 8f;
             fireLight.shadows = LightShadows.None;
             AddUrpLightData(fireLightObject);
+        }
+
+        /// <summary>v2.29: small wooden lantern post with a glowing lamp and a warm point light (no shadows).</summary>
+        private static void BuildCampLantern(Transform parent, string name, Vector3 basePosition, Dictionary<string, Material> materials)
+        {
+            var root = new GameObject(name).transform;
+            root.SetParent(parent, false);
+            root.position = basePosition;
+            CreateBox(root, "Post", new Vector3(0f, 1.05f, 0f), new Vector3(0.12f, 2.1f, 0.12f), materials["WoodDark"], true);
+            CreateBox(root, "Arm", new Vector3(0.18f, 2.02f, 0f), new Vector3(0.48f, 0.08f, 0.08f), materials["WoodDark"], false);
+            CreateBox(root, "CageTop", new Vector3(0.38f, 1.97f, 0f), new Vector3(0.28f, 0.06f, 0.28f), materials["IronDark"], false);
+            CreateBox(root, "Lamp", new Vector3(0.38f, 1.74f, 0f), new Vector3(0.2f, 0.3f, 0.2f), materials["EmissionSpark"], false);
+            CreateBox(root, "CageBottom", new Vector3(0.38f, 1.56f, 0f), new Vector3(0.26f, 0.05f, 0.26f), materials["IronDark"], false);
+
+            var lightObject = new GameObject("Light");
+            lightObject.transform.SetParent(root, false);
+            lightObject.transform.localPosition = new Vector3(0.38f, 1.82f, 0f);
+            Light lamp = lightObject.AddComponent<Light>();
+            lamp.type = LightType.Point;
+            lamp.color = new Color(1f, 0.74f, 0.42f);
+            lamp.intensity = 1.55f;
+            lamp.range = 7.5f;
+            lamp.shadows = LightShadows.None;
+            AddUrpLightData(lightObject);
         }
 
         private static void BuildDecor(Transform parent, Dictionary<string, Material> materials, Dictionary<string, Material> palette)
@@ -677,7 +749,7 @@ namespace GoldTon.Editor
 
         // ------------------------------------------------------------------ Processing yard (crusher, trucks, road)
 
-        private static YardView BuildYard(Transform parent, Dictionary<string, Material> materials)
+        private static YardView BuildYard(Transform parent, Dictionary<string, Material> materials, Dictionary<string, Material> palette)
         {
             var yard = new GameObject("Yard").transform;
             yard.SetParent(parent, false);
@@ -754,6 +826,20 @@ namespace GoldTon.Editor
             // Orange safety bollards from the same kit.
             InstantiateKenneyModel(yard, "warning-orange", new Vector3(-3.55f, 0f, -25.9f), Vector3.zero, 0.75f, materials["KenneyFactoryMat"]);
             InstantiateKenneyModel(yard, "warning-orange", new Vector3(2.5f, 0f, -26.0f), new Vector3(0f, 30f, 0f), 0.75f, materials["KenneyFactoryMat"]);
+
+            // v2.29: ore-storage staging area west of the crusher — crates, barrels, firewood, an ore heap and a shovel
+            // right beside the machine, so the processing yard reads as a working place instead of an empty pad.
+            Material fallback = materials["DefaultMat"];
+            Vector3 storageCrate = new Vector3(-8.6f, 0f, -26.5f);
+            PlaceModel(yard, QuaterniusModelFolder + "Crate.obj", "YardCrateA", storageCrate, 0.72f, -12f, palette, fallback, true, true);
+            PlaceModel(yard, QuaterniusModelFolder + "Crate.obj", "YardCrateTop", new Vector3(storageCrate.x + 0.04f, 0.72f, storageCrate.z + 0.03f), 0.42f, 10f, palette, fallback, true, true);
+            PlaceModel(yard, QuaterniusModelFolder + "Crate.obj", "YardCrateB", new Vector3(-9.35f, 0f, -26.2f), 0.56f, 20f, palette, fallback, true, true);
+            PlaceModel(yard, QuaterniusModelFolder + "Barrel.obj", "YardBarrelA", new Vector3(-8.92f, 0f, -27.55f), 0.95f, 14f, palette, fallback, true, true);
+            PlaceModel(yard, QuaterniusModelFolder + "Barrel.obj", "YardBarrelB", new Vector3(-9.68f, 0f, -27.26f), 0.82f, -22f, palette, fallback, true, true);
+            PlaceModel(yard, KenneyModelFolder + "log_stack.fbx", "YardLogStack", new Vector3(-8.35f, 0f, -28.45f), 0.76f, 4f, palette, fallback, true, true);
+            var orePalette = new Dictionary<string, Material> { { "Gold", materials["Gold"] }, { "Stone", materials["Stone"] } };
+            PlaceModel(yard, QuaterniusModelFolder + "GoldRocks.obj", "YardOrePile", new Vector3(-9.48f, 0f, -28.42f), 0.42f, 35f, orePalette, materials["Stone"], true, true);
+            PlaceModel(yard, QuaterniusModelFolder + "Shovel.obj", "YardShovel", new Vector3(-8.86f, 0f, -29.02f), 0.86f, 16f, palette, fallback, true, false);
 
             // Canopy over the machine + sign board. The posts have real colliders (feedback: you could walk through them).
             Material wood = materials["WoodDark"];
@@ -848,7 +934,9 @@ namespace GoldTon.Editor
                 progressFill.transform,
                 dust,
                 sparks,
-                truck.transform);
+                truck.transform,
+                materials["Gold"],
+                materials["Highlight"]);
             return view;
         }
 
@@ -1345,6 +1433,9 @@ namespace GoldTon.Editor
                 displays[i] = display;
             }
 
+            // v2.29: the whole stand is solid — the player can no longer walk through its platform, pedestals or board.
+            AddBoxCollider(t, "ArtifactStandCollider", new Vector3(0f, 1.36f, 0f), new Vector3(5.86f, 2.72f, 1.58f));
+
             ArtifactStandView view = root.AddComponent<ArtifactStandView>();
             view.Configure(displays);
             return view;
@@ -1460,6 +1551,20 @@ namespace GoldTon.Editor
             MerchantNpcView npcView = npcGo.AddComponent<MerchantNpcView>();
             npcView.Configure(session, armR);
             session.ConfigureStylePavilion(StylePavilionPosition, npcView, npcGo.transform.position);
+
+            // v2.29 collision: the pavilion platform, corner posts, back/side curtains, mirror, mannequin, accessory
+            // crate and the stylist himself are solid (the open front stays walkable so the player can step inside).
+            AddBoxCollider(root, "PavilionFloorCollider", new Vector3(0f, 0.09f, 0f), new Vector3(4.08f, 0.18f, 3.08f));
+            AddBoxCollider(root, "PavilionPostFL", new Vector3(-px, 1.58f, pz), new Vector3(0.2f, 3.0f, 0.2f));
+            AddBoxCollider(root, "PavilionPostFR", new Vector3(px, 1.58f, pz), new Vector3(0.2f, 3.0f, 0.2f));
+            AddBoxCollider(root, "PavilionPostBL", new Vector3(-px, 1.58f, -pz), new Vector3(0.2f, 3.0f, 0.2f));
+            AddBoxCollider(root, "PavilionPostBR", new Vector3(px, 1.58f, -pz), new Vector3(0.2f, 3.0f, 0.2f));
+            AddBoxCollider(root, "PavilionBackWallCollider", new Vector3(0f, 1.56f, -pz + 0.06f), new Vector3(3.56f, 2.72f, 0.18f));
+            AddBoxCollider(root, "PavilionSideWallLCollider", new Vector3(-px + 0.1f, 1.56f, -0.92f), new Vector3(0.18f, 2.66f, 0.72f));
+            AddBoxCollider(root, "PavilionSideWallRCollider", new Vector3(px - 0.1f, 1.56f, -0.92f), new Vector3(0.18f, 2.66f, 0.72f));
+            AddBoxCollider(root, "PavilionMannequinCollider", new Vector3(0.92f, 1.16f, -0.82f), new Vector3(0.58f, 2.16f, 0.58f));
+            AddBoxCollider(root, "PavilionCrateCollider", new Vector3(-1.35f, 0.46f, 0.55f), new Vector3(0.62f, 0.92f, 0.62f));
+            AddBoxCollider(root, "PavilionStylistCollider", new Vector3(1.18f, 1.14f, 0.62f), new Vector3(0.58f, 1.95f, 0.54f));
         }
 
         /// <summary>
@@ -2202,6 +2307,13 @@ namespace GoldTon.Editor
             if (growth != null && Mathf.Abs(growth.floatValue - UpgradePriceGrowth) > 0.0001f)
             {
                 growth.floatValue = UpgradePriceGrowth;
+                dirty = true;
+            }
+
+            SerializedProperty maxLevel = serialized.FindProperty("_upgradeMaxLevel");
+            if (maxLevel != null && maxLevel.intValue != UpgradeMaxLevel)
+            {
+                maxLevel.intValue = UpgradeMaxLevel;
                 dirty = true;
             }
 

@@ -57,12 +57,8 @@ namespace GoldTon.Tests.PlayMode
             _mouse = InputSystem.AddDevice<Mouse>();
             InputSystem.Update();
             yield return null;
-            if (_menuView.CurrentScreen == MenuScreen.Intro)
-            {
-                // A fresh save opens the story cards; tests start in the world.
-                _menuView.CloseScreen();
-                yield return null;
-            }
+            // v2.29: a fresh launch opens the main menu; press «Играть» and skip the intro to start in the world.
+            yield return PlayModeTestUtils.EnterGameplay(_menuView, _session);
 
             _walker.LockCursor();
             yield return null;
@@ -123,11 +119,37 @@ namespace GoldTon.Tests.PlayMode
                 Assert.That(collider, Is.Not.Null);
                 Assert.That(collider.sharedMesh, Is.Not.Null, "Each mountain section needs a collision mesh.");
                 Assert.That(collider.sharedMesh.vertexCount, Is.GreaterThan(0));
-                MeshRenderer renderer = section.GetComponent<MeshRenderer>();
-                Assert.That(renderer.sharedMaterials.Length, Is.EqualTo(10), "Ten materials: nine rock strata/ore/crystal/heart plus the turf skin on top.");
+                Assert.That(section.GetComponent<MeshRenderer>(), Is.Null, "v2.29: sections are collision-only; visible rock is merged into render chunks.");
             }
 
             Assert.That(builtSections, Is.EqualTo(mountain.NonEmptySectionCount));
+
+            // v2.29 FPS fix: many 8x8x8 sections render as far fewer 4x4x4-section chunks, each drawing only the
+            // materials that actually occur in it (instead of every section drawing 10 submeshes in both passes).
+            Transform chunks = mountain.transform.Find("Chunks");
+            Assert.That(chunks, Is.Not.Null, "Merged render chunks live under Mountain/Chunks.");
+            int activeChunks = 0;
+            int totalSubmeshes = 0;
+            foreach (Transform chunk in chunks)
+            {
+                if (!chunk.gameObject.activeSelf) continue;
+                activeChunks++;
+                MeshFilter filter = chunk.GetComponent<MeshFilter>();
+                MeshRenderer renderer = chunk.GetComponent<MeshRenderer>();
+                Assert.That(filter, Is.Not.Null);
+                Assert.That(renderer, Is.Not.Null);
+                Assert.That(filter.sharedMesh, Is.Not.Null);
+                Assert.That(filter.sharedMesh.vertexCount, Is.GreaterThan(0));
+                Assert.That(renderer.sharedMaterials.Length, Is.InRange(1, 10), "A chunk draws only the rock materials present in it.");
+                Assert.That(renderer.sharedMaterials.Length, Is.EqualTo(filter.sharedMesh.subMeshCount), "One submesh per present material, no empty submeshes.");
+                totalSubmeshes += renderer.sharedMaterials.Length;
+            }
+
+            Assert.That(activeChunks, Is.EqualTo(mountain.ActiveChunkCount));
+            Assert.That(activeChunks, Is.GreaterThan(10));
+            Assert.That(activeChunks * 2, Is.LessThan(mountain.NonEmptySectionCount), "Many mountain sections merge into far fewer render chunks.");
+            Assert.That(totalSubmeshes, Is.LessThan(mountain.NonEmptySectionCount * 2), "Compact chunk submeshes cut the mountain's draw calls by an order of magnitude.");
+            Assert.That(mountain.TotalSnowTriangles, Is.GreaterThan(0));
             Assert.That(_session.Nuggets.Length, Is.EqualTo(8));
             Assert.That(_session.Artifacts.Length, Is.EqualTo(8));
             Assert.That(ToolCatalog.ToolCount, Is.EqualTo(6), "The shovel was removed: six tool slots remain.");
@@ -174,17 +196,25 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Факел"));
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Лестница"));
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Навыки"));
-            Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Прыжок"));
-            Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Присесть"));
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Задания"));
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Справочник"));
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Not.Contain("Погода"));
+            Assert.That(LabelTexts(_root.Q("key-hints")), Does.Not.Contain("Прыжок"), "v2.29: jump hint removed from the bottom-right HUD.");
+            Assert.That(LabelTexts(_root.Q("key-hints")), Does.Not.Contain("Присесть"), "v2.29: crouch hint removed from the bottom-right HUD.");
+            Assert.That(LabelTexts(_root.Q("key-hints")), Does.Not.Contain("Сеть"), "v2.29: network lives in the menu, so the N hint is gone.");
+            Assert.That(LabelTexts(_root.Q("key-hints")), Does.Not.Contain("Меню"), "v2.29: Esc menu hint removed from the bottom-right HUD.");
             Assert.That(_root.Q<VisualElement>("coach-tip").resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex), "A small coach-mark tip with an arrow is shown at the start.");
             Assert.That(_root.Q<Label>("coach-arrow").text, Is.EqualTo("▼"));
             Assert.That(_root.Q<Label>("coach-text").text, Does.StartWith("Кирка (2)"));
             Assert.That(_session.BackpackCapacity, Is.EqualTo(80), "The backpack starts at 80 ore pieces (small on purpose).");
             Assert.That(_session.BackpackCount, Is.EqualTo(0));
-            Assert.That(_root.Q<Label>("backpack-text").text, Is.EqualTo("РЮКЗАК 0 / 80"));
+            Assert.That(_root.Q("backpack-row").parent, Is.EqualTo(_root.Q("hud-root")), "v2.29: the backpack moved out of the top-right corner to its own prominent bar above the tools.");
+            Assert.That(_root.Q("coins-panel").Q("backpack-row"), Is.Null, "No duplicate backpack row inside the coins panel.");
+            Assert.That(_root.Q("backpack-icon"), Is.Not.Null, "The backpack bar has a backpack icon badge.");
+            Assert.That(_root.Q<Label>("backpack-title").text, Is.EqualTo("РЮКЗАК"));
+            Assert.That(_root.Q<Label>("backpack-text").text, Is.EqualTo("0 / 80"));
+            Assert.That(_root.Q<Label>("backpack-state").text, Is.EqualTo("Пусто — копайте породу"));
+            Assert.That(_root.Q<Label>("backpack-gold").text, Is.EqualTo("0,000 кг"));
         }
 
         [UnityTest]
@@ -211,7 +241,8 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo(HudFormatting.FormatGoldKgNumber(looseGold)));
             long goldBeforeCrush = _session.TotalGoldDg;
             long coinsBeforeCrush = _session.Coins;
-            Assert.That(_root.Q<Label>("backpack-text").text, Does.StartWith("РЮКЗАК "));
+            Assert.That(_root.Q<Label>("backpack-text").text, Does.EndWith(" / 80"));
+            Assert.That(_root.Q<Label>("backpack-state").text, Does.Contain("Готово к сдаче"), "The bar explains what to do with the ore.");
             Assert.That(_root.Q<Label>("goal-eyebrow").text, Does.StartWith("ЦЕЛЬ "));
             Assert.That(_session.IsToolUnlocked(ToolId.Jackhammer), Is.False, "Tools after the pick are bought in the upgrade menu, not handed out by the first goal.");
             Assert.That(_root.Q("slot-item-3").ClassListContains("locked"), Is.True);
@@ -225,20 +256,47 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.CurrentHudState.HintRows.Count, Is.GreaterThan(0), "Near the crusher the HUD shows the interact hint.");
             Assert.That(_session.CurrentHudState.HintRows[0].Segments[0].Key, Is.EqualTo("E"));
             Assert.That(_session.CurrentHudState.HintRows[0].Segments[0].Text, Does.Contain("засыпать руду в корзину"));
+            _session.SelectTool(ToolId.Pick);
+            yield return null;
+            int piecesBeforePour = _session.BackpackCount;
             yield return PressKey(Key.E);
-            Assert.That(_session.IsPouringCrusher, Is.True, "E at the crusher starts pouring the backpack into the basket (player stands still).");
+            Assert.That(_session.IsPouringCrusher, Is.True, "E at the crusher starts handing the backpack load to the hopper (player stands still).");
+            Assert.That(_session.BackpackCount, Is.EqualTo(0), "v2.29: the load disappears from the backpack the instant it is handed to the crusher.");
+            Assert.That(_session.BackpackGoldDg, Is.EqualTo(0L));
+            Assert.That(_session.PourPieces, Is.EqualTo(piecesBeforePour));
+            Assert.That(_root.Q<Label>("backpack-text").text, Is.EqualTo("0 / 80"), "The HUD backpack empties immediately on handoff.");
+            Assert.That(_root.Q("backpack-row").ClassListContains("is-pouring"), Is.True);
+            Assert.That(_root.Q<Label>("backpack-state").text, Does.Contain("Передаю руду"));
+            Assert.That(_root.Q<Label>("ore-popup").text, Does.StartWith("В дробилку: " + piecesBeforePour + " руды"), "The handoff popup confirms the transfer right away.");
+
+            YardView yard = Object.FindAnyObjectByType<YardView>();
+            Assert.That(yard, Is.Not.Null);
+            FirstPersonViewTools pourViewTools = Object.FindAnyObjectByType<FirstPersonViewTools>();
+            Assert.That(pourViewTools, Is.Not.Null);
+            yield return null;
+            Assert.That(yard.IsPouring, Is.True, "The yard plays the visible ore handoff.");
+            Assert.That(pourViewTools.IsPourPoseActive, Is.True, "The first-person hands swap in and make the scooping/tossing handoff animation.");
+            Assert.That(pourViewTools.ToolModels[(int)ToolId.Hands].activeSelf, Is.True, "Hands are shown during the handoff even if a tool is selected.");
+            Assert.That(pourViewTools.ToolModels[(int)ToolId.Pick].activeSelf, Is.False, "The pick is swapped out for the bare hands while handing over ore.");
+            float handoffDeadline = Time.realtimeSinceStartup + 0.6f;
+            while (yard.PourEmittedCount == 0 && Time.realtimeSinceStartup < handoffDeadline) yield return null;
+            Assert.That(yard.PourEmittedCount, Is.GreaterThan(0), "Visible ore chunks fly from the player into the hopper.");
+            Assert.That(yard.ActivePourChunkCount, Is.GreaterThan(0), "At least one handoff ore chunk is visible in the air.");
             float pourDeadline = Time.realtimeSinceStartup + 8f;
             while (_session.IsPouringCrusher && Time.realtimeSinceStartup < pourDeadline)
             {
                 yield return null;
             }
 
-            Assert.That(_session.IsCrushing, Is.True, "Once the basket is filled, crushing starts automatically.");
-            YardView yard = Object.FindAnyObjectByType<YardView>();
-            Assert.That(yard, Is.Not.Null);
+            yield return null; // let FirstPersonViewTools.Update restore the selected tool after the pour finished
+            Assert.That(_session.IsPouringCrusher, Is.False);
+            Assert.That(_session.IsCrushing, Is.True, "Once the load is handed over, crushing starts automatically.");
+            Assert.That(pourViewTools.IsPourPoseActive, Is.False, "After the handoff the selected tool returns to the hands.");
+            Assert.That(pourViewTools.ToolModels[(int)ToolId.Pick].activeSelf, Is.True);
+            Assert.That(_session.CrushPendingCount, Is.EqualTo(piecesBeforePour), "The crusher processes the full handed-over load.");
+            Assert.That(_session.BackpackCount, Is.EqualTo(0), "The backpack stays empty while the crusher works.");
             yield return null;
             Assert.That(yard.IsProgressBarVisible, Is.True, "While crushing, a big progress bar is visible on the crusher.");
-            Assert.That(_session.CrushPendingCount, Is.GreaterThan(0));
             Assert.That(_session.CurrentHudState.HintRows[0].Segments[0].Text, Does.Contain("перерабатывает руду"));
             float crushDeadline = Time.realtimeSinceStartup + 14f;
             while (_session.IsCrushing && Time.realtimeSinceStartup < crushDeadline)
@@ -247,7 +305,7 @@ namespace GoldTon.Tests.PlayMode
             }
 
             Assert.That(_session.IsCrushing, Is.False, "Crushing finishes by itself.");
-            Assert.That(_session.BackpackCount, Is.EqualTo(0), "The backpack is emptied by crushing.");
+            Assert.That(_session.BackpackCount, Is.EqualTo(0), "The backpack stays empty after the handed-over load is processed.");
             Assert.That(_session.TotalGoldDg, Is.EqualTo(goldBeforeCrush + oreValue), "Crushed ore becomes sold gold (tracked in kg).");
             long money = EconomyRules.GoldToMoney(oreValue);
             Assert.That(_session.Coins, Is.EqualTo(coinsBeforeCrush + money), "The crusher pays money coins for the gold: 10 dg = 1 coin.");
@@ -259,10 +317,10 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(yard.IsProgressBarVisible, Is.False, "The crusher progress bar hides when the drum stops.");
             Assert.That(_session.Goals.IsCompleted(GoalSystem.GoalFirstGold), Is.False.Or.True, "Goal 2 only waits for 30 g of credited gold.");
 
-            // Earn enough for the jackhammer card (84 coins), buy it and the slot unlocks with a toast.
-            _session.CreditMoney(84L);
+            // Earn enough for the jackhammer card (420 coins in v2.29 — 5x the old price), buy it and the slot unlocks.
+            _session.CreditMoney(420L);
             yield return null;
-            Assert.That(_session.Progression.TryBuyUpgrade(ToolCatalog.UpgradeCardIndex(ToolId.Jackhammer)), Is.True, "The jackhammer card costs 84 coins.");
+            Assert.That(_session.Progression.TryBuyUpgrade(ToolCatalog.UpgradeCardIndex(ToolId.Jackhammer)), Is.True, "The jackhammer card costs 420 coins.");
             yield return null;
             Assert.That(_session.IsToolUnlocked(ToolId.Jackhammer), Is.True, "Buying the jackhammer card unlocks slot 3.");
             Assert.That(_root.Q("slot-item-3").ClassListContains("locked"), Is.False);
@@ -497,8 +555,20 @@ namespace GoldTon.Tests.PlayMode
             _session = Object.FindAnyObjectByType<GameSession>();
             _root = Object.FindAnyObjectByType<UIDocument>().rootVisualElement;
             _menuView = Object.FindAnyObjectByType<MenuView>();
+            _walker = _session.Walker;
             VillageView village = Object.FindAnyObjectByType<VillageView>();
-            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Intro), "A new game opens with the short intro film overlay.");
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.MainMenu), "v2.29: a fresh launch opens the main menu first, with the live game world behind it.");
+            Assert.That(_session.FrontEndMenuActive, Is.True);
+            Assert.That(Time.timeScale, Is.EqualTo(0f), "The main menu pauses the world behind it.");
+            Assert.That(_session.PlayerCamera.enabled, Is.True, "The player camera renders the game world as the main menu backdrop.");
+            Assert.That(_root.Q<VisualElement>("hud-root").resolvedStyle.display, Is.EqualTo(DisplayStyle.None), "The HUD is hidden behind the starting main menu.");
+            Assert.That(village.IsStageVisible, Is.False, "The village film set stays hidden behind the main menu.");
+
+            // Pressing «Играть» on a fresh profile starts the intro film.
+            _menuView.PlayFromMainMenu();
+            yield return null;
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Intro), "After «Играть» a new game opens with the short intro film overlay.");
+            Assert.That(_session.FrontEndMenuActive, Is.False);
             Assert.That(_session.IntroFilmActive, Is.True, "The intro film is playing on the cinematic camera.");
             Assert.That(Time.timeScale, Is.EqualTo(1f), "The film does not pause the world.");
             Assert.That(village.IsStageVisible, Is.True, "The village film set is shown during the intro film.");
@@ -612,7 +682,11 @@ namespace GoldTon.Tests.PlayMode
             yield return null;
             yield return null;
             yield return PressKey(Key.E);
-            Assert.That(_session.IsPouringCrusher, Is.True, "E pours the full backpack into the crusher basket while standing still.");
+            Assert.That(_session.IsPouringCrusher, Is.True, "E hands the full backpack to the crusher while standing still.");
+            Assert.That(_session.BackpackCount, Is.EqualTo(0), "The full load leaves the backpack immediately on handoff.");
+            Assert.That(_session.BackpackGoldDg, Is.EqualTo(0L));
+            Assert.That(_root.Q<Label>("backpack-text").text, Is.EqualTo("0 / 80"));
+            Assert.That(_root.Q("backpack-row").ClassListContains("is-full"), Is.False, "The bar is no longer full the moment the load is handed over.");
             float pourDeadline = Time.realtimeSinceStartup + 5f;
             while (_session.IsPouringCrusher && Time.realtimeSinceStartup < pourDeadline)
             {
@@ -620,6 +694,7 @@ namespace GoldTon.Tests.PlayMode
             }
 
             Assert.That(_session.IsCrushing, Is.True);
+            Assert.That(_session.CrushPendingCount, Is.EqualTo(80));
             _session.FinishCrushingImmediately();
             yield return null;
             Assert.That(_session.BackpackCount, Is.EqualTo(0));
@@ -851,8 +926,8 @@ namespace GoldTon.Tests.PlayMode
             DigResult dug = _session.Strike(new Vector3(2.0f, surface - 0.3f, 2.5f), 0.5f, 6f);
             _session.TryCollectNugget(_session.Nuggets[1]);
             _session.TryCollectArtifact(_session.Artifacts[4]);
-            _session.CreditMoney(84L);
-            Assert.That(_session.Progression.TryBuyUpgrade(ToolCatalog.UpgradeCardIndex(ToolId.Jackhammer)), Is.True, "Buy the jackhammer card before saving.");
+            _session.CreditMoney(420L);
+            Assert.That(_session.Progression.TryBuyUpgrade(ToolCatalog.UpgradeCardIndex(ToolId.Jackhammer)), Is.True, "Buy the jackhammer card (420 coins) before saving.");
             yield return null;
 
             long totalGold = _session.TotalGoldDg;
@@ -871,6 +946,8 @@ namespace GoldTon.Tests.PlayMode
             yield return null;
             yield return null;
             _session = Object.FindAnyObjectByType<GameSession>();
+            _menuView = Object.FindAnyObjectByType<MenuView>();
+            yield return PlayModeTestUtils.EnterGameplay(_menuView, _session);
             _root = Object.FindAnyObjectByType<UIDocument>().rootVisualElement;
             grid = _session.MtGrid;
 
@@ -889,7 +966,7 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.DynamiteCharges, Is.EqualTo(0));
             Assert.That(_session.BackpackCount, Is.EqualTo(savedBackpackCount), "Unprocessed ore in the backpack survives save/load.");
             Assert.That(_session.BackpackGoldDg, Is.EqualTo(savedBackpackGold));
-            Assert.That(_root.Q<Label>("backpack-text").text, Does.StartWith("РЮКЗАК " + savedBackpackCount + " / 80"));
+            Assert.That(_root.Q<Label>("backpack-text").text, Is.EqualTo(savedBackpackCount + " / 80"));
             Assert.That(Object.FindAnyObjectByType<YardView>(), Is.Not.Null, "The processing yard (crusher + truck) is part of the scene.");
         }
 
@@ -1315,6 +1392,8 @@ namespace GoldTon.Tests.PlayMode
             yield return null;
             yield return null;
             _session = Object.FindAnyObjectByType<GameSession>();
+            _menuView = Object.FindAnyObjectByType<MenuView>();
+            yield return PlayModeTestUtils.EnterGameplay(_menuView, _session);
             _root = Object.FindAnyObjectByType<UIDocument>().rootVisualElement;
             Assert.That(_session.TorchCount, Is.EqualTo(1), "Placed torches survive save/load.");
             Assert.That(_session.LadderCount, Is.EqualTo(1), "Placed ladders survive save/load.");
@@ -1386,7 +1465,7 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(produced, Is.GreaterThan(5), "A dynamite blast yields far more ore pieces than the 5 free slots left.");
             Assert.That(_session.BackpackCount, Is.EqualTo(capacity), "The backpack fills up to its capacity but never exceeds it.");
             Assert.That(_session.BackpackCount, Is.LessThanOrEqualTo(_session.BackpackCapacity));
-            Assert.That(_root.Q<Label>("backpack-text").text, Does.StartWith("РЮКЗАК " + capacity + " / " + capacity), "The HUD never shows more ore than the backpack can hold.");
+            Assert.That(_root.Q<Label>("backpack-text").text, Is.EqualTo(capacity + " / " + capacity), "The HUD never shows more ore than the backpack can hold.");
             Assert.That(LabelTexts(_root.Q("toasts")), Has.Some.Contains("упало на землю"), "The player is told that the overflowing blast ore fell to the ground.");
 
             // v2.28: the remainder beyond the backpack is not lost — it lies on the ground as a pickable ore pile.
@@ -1445,6 +1524,8 @@ namespace GoldTon.Tests.PlayMode
             yield return null;
             Assert.That(_session.TryStartPouring(), Is.True, "Pouring starts when the backpack has ore.");
             Assert.That(_session.IsPouringCrusher, Is.True);
+            Assert.That(_session.BackpackCount, Is.EqualTo(0), "The load leaves the backpack immediately when pouring starts.");
+            Assert.That(_session.PourPieces, Is.EqualTo(40));
             yield return null;
             InputSystem.QueueStateEvent(_keyboard, new KeyboardState(Key.W));
             InputSystem.Update();
@@ -1465,7 +1546,8 @@ namespace GoldTon.Tests.PlayMode
                 yield return null;
             }
 
-            Assert.That(_session.IsCrushing, Is.True, "Filling the basket starts crushing automatically; the player may leave now.");
+            Assert.That(_session.IsCrushing, Is.True, "Handing over the load starts crushing automatically; the player may leave now.");
+            Assert.That(_session.CrushPendingCount, Is.EqualTo(40), "The full handed-over load goes into the crusher.");
             _session.FinishCrushingImmediately();
             yield return null;
             float slowSeconds = _session.CalculateCrusherSeconds(200);
@@ -1860,6 +1942,8 @@ namespace GoldTon.Tests.PlayMode
             yield return null;
             yield return null;
             _session = Object.FindAnyObjectByType<GameSession>();
+            _menuView = Object.FindAnyObjectByType<MenuView>();
+            yield return PlayModeTestUtils.EnterGameplay(_menuView, _session);
             Assert.That(_session.MtGrid.Seed, Is.EqualTo(savedSeed), "The random mountain seed survives save/load.");
             Assert.That(_session.DroppedOreCount, Is.EqualTo(1), "Dropped ore piles survive save/load.");
             Assert.That(_session.DroppedOres[0].Pieces, Is.EqualTo(piecesBefore));
@@ -1905,6 +1989,246 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.BackpackCount, Is.EqualTo(7), "Holding LMB picks all 7 ore pieces from the dropped pile into the backpack.");
             Assert.That(_session.BackpackGoldDg, Is.EqualTo(500L), "The pile's gold value goes into the backpack ore.");
             Assert.That(pile == null, Is.True, "The emptied dropped-ore object is removed from the world.");
+        }
+
+        [UnityTest]
+        public IEnumerator MainMenu_OpensFirstWithLiveWorldBackdrop_TabsAndPlay()
+        {
+            // Fresh launch: no save, no intro before the main menu.
+            PlayModeTestUtils.CleanPersistentState();
+            SceneManager.LoadScene("Act01_Verkhovye", LoadSceneMode.Single);
+            yield return null;
+            yield return null;
+            yield return null;
+            _session = Object.FindAnyObjectByType<GameSession>();
+            _root = Object.FindAnyObjectByType<UIDocument>().rootVisualElement;
+            _menuView = Object.FindAnyObjectByType<MenuView>();
+            _walker = _session.Walker;
+            yield return null;
+
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.MainMenu), "v2.29: a normal launch opens the main menu first.");
+            Assert.That(_session.FrontEndMenuActive, Is.True);
+            Assert.That(_session.IntroFilmActive, Is.False, "The intro film waits until the player presses «Играть».");
+            Assert.That(Time.timeScale, Is.EqualTo(0f), "The world behind the main menu is paused.");
+            Assert.That(_session.PlayerCamera.enabled, Is.True, "The live gameplay camera is the main menu background.");
+            Assert.That(_session.Mountain.ActiveChunkCount, Is.GreaterThan(10), "The real mountain is visible behind the menu.");
+            Assert.That(_root.Q<VisualElement>("hud-root").resolvedStyle.display, Is.EqualTo(DisplayStyle.None), "The HUD is hidden behind the starting main menu.");
+            Assert.That(_root.Q<VisualElement>("overlay-root").Q("main-menu-root"), Is.Not.Null);
+            Assert.That(_root.Q<Label>(className: "main-menu-title").text, Is.EqualTo("СЕРДЦЕ ГОРЫ"));
+
+            // The main menu has exactly the requested tabs: Музыка, Управление, Сеть.
+            var tabTexts = new List<string>();
+            foreach (Button button in _root.Query<Button>(className: "tab").ToList())
+            {
+                tabTexts.Add(button.text);
+            }
+
+            Assert.That(tabTexts, Is.EqualTo(new[] { "Музыка", "Управление", "Сеть" }), "Main menu tabs are Музыка / Управление / Сеть.");
+            Assert.That(_root.Q<Button>("menu-tab-0").ClassListContains("is-active"), Is.True, "The music tab is selected by default.");
+            Assert.That(LabelTexts(_root.Q("overlay-root")), Does.Contain("Общая громкость").And.Contain("Музыка").And.Contain("Эффекты"));
+
+            // Clicking «Управление» shows mouse sensitivity, fullscreen and the controls reference (moved out of the HUD).
+            SubmitButton(_root.Q<Button>("menu-tab-1"));
+            yield return null;
+            string controls = string.Join(" ", LabelTexts(_root.Q("overlay-root")));
+            Assert.That(controls, Does.Contain("Чувствительность мыши").And.Contain("Инвертировать Y").And.Contain("Полноэкранный режим"));
+            Assert.That(controls, Does.Contain("КЛАВИШИ И МЫШЬ").And.Contain("Пробел").And.Contain("Ctrl / C").And.Contain("Esc"));
+            Assert.That(_root.Q<Button>("menu-tab-1").ClassListContains("is-active"), Is.True);
+
+            // Clicking «Сеть» shows the co-op host / join controls right inside the menu.
+            SubmitButton(_root.Q<Button>("menu-tab-2"));
+            yield return null;
+            Assert.That(_root.Q<TextField>("nickname-field"), Is.Not.Null);
+            Assert.That(_root.Q<TextField>("network-ip-field"), Is.Not.Null);
+            Assert.That(_root.Q<Button>("network-host-button"), Is.Not.Null);
+            Assert.That(_root.Q<Button>("network-join-button"), Is.Not.Null);
+            Assert.That(_root.Q<Button>("network-leave-button"), Is.Not.Null);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.MainMenu), "Switching tabs stays on the main menu.");
+
+            // «Играть» starts the fresh profile's intro film; skipping it reveals the HUD and unlocks the player.
+            SubmitButton(_root.Q<Button>("menu-tab-0"));
+            yield return null;
+            SubmitButton(_root.Q<Button>("main-menu-play-button"));
+            yield return null;
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Intro), "On a fresh profile «Играть» leads into the intro film.");
+            Assert.That(_session.FrontEndMenuActive, Is.False);
+            Assert.That(_session.IntroFilmActive, Is.True);
+            yield return PressKey(Key.Escape);
+            yield return new WaitForSecondsRealtime(0.25f);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None));
+            Assert.That(_session.FrontEndMenuActive, Is.False);
+            Assert.That(_session.IsMenuOpen, Is.False);
+            Assert.That(Time.timeScale, Is.EqualTo(1f));
+            Assert.That(_root.Q<VisualElement>("hud-root").resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex), "The HUD appears once the player leaves the main menu / intro.");
+            _walker = _session.Walker;
+            _walker.LockCursor();
+        }
+
+        [UnityTest]
+        public IEnumerator PauseMenu_UsesTheSameTabs_IncludingNetwork()
+        {
+            yield return null;
+            yield return PressKey(Key.Escape);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Pause), "Esc opens the pause menu.");
+            Assert.That(Time.timeScale, Is.EqualTo(0f));
+            var tabTexts = new List<string>();
+            foreach (Button button in _root.Query<Button>(className: "tab").ToList())
+            {
+                tabTexts.Add(button.text);
+            }
+
+            Assert.That(tabTexts, Is.EqualTo(new[] { "Музыка", "Управление", "Сеть" }), "The pause menu has the same three tabs.");
+            var buttonTexts = new List<string>();
+            foreach (Button button in _root.Query<Button>().ToList())
+            {
+                buttonTexts.Add(button.text);
+            }
+
+            Assert.That(buttonTexts, Does.Contain("Продолжить").And.Contain("Вернуться на старт").And.Contain("Начать заново"));
+            SubmitButton(_root.Q<Button>("menu-tab-2"));
+            yield return null;
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Pause));
+            Assert.That(_root.Q<TextField>("nickname-field"), Is.Not.Null, "Co-op controls are reachable from the pause menu's «Сеть» tab.");
+            Assert.That(_root.Q<TextField>("network-ip-field"), Is.Not.Null);
+            yield return PressKey(Key.Escape);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None));
+            Assert.That(Time.timeScale, Is.EqualTo(1f));
+
+            // N still opens the same menu directly on the network tab (the HUD hint was removed, the shortcut remains).
+            yield return PressKey(Key.N);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Network));
+            Assert.That(_root.Q<Button>("menu-tab-2").ClassListContains("is-active"), Is.True);
+            Assert.That(_root.Q<TextField>("nickname-field"), Is.Not.Null);
+            yield return PressKey(Key.Escape);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None));
+        }
+
+        [UnityTest]
+        public IEnumerator ArtifactStandAndStylePavilion_HaveSolidColliders()
+        {
+            yield return null;
+            ArtifactStandView stand = Object.FindAnyObjectByType<ArtifactStandView>();
+            GameObject pavilion = GameObject.Find("StylePavilion");
+            Assert.That(stand, Is.Not.Null);
+            Assert.That(pavilion, Is.Not.Null);
+            Physics.SyncTransforms();
+
+            // Findings stand: a solid collider covers the platform, pedestals and board.
+            Transform standCollider = stand.transform.Find("ArtifactStandCollider");
+            Assert.That(standCollider, Is.Not.Null, "The findings stand has a dedicated solid collider.");
+            Assert.That(standCollider.GetComponent<BoxCollider>(), Is.Not.Null);
+            Vector3 standOrigin = stand.transform.position + (Vector3.up * 1.2f) - (stand.transform.forward * 2.2f);
+            Assert.That(Physics.Raycast(standOrigin, stand.transform.forward, out RaycastHit standHit, 4f), Is.True, "A ray into the findings stand is blocked by its collider.");
+            Assert.That(standHit.collider.GetComponentInParent<ArtifactStandView>(), Is.EqualTo(stand), "The blocking collider belongs to the findings stand.");
+            Assert.That(Physics.CheckSphere(stand.transform.position + (Vector3.up * 1.0f), 0.35f), Is.True, "The player capsule cannot stand inside the findings stand.");
+
+            // Style pavilion: platform, posts, curtains/mirror, mannequin, crate and stylist all have colliders.
+            string[] pavilionColliders =
+            {
+                "PavilionFloorCollider", "PavilionPostFL", "PavilionPostFR", "PavilionPostBL", "PavilionPostBR",
+                "PavilionBackWallCollider", "PavilionMannequinCollider", "PavilionCrateCollider", "PavilionStylistCollider"
+            };
+            foreach (string colliderName in pavilionColliders)
+            {
+                Transform child = pavilion.transform.Find(colliderName);
+                Assert.That(child, Is.Not.Null, "Missing pavilion collider: " + colliderName);
+                Assert.That(child.GetComponent<Collider>(), Is.Not.Null, colliderName + " must have a real Collider component.");
+            }
+
+            // The open front (between the front posts) is still walkable, while the back wall/mirror block the player.
+            Vector3 frontPoint = pavilion.transform.TransformPoint(new Vector3(0f, 1.35f, 2.4f));
+            Vector3 backDirection = -pavilion.transform.forward;
+            Assert.That(Physics.Raycast(frontPoint, backDirection, out RaycastHit pavilionHit, 6f), Is.True, "The back of the pavilion is solid.");
+            Assert.That(pavilionHit.collider.transform.IsChildOf(pavilion.transform), Is.True, "The blocking collider belongs to the style pavilion.");
+            Assert.That(pavilionHit.distance, Is.GreaterThan(2.6f), "The pavilion's front entrance stays open so the player can walk up to the stylist.");
+            Vector3 mannequinWorld = pavilion.transform.TransformPoint(new Vector3(0.92f, 1.1f, -0.82f));
+            Assert.That(Physics.CheckSphere(mannequinWorld, 0.2f), Is.True, "The mannequin is solid.");
+            Vector3 npcWorld = pavilion.transform.TransformPoint(new Vector3(1.18f, 1.1f, 0.62f));
+            Assert.That(Physics.CheckSphere(npcWorld, 0.18f), Is.True, "The stylist NPC is solid.");
+        }
+
+        [UnityTest]
+        public IEnumerator CampProps_AreClusteredTogether_WithNewFittingAssets()
+        {
+            yield return null;
+            GameObject fire = GameObject.Find("CampfireStones");
+            GameObject bonfire = GameObject.Find("Bonfire");
+            GameObject barrel = GameObject.Find("Barrel");
+            GameObject crate = GameObject.Find("Crate");
+            GameObject stump = GameObject.Find("Stump");
+            Assert.That(fire, Is.Not.Null, "The campfire now sits in a Kenney stone ring.");
+            Assert.That(bonfire, Is.Not.Null);
+            Assert.That(barrel, Is.Not.Null);
+            Assert.That(crate, Is.Not.Null);
+            Assert.That(stump, Is.Not.Null);
+
+            Vector3 firePos = bonfire.transform.position;
+            Vector3 barrelPos = barrel.transform.position;
+            Vector3 cratePos = crate.transform.position;
+            Vector3 stumpPos = stump.transform.position;
+            float FlatDistance(Vector3 a, Vector3 b) => Vector2.Distance(new Vector2(a.x, a.z), new Vector2(b.x, b.z));
+            Assert.That(FlatDistance(barrelPos, firePos), Is.LessThan(3.5f), "The barrel now stands in the campfire / camp-work cluster, not off by itself.");
+            Assert.That(FlatDistance(cratePos, firePos), Is.LessThan(3.5f), "The crate is part of the same campfire / supply cluster.");
+            Assert.That(FlatDistance(stumpPos, firePos), Is.LessThan(3.0f), "The mossy stump is now a seat/work spot right by the fire.");
+            Assert.That(FlatDistance(barrelPos, stumpPos), Is.LessThan(2.5f), "Barrel and stump belong to one cluster.");
+            Assert.That(FlatDistance(cratePos, barrelPos), Is.LessThan(2.0f), "The crate is stacked right beside the barrel.");
+            foreach (Vector3 p in new[] { barrelPos, cratePos, stumpPos })
+            {
+                Assert.That(p.x, Is.InRange(-25.5f, 1.0f), "Camp props stay on the camp dirt pad (x).");
+                Assert.That(p.z, Is.InRange(-32.3f, -18.9f), "Camp props stay on the camp dirt pad (z).");
+            }
+
+            // New life around the camp, tent area and processing yard.
+            string[] requiredProps =
+            {
+                "SitLog", "SitLogSW", "LogStack", "StumpPan", "CrateTop", "CampPickaxe", "CampSign",
+                "CampLanternPath", "CampLanternPavilion", "SmallTent", "TentCrate", "TentBarrel", "TentLog",
+                "YardCrateA", "YardCrateB", "YardCrateTop", "YardBarrelA", "YardBarrelB", "YardLogStack", "YardOrePile", "YardShovel"
+            };
+            foreach (string propName in requiredProps)
+            {
+                GameObject prop = GameObject.Find(propName);
+                Assert.That(prop, Is.Not.Null, "Missing camp / yard prop: " + propName);
+                Assert.That(prop.GetComponentInChildren<Renderer>(true), Is.Not.Null, propName + " must be visible.");
+            }
+
+            // Main cluster props and new solid assets have real collision boxes.
+            foreach (string colliderName in new[] { "Barrel_Collider", "Crate_Collider", "CrateTop_Collider", "Stump_Collider", "LogStack_Collider", "SmallTent_Collider", "TentCrate_Collider", "YardOrePile_Collider" })
+            {
+                GameObject colliderObject = GameObject.Find(colliderName);
+                Assert.That(colliderObject, Is.Not.Null, "Missing collider for camp prop: " + colliderName);
+                Assert.That(colliderObject.GetComponent<Collider>(), Is.Not.Null);
+            }
+
+            // The two warm lanterns light the path towards the style pavilion and tents.
+            Assert.That(GameObject.Find("CampLanternPath").GetComponentInChildren<Light>(), Is.Not.Null);
+            Assert.That(GameObject.Find("CampLanternPavilion").GetComponentInChildren<Light>(), Is.Not.Null);
+        }
+
+        [UnityTest]
+        public IEnumerator NightBirds_StopSingingAtNight_AndReturnInTheMorning()
+        {
+            yield return null;
+            WeatherView weather = _session.Weather;
+            var audio = Object.FindAnyObjectByType<GoldTon.Audio.StageAudio>();
+            Assert.That(weather, Is.Not.Null);
+            Assert.That(audio, Is.Not.Null);
+
+            weather.SetWeather(WeatherKind.Clear);
+            weather.SetTimeOfDay(10f);
+            yield return new WaitForSecondsRealtime(2.2f);
+            Assert.That(weather.IsNight, Is.False);
+            Assert.That(audio.BirdsLoopVolume, Is.GreaterThan(0.2f), "Birds sing on a clear day.");
+
+            weather.SetTimeOfDay(22f);
+            yield return new WaitForSecondsRealtime(3.2f);
+            Assert.That(weather.IsNight, Is.True);
+            Assert.That(audio.BirdsLoopVolume, Is.LessThan(0.03f), "v2.29: no bird ambience at night — the birds are asleep.");
+
+            weather.SetTimeOfDay(8f);
+            yield return new WaitForSecondsRealtime(2.4f);
+            Assert.That(weather.IsNight, Is.False);
+            Assert.That(audio.BirdsLoopVolume, Is.GreaterThan(0.15f), "Birds return in the morning.");
         }
 
         [UnityTest]

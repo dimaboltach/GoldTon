@@ -25,11 +25,12 @@ namespace GoldTon.Economy
         {
             100, 250, 500, 850, 1300, 1900, 2700, 3700, 5000, 6700, 8900, 11700, 15200, 19500, 25000, 32000, 41000, 53000, 70000
         };
-        // Base prices of the 14 upgrade cards in money coins (v2.23 layout: pick, jackhammer, dynamite, drill, cutter,
-        // hands, lamp, boots, crusher, backpack, jump, run, luck, sense).
-        [SerializeField] private int[] _upgradeBasePrices = { 24, 84, 120, 210, 360, 14, 33, 24, 60, 18, 27, 30, 33, 45 };
-        [SerializeField] private float _upgradePriceGrowth = 2.0f;
-        [SerializeField] private int _upgradeMaxLevel = 5;
+        // Base prices of the 14 upgrade cards in money coins (v2.29 layout: pick, jackhammer, dynamite, drill, cutter,
+        // hands, lamp, boots, crusher, backpack, jump, run, luck, sense). Jackhammer / drill / cutter are x4-5 pricier
+        // than in v2.28 so the pickaxe is the natural first upgrade path.
+        [SerializeField] private int[] _upgradeBasePrices = { 24, 420, 120, 900, 1800, 14, 33, 24, 60, 18, 27, 30, 33, 45 };
+        [SerializeField] private float _upgradePriceGrowth = 1.35f;
+        [SerializeField] private int _upgradeMaxLevel = 12;
         [SerializeField] private int _crownBranchPoints = 4;
 
         [Header("XP sources")]

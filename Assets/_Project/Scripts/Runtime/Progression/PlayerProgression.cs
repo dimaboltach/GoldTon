@@ -69,8 +69,8 @@ namespace GoldTon.Progression
     }
 
     /// <summary>
-    /// «Сердце горы» progression: levels 1-20, skill points, 14 upgrade cards x 5 levels (70 purchases),
-    /// 3 skill branches x (4 passives x 2 ranks + crown) and the additive basis-point bonuses they give.
+    /// «Сердце горы» progression: levels 1-20, skill points, 14 upgrade cards x 12 levels (168 purchases),
+    /// 3 skill branches x (4 passives x 5 ranks + crown) and the additive basis-point bonuses they give.
     /// </summary>
     public sealed class PlayerProgression
     {
@@ -79,14 +79,15 @@ namespace GoldTon.Progression
         public const int NodesPerBranch = 4;
         public const int SkillsPerBranch = 5;
         public const int SkillCount = SkillBranchCount * SkillsPerBranch;
-        // v2.23 card layout (14 cards): 0 pick, 1 jackhammer, 2 dynamite, 3 drill, 4 cutter, 5 hands,
-        // 6 lamp, 7 boots, 8 crusher, 9 backpack (10 levels), 10 jump, 11 run, 12 luck, 13 sense.
+        // v2.29 card layout (14 cards): 0 pick, 1 jackhammer, 2 dynamite, 3 drill, 4 cutter, 5 hands,
+        // 6 lamp, 7 boots, 8 crusher, 9 backpack, 10 jump, 11 run, 12 luck, 13 sense.
         // The shovel card was removed; the freed slot is now the upgradeable «Дробилка» card.
+        // v2.29: every card now has 12 levels (up from 5; the backpack also gets 12 instead of 10).
         public const int CrusherUpgradeIndex = 8;
         public const int BackpackUpgradeIndex = 9;
         public const int HandsUpgradeIndex = 5;
-        public const int DefaultUpgradeMaxLevel = 5;
-        public const int BackpackMaxLevel = 10;
+        public const int DefaultUpgradeMaxLevel = 12;
+        public const int BackpackMaxLevel = 12;
         public const int TotalUpgradePurchases = ((UpgradeCount - 1) * DefaultUpgradeMaxLevel) + BackpackMaxLevel;
         // v2.23: 6 skill points per level (19 levels = 114 + milestone points) — enough to max all 111 skill points
         // (3 branches x (4 passives x 9 + crown 1)) by level 20, as requested.
@@ -98,16 +99,18 @@ namespace GoldTon.Progression
             100, 250, 500, 850, 1300, 1900, 2700, 3700, 5000, 6700, 8900, 11700, 15200, 19500, 25000, 32000, 41000, 53000, 70000
         };
         // Base prices of the 14 cards in MONEY coins (not gold): [pick, jackhammer, dynamite, drill, cutter, hands,
-        // lamp, boots, crusher, backpack, jump, run, luck, sense]. The company pays 1 000 coins per 1 kg of gold: a
-        // full set of 75 purchases (13 cards x5 at x2.0 + backpack 10 levels at x1.5) costs 35 025 coins ≈ 35 kg of
-        // gold; the big mountain holds ~312 kg.
-        private static readonly int[] DefaultBasePrices = { 24, 84, 120, 210, 360, 14, 33, 24, 60, 18, 27, 30, 33, 45 };
-        // The starting backpack is deliberately small. v2.23 nerf: 80 pieces + 30 per backpack card level (max 380).
+        // lamp, boots, crusher, backpack, jump, run, luck, sense]. v2.29 balance: the pick stays the cheap first
+        // upgrade (24 coins), while the powered tools are gated behind much steeper starting prices — jackhammer
+        // 420 (x5), drill 900 (x4.3) and cutter 1 800 (x5). With 12 levels and a x1.35 curve (backpack x1.3), the
+        // pick's whole 12-level path costs ~2 400 coins, the jackhammer ~42 800, the drill ~91 700 and the cutter
+        // ~183 300: the player naturally maxes the pick before moving on to the heavy tools.
+        private static readonly int[] DefaultBasePrices = { 24, 420, 120, 900, 1800, 14, 33, 24, 60, 18, 27, 30, 33, 45 };
+        // The starting backpack is deliberately small. v2.29: 80 pieces + 30 per backpack card level (12 levels = 440).
         public const int BaseBackpackCapacity = 80;
         public const int BackpackCapacityPerLevel = 30;
-        public const float DefaultPriceGrowth = 2.0f;
-        // The backpack has twice as many levels (10), so its price grows x1.5 per level instead of x2.0.
-        public const float BackpackPriceGrowth = 1.5f;
+        public const float DefaultPriceGrowth = 1.35f;
+        // Backpack levels are slightly cheaper per step: x1.3 instead of x1.35.
+        public const float BackpackPriceGrowth = 1.3f;
         public const float CrusherSpeedPerLevel = 0.25f;
 
         // Tool cards use the exact same icons as the HUD tool slots (card-icon--tool-* == icon-*.png),

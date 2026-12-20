@@ -56,6 +56,13 @@ namespace GoldTon.Player
         private Material _cuffMaterial;
         private bool _handsMaterialsCached;
         private int _appliedUniformColor = -1;
+        private bool _pourPoseActive;
+
+        /// <summary>True while the hands play the ore-handoff scooping animation at the crusher (v2.29).</summary>
+        public bool IsPourPoseActive => _pourPoseActive;
+
+        /// <summary>0..1 scoop/dump phase of the handoff animation, also checked by tests.</summary>
+        public float PourPose { get; private set; }
 
         /// <summary>Runtime instance of the first-person sleeve material (recoloured from LocalLook.UniformColor).</summary>
         public Material SleeveMaterial => _sleeveMaterial;
@@ -282,18 +289,46 @@ namespace GoldTon.Player
         private void ApplyTool(ToolId tool)
         {
             _selectedTool = tool;
-            if (_toolModels != null)
+            if (!_pourPoseActive)
             {
-                for (int i = 0; i < _toolModels.Length; i++)
-                {
-                    if (_toolModels[i] != null)
-                    {
-                        _toolModels[i].SetActive(i == (int)tool);
-                    }
-                }
+                ShowOnlyModel((int)tool);
             }
 
             _swingRemaining = 0f;
+        }
+
+        private void ShowOnlyModel(int index)
+        {
+            if (_toolModels == null)
+            {
+                return;
+            }
+
+            for (int i = 0; i < _toolModels.Length; i++)
+            {
+                if (_toolModels[i] != null)
+                {
+                    _toolModels[i].SetActive(i == index);
+                }
+            }
+        }
+
+        /// <summary>
+        /// v2.29: while the backpack is being handed to the crusher the selected tool is swapped for the bare hands,
+        /// which make a visible scoop-and-toss motion toward the hopper; when the pour ends the selected tool returns.
+        /// </summary>
+        private void RefreshPourViewState()
+        {
+            bool pouring = _session != null && _session.IsPouringCrusher && !_session.IsMenuOpen;
+            if (pouring == _pourPoseActive)
+            {
+                return;
+            }
+
+            _pourPoseActive = pouring;
+            PourPose = 0f;
+            _swingRemaining = 0f;
+            ShowOnlyModel(pouring ? (int)ToolId.Hands : (int)_selectedTool);
         }
 
         private void Update()
@@ -304,10 +339,27 @@ namespace GoldTon.Player
             }
 
             ApplyFirstPersonLook(false);
+            RefreshPourViewState();
             float dt = Time.deltaTime;
             if (_swingRemaining > 0f)
             {
                 _swingRemaining = Mathf.Max(0f, _swingRemaining - dt);
+            }
+
+            if (_pourPoseActive)
+            {
+                float progress = _session != null ? Mathf.Clamp01(_session.CrusherPourProgress) : 0f;
+                float wave = progress * Mathf.PI * 2f * 3f; // three visible scoop-and-toss motions per pour
+                float scoop = 0.5f - (0.5f * Mathf.Cos(wave));
+                float toss = Mathf.Sin(wave);
+                PourPose = scoop;
+                var pourOffset = new Vector3(
+                    -0.045f + (0.03f * toss),
+                    -0.035f + (0.075f * scoop),
+                    0.11f + (0.07f * toss));
+                _pickPivot.localPosition = _basePosition + pourOffset;
+                _pickPivot.localRotation = _baseRotation * Quaternion.Euler(20f + (26f * scoop), 16f * toss, 12f * toss);
+                return;
             }
 
             float time = Time.time;

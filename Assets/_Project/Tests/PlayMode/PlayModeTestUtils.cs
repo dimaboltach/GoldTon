@@ -1,5 +1,7 @@
+using System.Collections;
 using System.IO;
 using GoldTon.Save;
+using GoldTon.UI;
 using UnityEngine;
 
 namespace GoldTon.Tests.PlayMode
@@ -28,6 +30,34 @@ namespace GoldTon.Tests.PlayMode
             PlayerPrefs.Save();
             Time.timeScale = 1f;
             AudioListener.volume = 1f;
+        }
+
+        /// <summary>
+        /// v2.29: a normal scene load opens the main menu first. Tests that exercise gameplay call this helper to press
+        /// «Играть» and skip the fresh-save intro film, landing in the live world with the HUD visible.
+        /// </summary>
+        public static IEnumerator EnterGameplay(MenuView menu, GameSession session)
+        {
+            if (menu != null && menu.CurrentScreen == MenuScreen.MainMenu)
+            {
+                menu.PlayFromMainMenu();
+                yield return null;
+            }
+
+            if (menu != null && menu.CurrentScreen == MenuScreen.Intro)
+            {
+                menu.CloseScreen();
+                yield return null;
+            }
+
+            if (session != null && session.IntroFilmActive)
+            {
+                session.FinishIntroFilm();
+                yield return null;
+            }
+
+            yield return null;
+            yield return null;
         }
     }
 }

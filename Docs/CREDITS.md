@@ -125,3 +125,10 @@ Kenney Nature Kit (вариант «всё из одного пака», `GoldTo
 - «Кристальный зал» и обновлённая генерация горы (`MountainGrid`) — процедурные воксельные данные и существующие flat-материалы пород проекта; сторонние модели, текстуры и звуки не добавлялись.
 - Кучи выпавшей руды (`DroppedOreView`) — собственная процедурная low-poly геометрия на основе `SurfaceNetsMesher.CreateDebrisRockMesh` и материалы URP/Lit, создаваемые в рантайме; фототекстуры и сторонние ассеты не использовались.
 - Пещерное приглушение звука (`StageAudio`) использует встроенный `AudioLowPassFilter` Unity и уже подключённые CC0-лупы дождя/града/птиц/ветра, вьюгу проекта и клипы грома; новых аудиофайлов нет.
+
+
+## Материалы v2.29
+
+- Новых сторонних загрузок в v2.29 не было. Для обжитого лагеря и склада у дробилки переиспользованы уже подключённые CC0-ассеты из `Assets/ThirdParty/`:
+  - **Kenney Nature Kit 2.1** (CC0, `Docs/licenses/Kenney/License_nature-kit.txt`): `campfire_stones.fbx` (костёр в каменном кольце), `log_large.fbx` (сиденье у костра), `log_stack.fbx` (поленницы у костра и дробилки), `sign.fbx` (лагерная табличка), `tent_smallClosed.fbx` (вторая маленькая палатка).
+  - **Quaternius / Poly Pizza** (CC0, `Docs/licenses/QuaterniusPolyPizza/`): `Pan.obj` (лоток на пеньке), `PickaxeWood.obj` (кирка у ящиков, атлас `PickaxeWoodMat`), `Shovel.obj` (лопата на складе у дробилки), `GoldRocks.obj` (куча руды у дробилки), а также уже использовавшиеся `Barrel.obj`, `Crate.obj`, `TreeStumpMoss.obj`, `Bonfire.obj`, `Tent.obj`.

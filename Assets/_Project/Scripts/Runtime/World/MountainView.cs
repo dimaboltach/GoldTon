@@ -4,25 +4,44 @@ using UnityEngine;
 namespace GoldTon.World
 {
     /// <summary>
-    /// Scene view of the voxel mountain: builds one mesh/collider per non-empty 8x8x8 voxel section
-    /// (organic Surface Nets rock, flat shaded, submeshes per material), rebuilds dirty sections after a dig,
-    /// and spawns short-lived physics debris chunks (irregular low-poly rocks) that tumble down the slope.
+    /// Scene view of the voxel mountain: every non-empty 8x8x8 voxel section keeps its own collision mesh,
+    /// while the visible rock and outer snow overlay are merged into larger 4x4x4-section render chunks.
+    /// v2.29 performance fix: previously every one of the ~3 000 surface sections was a separate renderer
+    /// drawing 10 material submeshes (most of them empty) in both the main and shadow passes, which produced
+    /// 61 000+ draw calls when the mountain filled the screen. Render chunks carry only the materials that
+    /// are actually present and collapse that to ~1 000 draw calls. Digging rebuilds only the touched
+    /// section colliders + their render chunks.
     /// </summary>
     public sealed class MountainView : MonoBehaviour
     {
+        /// <summary>Sections per render chunk axis (4 sections = 32 voxels = 16 m).</summary>
+        public const int ChunkSections = 4;
+
+        public static int ChunksX => (MountainGrid.SectionsX + ChunkSections - 1) / ChunkSections;
+        public static int ChunksY => (MountainGrid.SectionsY + ChunkSections - 1) / ChunkSections;
+        public static int ChunksZ => (MountainGrid.SectionsZ + ChunkSections - 1) / ChunkSections;
+
         private sealed class Section
+        {
+            public GameObject Object;
+            public MeshCollider Collider;
+            public Mesh Mesh;
+            public SectionMeshData Data;
+            public int SnowTriangleCount;
+            public bool NonEmpty;
+        }
+
+        private sealed class Chunk
         {
             public GameObject Object;
             public MeshFilter Filter;
             public MeshRenderer Renderer;
-            public MeshCollider Collider;
             public Mesh Mesh;
             public GameObject SnowObject;
             public MeshFilter SnowFilter;
             public MeshRenderer SnowRenderer;
             public Mesh SnowMesh;
-            public int SnowTriangleCount;
-            public bool Built;
+            public bool Active;
         }
 
         private sealed class Debris
@@ -36,7 +55,6 @@ namespace GoldTon.World
             public Vector3 BaseScale;
         }
 
-
         [SerializeField] private int _seed = MountainGrid.DefaultSeed;
         // 9 rock materials for ids 1..9 (Soil, Sandstone, Clay, Shale, Granite, Basalt, GoldVein, Crystal, HeartGold)
         // plus index 9 = turf skin for upward faces of the topmost soft layer (submesh RockCatalog.Count - 1).
@@ -44,18 +62,35 @@ namespace GoldTon.World
         [SerializeField] private Material _snowMaterial;
 
         private readonly Section[] _sections = new Section[MountainGrid.SectionsX * MountainGrid.SectionsY * MountainGrid.SectionsZ];
+        private Chunk[] _chunks;
         private readonly List<Debris> _debris = new List<Debris>();
         private Mesh[] _debrisMeshes;
         private Transform _sectionsRoot;
+        private Transform _chunksRoot;
         private Transform _debrisRoot;
         private int _debrisCursor;
         private const int MaxDebris = 42;
+
+        // Reused scratch buffers for render-chunk assembly (avoids per-dig GC churn).
+        private readonly List<Vector3> _chunkVertices = new List<Vector3>(8192);
+        private readonly List<Vector2> _chunkUvs = new List<Vector2>(8192);
+        private readonly List<int>[] _chunkSubmeshes = CreateScratchSubmeshes();
+        private readonly List<Vector3> _chunkSnowVertices = new List<Vector3>(4096);
+        private readonly List<int> _chunkSnowTriangles = new List<int>(6144);
+        private readonly List<Material> _chunkMaterialBuffer = new List<Material>(RockCatalog.Count);
+        private readonly HashSet<int> _dirtyChunks = new HashSet<int>();
 
         public MountainGrid Grid { get; private set; }
 
         public bool IsInitialized { get; private set; }
 
         public int NonEmptySectionCount { get; private set; }
+
+        /// <summary>Number of active merged render chunks (rock + snow overlay), far fewer than sections.</summary>
+        public int ActiveChunkCount { get; private set; }
+
+        /// <summary>How many times a render chunk mesh has been assembled (diagnostics and tests).</summary>
+        public int ChunkRebuildCount { get; private set; }
 
         public Material[] RockMaterials => _rockMaterials;
 
@@ -72,6 +107,17 @@ namespace GoldTon.World
             _snowMaterial = snowMaterial;
         }
 
+        private static List<int>[] CreateScratchSubmeshes()
+        {
+            var lists = new List<int>[RockCatalog.Count];
+            for (int i = 0; i < lists.Length; i++)
+            {
+                lists[i] = new List<int>(1024);
+            }
+
+            return lists;
+        }
+
         public int GetSectionSnowTriangleCount(int sx, int sy, int sz)
         {
             if (sx < 0 || sx >= MountainGrid.SectionsX || sy < 0 || sy >= MountainGrid.SectionsY || sz < 0 || sz >= MountainGrid.SectionsZ)
@@ -80,12 +126,10 @@ namespace GoldTon.World
             }
 
             Section section = _sections[SectionIndex(sx, sy, sz)];
-            return section != null && section.SnowObject != null && section.SnowObject.activeSelf && section.SnowMesh != null
-                ? section.SnowMesh.triangles.Length / 3
-                : 0;
+            return section != null && section.NonEmpty ? section.SnowTriangleCount : 0;
         }
 
-        /// <summary>Mesh of a section (null when the section is empty / inactive). Used by tests and tools.</summary>
+        /// <summary>Collision mesh of a section (null when the section is empty / inactive). Used by tests and tools.</summary>
         public Mesh GetSectionMesh(int sx, int sy, int sz)
         {
             if (sx < 0 || sx >= MountainGrid.SectionsX || sy < 0 || sy >= MountainGrid.SectionsY || sz < 0 || sz >= MountainGrid.SectionsZ)
@@ -94,7 +138,7 @@ namespace GoldTon.World
             }
 
             Section section = _sections[SectionIndex(sx, sy, sz)];
-            return section != null && section.Object != null && section.Object.activeSelf ? section.Mesh : null;
+            return section != null && section.NonEmpty && section.Object != null && section.Object.activeSelf ? section.Mesh : null;
         }
 
         public void Configure(Material[] rockMaterials, int seed = MountainGrid.DefaultSeed)
@@ -106,7 +150,7 @@ namespace GoldTon.World
             }
         }
 
-        /// <summary>Generates the voxel grid (if needed) and builds all section meshes. Called from GameSession.Awake.</summary>
+        /// <summary>Generates the voxel grid (if needed) and builds all section colliders and render chunks.</summary>
         public void Initialize(MountainGrid existingGrid = null)
         {
             if (IsInitialized)
@@ -120,11 +164,11 @@ namespace GoldTon.World
             IsInitialized = true;
         }
 
-        /// <summary>Replaces the grid (after loading a save snapshot) and rebuilds every section.</summary>
+        /// <summary>Replaces the grid (after loading a save snapshot) and rebuilds every section and chunk.</summary>
         public void RebuildWithGrid(MountainGrid grid)
         {
             Grid = grid ?? new MountainGrid(_seed);
-            if (_sectionsRoot == null)
+            if (_sectionsRoot == null || _chunksRoot == null)
             {
                 BuildRoots();
             }
@@ -140,6 +184,18 @@ namespace GoldTon.World
                 var root = new GameObject("Sections");
                 root.transform.SetParent(transform, false);
                 _sectionsRoot = root.transform;
+            }
+
+            if (_chunksRoot == null)
+            {
+                var root = new GameObject("Chunks");
+                root.transform.SetParent(transform, false);
+                _chunksRoot = root.transform;
+            }
+
+            if (_chunks == null || _chunks.Length != ChunksX * ChunksY * ChunksZ)
+            {
+                _chunks = new Chunk[ChunksX * ChunksY * ChunksZ];
             }
 
             if (_debrisRoot == null)
@@ -164,15 +220,46 @@ namespace GoldTon.World
             return sx + (MountainGrid.SectionsX * (sz + (MountainGrid.SectionsZ * sy)));
         }
 
+        private static int ChunkIndex(int cx, int cy, int cz)
+        {
+            return cx + (ChunksX * (cz + (ChunksZ * cy)));
+        }
+
+        private static int ChunkIndexForSection(int sx, int sy, int sz)
+        {
+            return ChunkIndex(sx / ChunkSections, sy / ChunkSections, sz / ChunkSections);
+        }
+
         private void BuildAllSections()
         {
             NonEmptySectionCount = 0;
             TotalSnowTriangles = 0;
+            ActiveChunkCount = 0;
             for (int i = 0; i < _sections.Length; i++)
             {
-                if (_sections[i] != null)
+                Section section = _sections[i];
+                if (section == null)
                 {
-                    _sections[i].SnowTriangleCount = 0;
+                    continue;
+                }
+
+                section.NonEmpty = false;
+                section.SnowTriangleCount = 0;
+                section.Data = null;
+                if (section.Object != null && section.Object.activeSelf)
+                {
+                    section.Object.SetActive(false);
+                }
+            }
+
+            if (_chunks != null)
+            {
+                for (int i = 0; i < _chunks.Length; i++)
+                {
+                    if (_chunks[i] != null)
+                    {
+                        _chunks[i].Active = false;
+                    }
                 }
             }
 
@@ -182,30 +269,43 @@ namespace GoldTon.World
                 {
                     for (int sx = 0; sx < MountainGrid.SectionsX; sx++)
                     {
-                        RebuildSection(sx, sy, sz);
+                        RebuildSectionData(sx, sy, sz);
+                    }
+                }
+            }
+
+            for (int cy = 0; cy < ChunksY; cy++)
+            {
+                for (int cz = 0; cz < ChunksZ; cz++)
+                {
+                    for (int cx = 0; cx < ChunksX; cx++)
+                    {
+                        RebuildChunk(cx, cy, cz);
                     }
                 }
             }
         }
 
-        private void RebuildSection(int sx, int sy, int sz)
+        /// <summary>Re-meshes one 8x8x8 section, updates its collision mesh and caches the surface data for chunk assembly.</summary>
+        private void RebuildSectionData(int sx, int sy, int sz)
         {
             SectionRebuildCount++;
             int index = SectionIndex(sx, sy, sz);
             Section section = _sections[index];
             SectionMeshData data = SurfaceNetsMesher.Build(Grid, sx, sy, sz);
+            int oldSnowTriangles = section != null ? section.SnowTriangleCount : 0;
+            bool wasNonEmpty = section != null && section.NonEmpty;
+            int newSnowTriangles = data.SnowTriangles.Count / 3;
+
             if (data.IsEmpty)
             {
+                TotalSnowTriangles -= oldSnowTriangles;
                 if (section != null)
                 {
-                    TotalSnowTriangles -= section.SnowTriangleCount;
+                    section.NonEmpty = false;
                     section.SnowTriangleCount = 0;
-                    if (section.SnowObject != null)
-                    {
-                        section.SnowObject.SetActive(false);
-                    }
-
-                    if (section.Object != null)
+                    section.Data = null;
+                    if (section.Object != null && section.Object.activeSelf)
                     {
                         section.Object.SetActive(false);
                     }
@@ -223,86 +323,280 @@ namespace GoldTon.World
                     MountainGrid.Origin.y + (sy * MountainGrid.SectionSize * MountainGrid.VoxelSize),
                     MountainGrid.Origin.z + (sz * MountainGrid.SectionSize * MountainGrid.VoxelSize));
                 go.layer = 0;
+                MeshCollider collider = go.AddComponent<MeshCollider>();
+                Mesh mesh = new Mesh { name = "MountainSection_" + sx + "_" + sy + "_" + sz };
+                mesh.MarkDynamic();
                 section = new Section
                 {
                     Object = go,
-                    Filter = go.AddComponent<MeshFilter>(),
-                    Renderer = go.AddComponent<MeshRenderer>(),
-                    Collider = go.AddComponent<MeshCollider>(),
-                    Mesh = new Mesh { name = "MountainSection_" + sx + "_" + sy + "_" + sz }
+                    Collider = collider,
+                    Mesh = mesh
                 };
-                section.Mesh.MarkDynamic();
-                section.Filter.sharedMesh = section.Mesh;
-                section.Renderer.sharedMaterials = _rockMaterials;
-                section.Renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
-                section.Renderer.receiveShadows = true;
                 _sections[index] = section;
+            }
+
+            section.Data = data;
+            section.NonEmpty = true;
+            section.SnowTriangleCount = newSnowTriangles;
+            if (!wasNonEmpty)
+            {
                 NonEmptySectionCount++;
             }
 
+            TotalSnowTriangles += newSnowTriangles - oldSnowTriangles;
             if (!section.Object.activeSelf)
             {
                 section.Object.SetActive(true);
             }
 
+            ApplySectionColliderMesh(section, data);
+        }
+
+        /// <summary>Builds the compact collision mesh of one section (only materials that actually occur in it).</summary>
+        private void ApplySectionColliderMesh(Section section, SectionMeshData data)
+        {
             Mesh mesh = section.Mesh;
             mesh.Clear();
             mesh.SetVertices(data.Vertices);
             mesh.SetUVs(0, data.Uvs);
-            int submeshCount = data.Submeshes.Length;
-            mesh.subMeshCount = submeshCount;
-            for (int i = 0; i < submeshCount && i < _rockMaterials.Length; i++)
+            int present = 0;
+            for (int i = 0; i < data.Submeshes.Length; i++)
             {
-                mesh.SetTriangles(data.Submeshes[i], i, false);
+                if (data.Submeshes[i].Count > 0)
+                {
+                    present++;
+                }
+            }
+
+            mesh.subMeshCount = present;
+            int submesh = 0;
+            for (int i = 0; i < data.Submeshes.Length; i++)
+            {
+                if (data.Submeshes[i].Count > 0)
+                {
+                    mesh.SetTriangles(data.Submeshes[i], submesh++, false);
+                }
             }
 
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();
-            section.Renderer.sharedMaterials = _rockMaterials;
             section.Collider.sharedMesh = null;
             section.Collider.sharedMesh = mesh;
+        }
 
-            // Outer-surface snow overlay: only faces open to the sky (cave interior walls never have snow).
-            int newSnowTriangles = data.SnowTriangles.Count / 3;
-            TotalSnowTriangles += newSnowTriangles - section.SnowTriangleCount;
-            section.SnowTriangleCount = newSnowTriangles;
-            if (data.HasSnow && _snowMaterial != null)
+        private Chunk EnsureChunk(int cx, int cy, int cz)
+        {
+            int index = ChunkIndex(cx, cy, cz);
+            Chunk chunk = _chunks[index];
+            if (chunk != null)
             {
-                if (section.SnowObject == null)
+                return chunk;
+            }
+
+            var go = new GameObject("Chunk_" + cx + "_" + cy + "_" + cz);
+            go.transform.SetParent(_chunksRoot, false);
+            go.transform.localPosition = new Vector3(
+                MountainGrid.Origin.x + (cx * ChunkSections * MountainGrid.SectionSize * MountainGrid.VoxelSize),
+                MountainGrid.Origin.y + (cy * ChunkSections * MountainGrid.SectionSize * MountainGrid.VoxelSize),
+                MountainGrid.Origin.z + (cz * ChunkSections * MountainGrid.SectionSize * MountainGrid.VoxelSize));
+            go.layer = 0;
+            MeshFilter filter = go.AddComponent<MeshFilter>();
+            MeshRenderer renderer = go.AddComponent<MeshRenderer>();
+            Mesh mesh = new Mesh { name = "MountainChunk_" + cx + "_" + cy + "_" + cz };
+            mesh.MarkDynamic();
+            filter.sharedMesh = mesh;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+            renderer.receiveShadows = true;
+            chunk = new Chunk
+            {
+                Object = go,
+                Filter = filter,
+                Renderer = renderer,
+                Mesh = mesh
+            };
+            _chunks[index] = chunk;
+            return chunk;
+        }
+
+        /// <summary>
+        /// Merges all non-empty sections of a 4x4x4-section chunk into one rock mesh (one submesh per material that
+        /// is actually present) plus one optional outer-snow overlay mesh.
+        /// </summary>
+        private void RebuildChunk(int cx, int cy, int cz)
+        {
+            ChunkRebuildCount++;
+            Chunk chunk = EnsureChunk(cx, cy, cz);
+            _chunkVertices.Clear();
+            _chunkUvs.Clear();
+            for (int i = 0; i < _chunkSubmeshes.Length; i++)
+            {
+                _chunkSubmeshes[i].Clear();
+            }
+
+            _chunkSnowVertices.Clear();
+            _chunkSnowTriangles.Clear();
+
+            int sx0 = cx * ChunkSections;
+            int sy0 = cy * ChunkSections;
+            int sz0 = cz * ChunkSections;
+            int sx1 = Mathf.Min(MountainGrid.SectionsX - 1, sx0 + ChunkSections - 1);
+            int sy1 = Mathf.Min(MountainGrid.SectionsY - 1, sy0 + ChunkSections - 1);
+            int sz1 = Mathf.Min(MountainGrid.SectionsZ - 1, sz0 + ChunkSections - 1);
+            const float sectionMeters = MountainGrid.SectionSize * MountainGrid.VoxelSize;
+
+            for (int sy = sy0; sy <= sy1; sy++)
+            {
+                for (int sz = sz0; sz <= sz1; sz++)
+                {
+                    for (int sx = sx0; sx <= sx1; sx++)
+                    {
+                        Section section = _sections[SectionIndex(sx, sy, sz)];
+                        if (section == null || !section.NonEmpty || section.Data == null)
+                        {
+                            continue;
+                        }
+
+                        SectionMeshData data = section.Data;
+                        int baseVertex = _chunkVertices.Count;
+                        Vector3 offset = new Vector3((sx - sx0) * sectionMeters, (sy - sy0) * sectionMeters, (sz - sz0) * sectionMeters);
+                        for (int v = 0; v < data.Vertices.Count; v++)
+                        {
+                            _chunkVertices.Add(data.Vertices[v] + offset);
+                        }
+
+                        for (int u = 0; u < data.Uvs.Count; u++)
+                        {
+                            _chunkUvs.Add(data.Uvs[u]);
+                        }
+
+                        for (int m = 0; m < data.Submeshes.Length && m < _chunkSubmeshes.Length; m++)
+                        {
+                            List<int> source = data.Submeshes[m];
+                            if (source.Count == 0)
+                            {
+                                continue;
+                            }
+
+                            List<int> target = _chunkSubmeshes[m];
+                            for (int t = 0; t < source.Count; t++)
+                            {
+                                target.Add(source[t] + baseVertex);
+                            }
+                        }
+
+                        if (data.SnowTriangles.Count > 0)
+                        {
+                            int snowBase = _chunkSnowVertices.Count;
+                            for (int v = 0; v < data.SnowVertices.Count; v++)
+                            {
+                                _chunkSnowVertices.Add(data.SnowVertices[v] + offset);
+                            }
+
+                            for (int t = 0; t < data.SnowTriangles.Count; t++)
+                            {
+                                _chunkSnowTriangles.Add(data.SnowTriangles[t] + snowBase);
+                            }
+                        }
+                    }
+                }
+            }
+
+            _chunkMaterialBuffer.Clear();
+            for (int m = 0; m < _chunkSubmeshes.Length && m < _rockMaterials.Length; m++)
+            {
+                if (_chunkSubmeshes[m].Count > 0)
+                {
+                    _chunkMaterialBuffer.Add(_rockMaterials[m]);
+                }
+            }
+
+            if (_chunkMaterialBuffer.Count == 0)
+            {
+                chunk.Object.SetActive(false);
+                if (chunk.SnowObject != null && chunk.SnowObject.activeSelf)
+                {
+                    chunk.SnowObject.SetActive(false);
+                }
+
+                SetChunkActive(chunk, false);
+                return;
+            }
+
+            if (!chunk.Object.activeSelf)
+            {
+                chunk.Object.SetActive(true);
+            }
+
+            Mesh mesh = chunk.Mesh;
+            mesh.Clear();
+            mesh.SetVertices(_chunkVertices);
+            mesh.SetUVs(0, _chunkUvs);
+            mesh.subMeshCount = _chunkMaterialBuffer.Count;
+            int submesh = 0;
+            for (int m = 0; m < _chunkSubmeshes.Length && submesh < _chunkMaterialBuffer.Count; m++)
+            {
+                if (_chunkSubmeshes[m].Count == 0)
+                {
+                    continue;
+                }
+
+                mesh.SetTriangles(_chunkSubmeshes[m], submesh++, false);
+            }
+
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            chunk.Renderer.sharedMaterials = _chunkMaterialBuffer.ToArray();
+            chunk.Filter.sharedMesh = mesh;
+
+            if (_chunkSnowVertices.Count > 0 && _chunkSnowTriangles.Count > 0 && _snowMaterial != null)
+            {
+                if (chunk.SnowObject == null)
                 {
                     var snowGo = new GameObject("Snow");
-                    snowGo.transform.SetParent(section.Object.transform, false);
+                    snowGo.transform.SetParent(chunk.Object.transform, false);
                     snowGo.transform.localPosition = Vector3.zero;
                     snowGo.transform.localRotation = Quaternion.identity;
                     snowGo.layer = 0;
-                    section.SnowObject = snowGo;
-                    section.SnowFilter = snowGo.AddComponent<MeshFilter>();
-                    section.SnowRenderer = snowGo.AddComponent<MeshRenderer>();
-                    section.SnowMesh = new Mesh { name = "MountainSnow_" + sx + "_" + sy + "_" + sz };
-                    section.SnowMesh.MarkDynamic();
-                    section.SnowFilter.sharedMesh = section.SnowMesh;
-                    var snowShadows = UnityEngine.Rendering.ShadowCastingMode.Off;
-                    section.SnowRenderer.shadowCastingMode = snowShadows;
-                    section.SnowRenderer.receiveShadows = true;
+                    chunk.SnowObject = snowGo;
+                    chunk.SnowFilter = snowGo.AddComponent<MeshFilter>();
+                    chunk.SnowRenderer = snowGo.AddComponent<MeshRenderer>();
+                    chunk.SnowMesh = new Mesh { name = "MountainSnowChunk_" + cx + "_" + cy + "_" + cz };
+                    chunk.SnowMesh.MarkDynamic();
+                    chunk.SnowFilter.sharedMesh = chunk.SnowMesh;
+                    chunk.SnowRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    chunk.SnowRenderer.receiveShadows = true;
                 }
 
-                if (!section.SnowObject.activeSelf)
+                if (!chunk.SnowObject.activeSelf)
                 {
-                    section.SnowObject.SetActive(true);
+                    chunk.SnowObject.SetActive(true);
                 }
 
-                Mesh snowMesh = section.SnowMesh;
+                Mesh snowMesh = chunk.SnowMesh;
                 snowMesh.Clear();
-                snowMesh.SetVertices(data.SnowVertices);
-                snowMesh.SetTriangles(data.SnowTriangles, 0);
+                snowMesh.SetVertices(_chunkSnowVertices);
+                snowMesh.SetTriangles(_chunkSnowTriangles, 0);
                 snowMesh.RecalculateNormals();
                 snowMesh.RecalculateBounds();
-                section.SnowRenderer.sharedMaterial = _snowMaterial;
+                chunk.SnowRenderer.sharedMaterial = _snowMaterial;
             }
-            else if (section.SnowObject != null && section.SnowObject.activeSelf)
+            else if (chunk.SnowObject != null && chunk.SnowObject.activeSelf)
             {
-                section.SnowObject.SetActive(false);
+                chunk.SnowObject.SetActive(false);
             }
+
+            SetChunkActive(chunk, true);
+        }
+
+        private void SetChunkActive(Chunk chunk, bool active)
+        {
+            if (chunk.Active == active)
+            {
+                return;
+            }
+
+            chunk.Active = active;
+            ActiveChunkCount += active ? 1 : -1;
         }
 
         private void RebuildRegion(Vector3Int minVoxel, Vector3Int maxVoxel)
@@ -316,21 +610,32 @@ namespace GoldTon.World
             SurfaceNetsMesher.SectionSpanForVoxels(minVoxel.x, maxVoxel.x, MountainGrid.SectionsX, out int sx0, out int sx1);
             SurfaceNetsMesher.SectionSpanForVoxels(minVoxel.y, maxVoxel.y, MountainGrid.SectionsY, out int sy0, out int sy1);
             SurfaceNetsMesher.SectionSpanForVoxels(minVoxel.z, maxVoxel.z, MountainGrid.SectionsZ, out int sz0, out int sz1);
+            _dirtyChunks.Clear();
             for (int sy = sy0; sy <= sy1; sy++)
             {
                 for (int sz = sz0; sz <= sz1; sz++)
                 {
                     for (int sx = sx0; sx <= sx1; sx++)
                     {
-                        RebuildSection(sx, sy, sz);
+                        RebuildSectionData(sx, sy, sz);
+                        _dirtyChunks.Add(ChunkIndexForSection(sx, sy, sz));
                     }
                 }
+            }
+
+            foreach (int chunkIndex in _dirtyChunks)
+            {
+                int cx = chunkIndex % ChunksX;
+                int rem = chunkIndex / ChunksX;
+                int cz = rem % ChunksZ;
+                int cy = rem / ChunksZ;
+                RebuildChunk(cx, cy, cz);
             }
         }
 
         /// <summary>
-        /// Digs a sphere out of the mountain (hardness scaled by power), rebuilds touched sections and
-        /// returns the outcome (gold, counters, collapse, cave openings, dirty bounds).
+        /// Digs a sphere out of the mountain (hardness scaled by power), rebuilds touched sections and returns the
+        /// outcome (gold, counters, collapse, cave openings, dirty bounds).
         /// </summary>
         public DigResult Dig(Vector3 center, float radius, float power, ToolId tool = ToolId.Pick)
         {
@@ -390,15 +695,13 @@ namespace GoldTon.World
                 return;
             }
 
-            Color tint = DebrisColor(material);
             for (int i = 0; i < count; i++)
             {
                 Debris debris;
                 if (_debris.Count < MaxDebris)
                 {
-                    // Falling ore crumbs are PURE VISUALS (feedback 17.12.2026: «частицы, которые падают с руды, мы
-                    // почему-то можем копать»). No collider, no Rigidbody, Ignore Raycast layer: they fall, bounce,
-                    // fade and vanish on their own and can never be aimed at or dug.
+                    // Falling ore crumbs are PURE VISUALS: no collider, no Rigidbody, Ignore Raycast layer: they fall,
+                    // bounce, fade and vanish on their own and can never be aimed at or dug.
                     var go = new GameObject("DebrisRock");
                     go.transform.SetParent(_debrisRoot, false);
                     go.layer = IgnoreRaycastLayer;
@@ -439,7 +742,6 @@ namespace GoldTon.World
                 MeshRenderer meshRenderer = debris.Object.GetComponent<MeshRenderer>();
                 if (meshRenderer != null)
                 {
-                    // Slight per-rock tint via material color block is avoided; debris shares the rock material.
                     meshRenderer.sharedMaterial = MaterialFor(material);
                 }
             }
@@ -449,11 +751,6 @@ namespace GoldTon.World
         {
             int index = Mathf.Clamp(material - 1, 0, _rockMaterials.Length - 1);
             return _rockMaterials.Length > 0 ? _rockMaterials[index] : null;
-        }
-
-        private static Color DebrisColor(int material)
-        {
-            return Color.white;
         }
 
         private const float DebrisGroundY = 0.08f;

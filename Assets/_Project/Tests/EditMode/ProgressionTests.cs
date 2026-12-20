@@ -60,13 +60,13 @@ namespace GoldTon.Tests.EditMode
         }
 
         [Test]
-        public void Upgrades_FourteenCards_SeventyFiveLevels_WithBonuses()
+        public void Upgrades_FourteenCards_OneHundredSixtyEightLevels_WithBonuses()
         {
             BalanceConfig balance = CreateBalance();
             var ledger = new GoldLedger();
             var progression = new PlayerProgression(balance, ledger);
             Assert.That(PlayerProgression.UpgradeCount, Is.EqualTo(14));
-            Assert.That(PlayerProgression.TotalUpgradePurchases, Is.EqualTo(75), "13 cards x 5 levels + backpack x 10 levels.");
+            Assert.That(PlayerProgression.TotalUpgradePurchases, Is.EqualTo(168), "14 cards x 12 levels each.");
             Assert.That(PlayerProgression.GetUpgradeDef(10).Name, Is.EqualTo("Прыжок"));
             Assert.That(PlayerProgression.GetUpgradeDef(11).Name, Is.EqualTo("Бег"));
             Assert.That(PlayerProgression.GetUpgradeDef(10).TabName, Is.EqualTo("Снаряжение"));
@@ -96,18 +96,18 @@ namespace GoldTon.Tests.EditMode
             Assert.That(progression.PickPowerBp, Is.EqualTo(1000));
             Assert.That(progression.PickRadiusBp, Is.EqualTo(600));
             Assert.That(progression.GetToolPowerBp(ToolId.Pick), Is.EqualTo(1000));
-            Assert.That(progression.GetUpgradePrice(0), Is.EqualTo(48), "Each level doubles the price.");
+            Assert.That(progression.GetUpgradePrice(0), Is.EqualTo(32), "Each next level costs x1.35 more (24 -> 32).");
 
-            // Buy the pick to max: 5 levels, then the card is maxed out.
-            for (int i = 0; i < 4; i++)
+            // Buy the pick to max: 12 levels, then the card is maxed out.
+            for (int i = 0; i < 11; i++)
             {
-                Assert.That(progression.TryBuyUpgrade(0), Is.True);
+                Assert.That(progression.TryBuyUpgrade(0), Is.True, "Pick level " + (i + 2) + " must be buyable.");
             }
 
-            Assert.That(progression.GetUpgradeLevel(0), Is.EqualTo(5));
+            Assert.That(progression.GetUpgradeLevel(0), Is.EqualTo(12));
             Assert.That(progression.GetUpgradePrice(0), Is.EqualTo(-1));
             Assert.That(progression.TryBuyUpgrade(0), Is.False);
-            Assert.That(progression.GetToolPowerBp(ToolId.Pick), Is.EqualTo(5000));
+            Assert.That(progression.GetToolPowerBp(ToolId.Pick), Is.EqualTo(12000), "+10 % pick power per level for 12 levels.");
 
             Assert.That(progression.TryBuyUpgrade(2), Is.True, "Dynamite card (index 2).");
             Assert.That(progression.DynamiteRadiusBp, Is.EqualTo(800), "Dynamite radius +8 % per level after the v2.23 nerf.");
@@ -117,11 +117,11 @@ namespace GoldTon.Tests.EditMode
             Assert.That(progression.SenseRadiusBp, Is.EqualTo(1000));
             Assert.That(progression.TryBuyUpgrade(12), Is.True, "Luck card (index 12).");
             Assert.That(progression.RockGoldBp, Is.EqualTo(600));
-            Assert.That(progression.TotalUpgradeLevels, Is.EqualTo(8));
+            Assert.That(progression.TotalUpgradeLevels, Is.EqualTo(15), "Pick 12 + dynamite 1 + lamp 1 + luck 1.");
             Assert.That(progression.TryBuyUpgrade(9), Is.True, "Backpack card (index 9).");
             Assert.That(progression.BackpackCapacity, Is.EqualTo(110), "Each backpack level adds 30 pieces after the v2.23 nerf.");
-            Assert.That(progression.GetUpgradePrice(9), Is.EqualTo(27), "Backpack card grows x1.5 per level (it has 10 levels, not 5).");
-            Assert.That(progression.TotalUpgradeLevels, Is.EqualTo(9));
+            Assert.That(progression.GetUpgradePrice(9), Is.EqualTo(23), "Backpack card grows x1.3 per level (18 -> 23).");
+            Assert.That(progression.TotalUpgradeLevels, Is.EqualTo(16));
             Assert.That(progression.TryBuyUpgrade(14), Is.False, "Unknown card index.");
 
             // Jackhammer, drill and crusher cards.
@@ -153,23 +153,23 @@ namespace GoldTon.Tests.EditMode
             Assert.That(progression.WalkSpeedBp, Is.EqualTo(1100), "Boots (+6 %) and Run (+5 %) stack.");
             Assert.That(progression.WalkSpeedMultiplier, Is.EqualTo(1.11f).Within(0.0001f));
 
-            // Backpack card goes to level 10: 80 + 10 x 30 = 380 ore pieces.
-            Assert.That(progression.GetUpgradeMaxLevel(9), Is.EqualTo(10));
-            Assert.That(progression.GetUpgradeMaxLevel(0), Is.EqualTo(5), "All other cards keep 5 levels.");
-            for (int i = 0; i < 9; i++)
+            // Backpack card goes to level 12: 80 + 12 x 30 = 440 ore pieces.
+            Assert.That(progression.GetUpgradeMaxLevel(9), Is.EqualTo(12));
+            Assert.That(progression.GetUpgradeMaxLevel(0), Is.EqualTo(12), "All cards now have 12 levels (up from 5).");
+            for (int i = 0; i < 11; i++)
             {
                 Assert.That(progression.TryBuyUpgrade(9), Is.True, "Backpack level " + (i + 2) + " must be buyable.");
             }
 
-            Assert.That(progression.GetUpgradeLevel(9), Is.EqualTo(10));
-            Assert.That(progression.BackpackCapacity, Is.EqualTo(380), "Max backpack holds 380 ore pieces after the v2.23 nerf.");
-            Assert.That(progression.GetUpgradePrice(9), Is.EqualTo(-1), "Backpack card is maxed at level 10.");
+            Assert.That(progression.GetUpgradeLevel(9), Is.EqualTo(12));
+            Assert.That(progression.BackpackCapacity, Is.EqualTo(440), "Max backpack holds 440 ore pieces (12 levels).");
+            Assert.That(progression.GetUpgradePrice(9), Is.EqualTo(-1), "Backpack card is maxed at level 12.");
             Assert.That(progression.TryBuyUpgrade(9), Is.False);
 
             // Unique findings give permanent boosts through the artifact mask.
-            Assert.That(progression.PickPowerBp, Is.EqualTo(5000));
+            Assert.That(progression.PickPowerBp, Is.EqualTo(12000));
             progression.SetArtifactMask(1 << 0);
-            Assert.That(progression.PickPowerBp, Is.EqualTo(5800), "Golden pick finding adds +8 % pick power.");
+            Assert.That(progression.PickPowerBp, Is.EqualTo(12800), "Golden pick finding adds +8 % pick power.");
             progression.SetArtifactMask((1 << 0) | (1 << 7));
             Assert.That(progression.XpBonusBp, Is.EqualTo(1000), "Wisdom ingot finding adds +10 % XP.");
         }
@@ -356,13 +356,29 @@ namespace GoldTon.Tests.EditMode
             BalanceConfig balance = CreateBalance();
             var ledger = new GoldLedger();
             var progression = new PlayerProgression(balance, ledger);
-            Assert.That(progression.GetUpgradePrice(0), Is.EqualTo(24), "Pick starts at 24 coins.");
-            Assert.That(progression.GetUpgradePrice(1), Is.EqualTo(84), "Jackhammer starts at 84 coins — the key to hard rock.");
-            Assert.That(progression.GetUpgradePrice(4), Is.EqualTo(360), "Cutter starts at 360 coins for the Heart.");
+            Assert.That(progression.GetUpgradePrice(0), Is.EqualTo(24), "Pick starts at 24 coins — the cheap first upgrade path.");
+            Assert.That(progression.GetUpgradePrice(1), Is.EqualTo(420), "Jackhammer starts at 420 coins (5x the old 84).");
+            Assert.That(progression.GetUpgradePrice(3), Is.EqualTo(900), "Drill starts at 900 coins (over 4x the old 210).");
+            Assert.That(progression.GetUpgradePrice(4), Is.EqualTo(1800), "Cutter starts at 1 800 coins (5x the old 360) for the Heart.");
             Assert.That(progression.GetUpgradePrice(8), Is.EqualTo(60), "Crusher card starts at 60 coins.");
             Assert.That(progression.GetUpgradeLevel(1), Is.EqualTo(0), "The jackhammer is locked until its card is bought.");
 
-            ledger.AddGoldSold(1000000L); // 100 kg of gold -> 100 000 coins, plenty for the whole shop
+            // Tool price ladder: the pick's whole 12-level path is much cheaper than the jackhammer path, which in
+            // turn is cheaper than the drill and the cutter.
+            long pickPath = 0L, jackPath = 0L, drillPath = 0L, cutterPath = 0L;
+            for (int level = 0; level < PlayerProgression.DefaultUpgradeMaxLevel; level++)
+            {
+                pickPath += (long)System.Math.Round(24 * System.Math.Pow(1.35, level));
+                jackPath += (long)System.Math.Round(420 * System.Math.Pow(1.35, level));
+                drillPath += (long)System.Math.Round(900 * System.Math.Pow(1.35, level));
+                cutterPath += (long)System.Math.Round(1800 * System.Math.Pow(1.35, level));
+            }
+
+            Assert.That(pickPath, Is.LessThan(jackPath / 10L), "Maxing the pick is far cheaper than maxing the jackhammer.");
+            Assert.That(jackPath, Is.LessThan(drillPath), "The drill path is more expensive than the jackhammer path.");
+            Assert.That(drillPath, Is.LessThan(cutterPath), "The cutter is the most expensive tool path.");
+
+            ledger.AddGoldSold(40000000L); // 4 000 kg of gold -> 4 000 000 coins, plenty for the whole 168-purchase shop
             long total = 0L;
             int purchases = 0;
             for (int i = 0; i < PlayerProgression.UpgradeCount; i++)
@@ -376,11 +392,11 @@ namespace GoldTon.Tests.EditMode
                 }
             }
 
-            Assert.That(purchases, Is.EqualTo(PlayerProgression.TotalUpgradePurchases), "All 75 upgrades (13 cards x 5 + backpack x 10) can be bought.");
-            Assert.That(total, Is.EqualTo(35025L), "Full upgrade set costs 35 025 coins (x2.0 growth, backpack x1.5, crusher 60 base).");
-            Assert.That(progression.TotalUpgradeLevels, Is.EqualTo(75));
-            Assert.That(progression.BackpackCapacity, Is.EqualTo(380), "Fully upgraded backpack holds 380 ore pieces.");
-            Assert.That(progression.CrusherSpeedMultiplier, Is.EqualTo(2.25f).Within(0.0001f));
+            Assert.That(purchases, Is.EqualTo(PlayerProgression.TotalUpgradePurchases), "All 168 upgrades (14 cards x 12 levels) can be bought.");
+            Assert.That(total, Is.EqualTo(360835L), "Full upgrade set costs 360 835 coins (x1.35 growth, backpack x1.3, 12 levels, steep tool bases).");
+            Assert.That(progression.TotalUpgradeLevels, Is.EqualTo(168));
+            Assert.That(progression.BackpackCapacity, Is.EqualTo(440), "Fully upgraded backpack holds 440 ore pieces.");
+            Assert.That(progression.CrusherSpeedMultiplier, Is.EqualTo(4.0f).Within(0.0001f));
 
             var grid = new GoldTon.World.MountainGrid();
             Debug.Log($"[Economy] totalUpgradeCostCoins={total} mountainGoldDg={grid.InitialGoldDg} ratioKg={(grid.InitialGoldDg / (double)(total * EconomyRules.MoneyCoinDg)):0.00}");

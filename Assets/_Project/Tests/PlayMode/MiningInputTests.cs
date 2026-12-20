@@ -53,11 +53,7 @@ namespace GoldTon.Tests.PlayMode
             InputSystem.Update();
             yield return null;
             MenuView menuView = Object.FindAnyObjectByType<MenuView>();
-            if (menuView != null && menuView.CurrentScreen == MenuScreen.Intro)
-            {
-                menuView.CloseScreen();
-                yield return null;
-            }
+            yield return PlayModeTestUtils.EnterGameplay(menuView, _session);
 
             _walker.LockCursor();
             yield return null;
@@ -211,8 +207,8 @@ namespace GoldTon.Tests.PlayMode
             yield return PressKey(Key.Digit3);
             Assert.That(_session.SelectedTool, Is.EqualTo(ToolId.Pick), "The locked jackhammer cannot be selected yet.");
 
-            // Buy the jackhammer card (84 coins), then Digit 3 selects it.
-            _session.CreditMoney(84L);
+            // Buy the jackhammer card (420 coins in v2.29), then Digit 3 selects it.
+            _session.CreditMoney(420L);
             Assert.That(_session.Progression.TryBuyUpgrade(ToolCatalog.UpgradeCardIndex(ToolId.Jackhammer)), Is.True);
             yield return null;
             Assert.That(_session.IsToolUnlocked(ToolId.Jackhammer), Is.True, "Buying the card unlocks the jackhammer.");

@@ -130,6 +130,8 @@ namespace GoldTon
         private bool _pourActive;
         private float _pourRemaining;
         private float _pourTotal;
+        private int _pourPieces;
+        private long _pourGoldDg;
         private bool _crushActive;
         private int _crushPendingCount;
         private long _crushPendingGoldDg;
@@ -191,6 +193,8 @@ namespace GoldTon
         public event Action BackpackChanged;
         /// <summary>Raised for every dig/explosion strike that puts ore into the backpack (pieces, gold value in dg).</summary>
         public event Action<int, long> OreGained;
+        /// <summary>Raised the instant the backpack load is handed over to the crusher (pieces, gold value in dg).</summary>
+        public event Action<int, long> OreHandedOff;
         public event Action CrushStarted;
         /// <summary>Co-op: another player's crusher started; StageAudio plays a timed loop for this many seconds.</summary>
         public event Action<float> CrushFxStarted;
@@ -221,6 +225,10 @@ namespace GoldTon
         public GoalSystem Goals => _goals;
         public ActiveSkills ActiveSkills => _activeSkills;
         public bool IsMenuOpen { get; private set; }
+        /// <summary>True while the starting main menu (with the live game world behind it) is waiting for «Играть».</summary>
+        public bool FrontEndMenuActive { get; private set; }
+        /// <summary>True when a save file was loaded at startup (used for the main menu's «Продолжить» label).</summary>
+        public bool HasExistingSave { get; private set; }
         // Legacy UI hooks kept as harmless stubs: the mountain world has no buildable equipment or water sluice.
         public bool IsBuildMode => false;
         public bool IsRemoveMode => false;
@@ -363,6 +371,10 @@ namespace GoldTon
         public bool IsChatInputActive => _chatInputActive;
         public void NotifyChatInputActive(bool active) => _chatInputActive = active;
         public float CrusherPourProgress => _pourActive && _pourTotal > 0f ? 1f - Mathf.Clamp01(_pourRemaining / _pourTotal) : 0f;
+        /// <summary>Size of the load currently being poured into the crusher (already removed from the backpack).</summary>
+        public int PourPieces => _pourActive ? _pourPieces : 0;
+        /// <summary>Gold value (dg) of the load currently being poured into the crusher.</summary>
+        public long PourGoldDg => _pourActive ? _pourGoldDg : 0L;
         public float CrusherLevelMultiplier => _progression != null ? _progression.CrusherSpeedMultiplier : 1f;
         public long ShippedGoldDg => _shippedGoldDg;
         public int FullTrucks => (int)Math.Min(GoalSystem.FinaleTrucks, _shippedGoldDg / GoalSystem.TruckGoldDg);
@@ -1689,8 +1701,10 @@ namespace GoldTon
         }
 
         /// <summary>
-        /// v2.23: the player starts pouring the backpack into the crusher hopper. Movement is locked while the basket
-        /// fills (see PlayerTools), then crushing starts automatically and the player may walk away while it works.
+        /// v2.29: the player hands the whole backpack load to the crusher hopper. The load leaves the backpack
+        /// IMMEDIATELY (the HUD backpack empties on the same frame), a visible handoff plays (first-person scooping
+        /// hands + glowing ore chunks flying into the hopper) while movement is locked, then crushing starts
+        /// automatically and the player may walk away while it works.
         /// </summary>
         public bool TryStartPouring()
         {
@@ -1699,10 +1713,33 @@ namespace GoldTon
                 return false;
             }
 
+            int pieces = _backpackCount;
+            long gold = _backpackGoldDg;
+            _pourPieces = pieces;
+            _pourGoldDg = gold;
+            _backpackCount = 0;
+            _backpackGoldDg = 0L;
             _pourActive = true;
-            _pourTotal = Mathf.Max(0.5f, _backpackCount * 0.02f);
+            // Short, readable handoff: 0.8 s for a tiny load up to 2 s for a full high-level backpack.
+            _pourTotal = Mathf.Clamp(0.65f + (pieces * 0.006f), 0.8f, 2.0f);
             _pourRemaining = _pourTotal;
+            // Launch the visible ore chunks ~1 m in front of the camera so they never block the view like a
+            // giant cube spawning right at the near plane; they then arc up and into the hopper mouth.
+            Vector3 pourOrigin;
+            if (_playerCamera != null)
+            {
+                Transform cam = _playerCamera.transform;
+                pourOrigin = cam.position + (cam.forward * 0.95f) + (cam.right * 0.2f) - (cam.up * 0.28f);
+            }
+            else
+            {
+                pourOrigin = (_walker != null ? _walker.transform.position + (Vector3.up * 1.1f) + (Vector3.forward * 0.6f)
+                    : _crusherPosition + (Vector3.up * 1.2f) + (Vector3.forward * 0.8f));
+            }
+
+            _yard?.PlayPour(_pourTotal, pourOrigin, pieces);
             BackpackChanged?.Invoke();
+            OreHandedOff?.Invoke(pieces, gold);
             return true;
         }
 
@@ -1724,15 +1761,22 @@ namespace GoldTon
                 return false;
             }
 
-            BeginCrushingBatch();
+            int pieces = _backpackCount;
+            long gold = _backpackGoldDg;
+            // v2.29: ore leaves the backpack at handoff, never at the end of crushing.
+            _backpackCount = 0;
+            _backpackGoldDg = 0L;
+            BeginCrushingBatch(pieces, gold);
+            BackpackChanged?.Invoke();
+            OreHandedOff?.Invoke(pieces, gold);
             return true;
         }
 
-        private void BeginCrushingBatch()
+        private void BeginCrushingBatch(int pieces, long goldDg)
         {
             _crushActive = true;
-            _crushPendingCount = _backpackCount;
-            _crushPendingGoldDg = _backpackGoldDg;
+            _crushPendingCount = Mathf.Max(0, pieces);
+            _crushPendingGoldDg = Math.Max(0L, goldDg);
             _crushTotal = CalculateCrusherSeconds(_crushPendingCount);
             _crushRemaining = _crushTotal;
             _yard?.PlayCrush(_crushTotal);
@@ -1794,10 +1838,10 @@ namespace GoldTon
             _crushActive = false;
             _crushRemaining = 0f;
             _yard?.StopCrush();
-            int crushedPieces = Mathf.Min(_backpackCount, _crushPendingCount);
-            long crushedGold = Math.Min(_backpackGoldDg, _crushPendingGoldDg);
-            _backpackCount = Mathf.Max(0, _backpackCount - crushedPieces);
-            _backpackGoldDg = Math.Max(0L, _backpackGoldDg - crushedGold);
+            // v2.29: the batch was already removed from the backpack when it was handed to the crusher; the
+            // player may even have mined a new load while this one was being processed.
+            int crushedPieces = _crushPendingCount;
+            long crushedGold = _crushPendingGoldDg;
             _crushPendingCount = 0;
             _crushPendingGoldDg = 0L;
             _crushTotal = 0f;
@@ -1908,14 +1952,29 @@ namespace GoldTon
 
         // ------------------------------------------------------------------ Intro film & coach-mark tips
 
-        private void BeginIntroFilm()
+        /// <summary>
+        /// v2.29: called by the main menu's «Играть» / «Продолжить» button. Clears the front-end state and starts the
+        /// intro film on a fresh profile; returns true when the intro film was started (MenuView switches to Intro).
+        /// </summary>
+        public bool StartFromMainMenu()
+        {
+            FrontEndMenuActive = false;
+            if (_introSeen)
+            {
+                return false;
+            }
+
+            return BeginIntroFilm();
+        }
+
+        private bool BeginIntroFilm()
         {
             _introSeen = false;
             _tutorialStep = 0;
             if (_village == null || _playerCamera == null)
             {
                 _introSeen = true;
-                return;
+                return false;
             }
 
             _introFilmActive = true;
@@ -1926,6 +1985,7 @@ namespace GoldTon
             // Live multi-shot camera fly-through of the village film set (dry well, waiting villagers, face close-up).
             _village.BeginIntroShot(_playerCamera);
             IntroFilmStarted?.Invoke();
+            return true;
         }
 
         /// <summary>Called when the intro film ends or is skipped: returns the camera to the player and shows the first tip.</summary>
@@ -2060,6 +2120,10 @@ namespace GoldTon
             _pourActive = false;
             _pourRemaining = 0f;
             _pourTotal = 0f;
+            _pourPieces = 0;
+            _pourGoldDg = 0L;
+            _yard?.StopPour();
+            _yard?.StopCrush();
             if (_walker != null)
             {
                 // The player may have been standing inside the mountain (Heart chamber): put them back at the camp.
@@ -2723,6 +2787,11 @@ namespace GoldTon
             }
 
             bool saved = _saveStore.Save(BuildSaveData());
+            if (saved)
+            {
+                HasExistingSave = true;
+            }
+
             if (saved && showIndicator)
             {
                 float now = Time.unscaledTime;
@@ -2940,6 +3009,8 @@ namespace GoldTon
             _pourActive = false;
             _pourRemaining = 0f;
             _pourTotal = 0f;
+            _pourPieces = 0;
+            _pourGoldDg = 0L;
             _pendingBackpackOverflowToast = null;
             _introFilmActive = false;
             _shippedGoldDg = Math.Max(0L, data.shippedGoldDg);
@@ -3119,6 +3190,8 @@ namespace GoldTon
             _pourActive = false;
             _pourRemaining = 0f;
             _pourTotal = 0f;
+            _pourPieces = 0;
+            _pourGoldDg = 0L;
             return true;
         }
 
@@ -3143,6 +3216,8 @@ namespace GoldTon
             _pourActive = false;
             _pourRemaining = 0f;
             _pourTotal = 0f;
+            _pourPieces = 0;
+            _pourGoldDg = 0L;
             BackpackChanged?.Invoke();
 
             // A joining client spawns next to the host (not inside them): host faces the mountain, clients stand a
@@ -3454,6 +3529,9 @@ namespace GoldTon
             string[] startupArgs = Environment.GetCommandLineArgs();
             bool qaCoopHost = Array.IndexOf(startupArgs, "-coopHost") >= 0;
             bool qaCoopJoin = Array.IndexOf(startupArgs, "-coopJoin") >= 0;
+            // v2.29: a normal launch opens on the main menu with the game world visible behind it. QA flags that
+            // jump straight into a specific mode skip the main menu, just like -skipIntro did before.
+            FrontEndMenuActive = ShouldShowMainMenu(startupArgs);
             _saveStore = qaCoopHost ? new SaveStore(null, "save_coop") : new SaveStore();
             _coopHostProfile = qaCoopHost;
 
@@ -3464,6 +3542,7 @@ namespace GoldTon
             if (!qaCoopJoin)
             {
                 startupLoad = _saveStore.Load();
+                HasExistingSave = startupLoad.Loaded && startupLoad.Data != null;
                 if (startupLoad.Loaded && startupLoad.Data != null)
                 {
                     startupSeed = startupLoad.Data.mountainSeed;
@@ -3535,6 +3614,30 @@ namespace GoldTon
             {
                 LoadSavedGame(startupLoad, startupGrid);
             }
+        }
+
+        /// <summary>QA / quick-start flags skip the starting main menu so screenshots and tests land straight in the world.</summary>
+        private static bool ShouldShowMainMenu(string[] args)
+        {
+            if (args == null)
+            {
+                return true;
+            }
+
+            string[] skipFlags =
+            {
+                "-skipIntro", "-finalScreen", "-qaGod", "-qaFilmIntro", "-coopHost", "-coopJoin",
+                "-qaVillageFilm", "-qaWater", "-qaGodFigure", "-qaConvoy", "-qaTruck"
+            };
+            for (int i = 0; i < skipFlags.Length; i++)
+            {
+                if (Array.IndexOf(args, skipFlags[i]) >= 0)
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         /// <summary>Optional QA flag `-qaSeed N`: forces a reproducible mountain seed for screenshots / manual checks.</summary>
@@ -3661,6 +3764,11 @@ namespace GoldTon
                 _introSeen = true;
                 _tutorialStep = 4;
             }
+            else if (FrontEndMenuActive)
+            {
+                // v2.29: the starting main menu is shown first; the intro film (on a new game) starts only after
+                // the player presses «Играть» (MenuView -> StartFromMainMenu).
+            }
             else if (!_introSeen)
             {
                 BeginIntroFilm();
@@ -3705,6 +3813,16 @@ namespace GoldTon
             {
                 _qaAllTools = true;
                 ToolUnlockChanged?.Invoke();
+            }
+
+            // QA / screenshot helper: -qaBackpack N fills the backpack with N ore pieces before the first frame.
+            int qaBackpackIndex = Array.IndexOf(args, "-qaBackpack");
+            if (qaBackpackIndex >= 0 && qaBackpackIndex + 1 < args.Length
+                && int.TryParse(args[qaBackpackIndex + 1], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int qaBackpackPieces)
+                && qaBackpackPieces > 0)
+            {
+                QaAddOre(qaBackpackPieces, qaBackpackPieces * 10L);
+                ProgressChanged?.Invoke();
             }
 
             if (Array.IndexOf(args, "-qaCrowns") >= 0 && _progression != null)
@@ -3873,9 +3991,14 @@ namespace GoldTon
                         _pourActive = false;
                         _pourRemaining = 0f;
                         _pourTotal = 0f;
-                        if (_backpackCount > 0)
+                        int pouredPieces = _pourPieces;
+                        long pouredGold = _pourGoldDg;
+                        _pourPieces = 0;
+                        _pourGoldDg = 0L;
+                        _yard?.StopPour();
+                        if (pouredPieces > 0)
                         {
-                            BeginCrushingBatch();
+                            BeginCrushingBatch(pouredPieces, pouredGold);
                         }
                     }
                 }

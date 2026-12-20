@@ -65,14 +65,6 @@
                     <ui:VisualElement name="xp-fill" class="xp-fill" picking-mode="Ignore" />
                 </ui:VisualElement>
             </ui:VisualElement>
-            <ui:VisualElement name="backpack-row" class="backpack-row" picking-mode="Ignore">
-                <ui:Label name="backpack-text" text="РЮКЗАК 0 / 80" class="backpack-text" picking-mode="Ignore" />
-                <ui:VisualElement name="backpack-track" class="backpack-track" picking-mode="Ignore">
-                    <ui:VisualElement name="backpack-fill" class="backpack-fill" picking-mode="Ignore" />
-                </ui:VisualElement>
-            </ui:VisualElement>
-            <!-- Floating «+N руды · +X г» feedback right under the backpack -->
-            <ui:Label name="ore-popup" text="" class="ore-popup" picking-mode="Ignore" />
         </ui:VisualElement>
 
         <!-- Center: crosshair, ring, hand -->
@@ -101,6 +93,29 @@
 
         <!-- Bottom-center: 6 tool slots -->
         <ui:VisualElement name="slots" class="slots" picking-mode="Ignore" />
+
+        <!-- Bottom-center above the tools: prominent backpack (what the ore in it is for, how full it is) -->
+        <ui:VisualElement name="backpack-row" class="backpack-panel" picking-mode="Ignore">
+            <ui:VisualElement name="backpack-badge" class="backpack-badge" picking-mode="Ignore">
+                <ui:VisualElement name="backpack-icon" class="backpack-icon" picking-mode="Ignore" />
+            </ui:VisualElement>
+            <ui:VisualElement name="backpack-body" class="backpack-body" picking-mode="Ignore">
+                <ui:VisualElement name="backpack-head" class="backpack-head" picking-mode="Ignore">
+                    <ui:Label name="backpack-title" text="РЮКЗАК" class="backpack-title" picking-mode="Ignore" />
+                    <ui:Label name="backpack-hint" text="руда для дробилки" class="backpack-hint" picking-mode="Ignore" />
+                    <ui:Label name="backpack-text" text="0 / 80" class="backpack-text" picking-mode="Ignore" />
+                </ui:VisualElement>
+                <ui:VisualElement name="backpack-track" class="backpack-track" picking-mode="Ignore">
+                    <ui:VisualElement name="backpack-fill" class="backpack-fill" picking-mode="Ignore" />
+                </ui:VisualElement>
+                <ui:VisualElement name="backpack-foot" class="backpack-foot" picking-mode="Ignore">
+                    <ui:Label name="backpack-state" text="Пусто — копайте породу" class="backpack-state" picking-mode="Ignore" />
+                    <ui:Label name="backpack-gold" text="0,000 кг" class="backpack-gold" picking-mode="Ignore" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+            <!-- Floating feedback (ore gained / handed to crusher / sold) right above the backpack -->
+            <ui:Label name="ore-popup" text="" class="ore-popup" picking-mode="Ignore" />
+        </ui:VisualElement>
 
         <!-- Bottom-left: contextual hint -->
         <ui:Label name="context-hint" text="" class="context-hint" picking-mode="Ignore" />

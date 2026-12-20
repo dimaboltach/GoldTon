@@ -411,7 +411,9 @@ namespace GoldTon.Audio
                 // Hail: icy pellets loop, no rain bed.
                 hailTarget = weather.HailIntensity * 0.26f;
                 // Clear: birds chirping; Cloudy: a few birds + soft wind; other weather has no birds.
-                birdsTarget = (kind == WeatherKind.Clear ? 0.58f : kind == WeatherKind.Cloudy ? 0.20f : 0f) * (1f - (0.30f * weather.Cloudiness));
+                // v2.29: birds sleep at night — no bird ambience after dusk or before dawn.
+                birdsTarget = weather.IsNight ? 0f
+                    : (kind == WeatherKind.Clear ? 0.58f : kind == WeatherKind.Cloudy ? 0.20f : 0f) * (1f - (0.30f * weather.Cloudiness));
                 // Snow (v2.22): its own howling blizzard loop — never the rain clip, never the old plain wind bed.
                 blizzardTarget = weather.SnowIntensity * 0.44f;
                 // Cloudy / storm keep a quiet wind bed; clear has none.

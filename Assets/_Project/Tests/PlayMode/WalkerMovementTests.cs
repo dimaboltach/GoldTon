@@ -44,11 +44,7 @@ namespace GoldTon.Tests.PlayMode
             InputSystem.Update();
             yield return null;
             MenuView menuView = Object.FindAnyObjectByType<MenuView>();
-            if (menuView != null && menuView.CurrentScreen == MenuScreen.Intro)
-            {
-                menuView.CloseScreen();
-                yield return null;
-            }
+            yield return PlayModeTestUtils.EnterGameplay(menuView, _session);
 
             _walker.LockCursor();
             // Flat open meadow south of the big mountain, facing east (+X): free path with no colliders around.

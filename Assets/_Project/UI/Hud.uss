@@ -1360,35 +1360,94 @@
 .crown-hint { margin-top: 10px; padding: 8px 12px 8px 12px; border-radius: 12px; background-color: rgba(233, 193, 108, 0.08); border-width: 1px; border-color: rgba(233, 193, 108, 0.22); }
 .crown-hint-text { font-size: 12px; color: rgba(242, 233, 212, 0.78); white-space: normal; }
 
-/* ---------- Backpack (ore carried from the mountain to the crusher) ---------- */
-.backpack-row { margin-top: 10px; }
-.backpack-text { font-size: 11px; -unity-font-style: bold; letter-spacing: 0.4px; color: rgba(242, 233, 212, 0.74); }
-.backpack-track { height: 6px; margin-top: 5px; border-radius: 3px; background-color: rgba(242, 233, 212, 0.12); overflow: hidden; }
-.backpack-fill { height: 100%; width: 0%; background-color: #9fd0c8; border-radius: 3px; }
-.backpack-row.is-busy .backpack-fill { background-color: #f3d48c; }
-.backpack-row.is-full .backpack-fill { background-color: #f0b55c; }
-.backpack-row.is-full .backpack-text { color: #f0b55c; }
+/* ---------- v2.29: prominent backpack bar right above the tool slots ---------- */
+.backpack-panel {
+    position: absolute;
+    left: 50%;
+    bottom: 156px;
+    width: 466px;
+    margin-left: -233px;
+    padding-top: 9px;
+    padding-bottom: 9px;
+    padding-left: 10px;
+    padding-right: 15px;
+    flex-direction: row;
+    align-items: center;
+    border-radius: 20px;
+    background-color: rgba(19, 22, 16, 0.94);
+    border-width: 1px;
+    border-color: rgba(233, 193, 108, 0.58);
+}
+.backpack-panel.is-empty { border-color: rgba(233, 193, 108, 0.34); }
+.backpack-badge {
+    width: 54px;
+    height: 54px;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    margin-right: 13px;
+    border-radius: 16px;
+    background-color: rgba(233, 193, 108, 0.15);
+    border-width: 1px;
+    border-color: rgba(233, 193, 108, 0.46);
+}
+.backpack-icon {
+    width: 34px;
+    height: 34px;
+    background-image: url("Icons/icon-backpack.png");
+    -unity-background-scale-mode: scale-to-fit;
+    -unity-background-image-tint-color: #f3d48c;
+}
+.backpack-body { flex-grow: 1; flex-shrink: 1; min-width: 0; }
+.backpack-head { flex-direction: row; align-items: center; }
+.backpack-title { font-size: 13px; -unity-font-style: bold; letter-spacing: 1.5px; color: #f3d48c; }
+.backpack-hint { flex-grow: 1; margin-left: 9px; font-size: 12px; color: rgba(242, 233, 212, 0.56); }
+.backpack-text { font-size: 23px; -unity-font-style: bold; color: #fff3d6; }
+.backpack-track {
+    height: 9px;
+    margin-top: 4px;
+    border-radius: 5px;
+    background-color: rgba(242, 233, 212, 0.13);
+    border-width: 1px;
+    border-color: rgba(236, 226, 202, 0.10);
+    overflow: hidden;
+}
+.backpack-fill { height: 100%; width: 0%; background-color: #f3d48c; border-radius: 5px; }
+.backpack-foot { flex-direction: row; align-items: center; justify-content: space-between; margin-top: 4px; }
+.backpack-state { font-size: 12px; -unity-font-style: bold; color: rgba(242, 233, 212, 0.8); white-space: nowrap; }
+.backpack-gold { margin-left: 10px; font-size: 12.5px; -unity-font-style: bold; color: #f3d48c; white-space: nowrap; }
+.backpack-panel.is-empty .backpack-fill { background-color: rgba(243, 212, 140, 0.28); }
+.backpack-panel.is-empty .backpack-badge { background-color: rgba(233, 193, 108, 0.08); border-color: rgba(233, 193, 108, 0.28); }
+.backpack-panel.is-empty .backpack-icon { -unity-background-image-tint-color: rgba(243, 212, 140, 0.7); }
+.backpack-panel.is-busy { border-color: rgba(243, 212, 140, 0.86); background-color: rgba(29, 28, 18, 0.96); }
+.backpack-panel.is-busy .backpack-fill { background-color: #f5c35a; }
+.backpack-panel.is-busy .backpack-badge { background-color: rgba(233, 193, 108, 0.28); border-color: #f3d48c; }
+.backpack-panel.is-pouring .backpack-state, .backpack-panel.is-pouring .backpack-title { color: #ffe19a; }
+.backpack-panel.is-full { border-color: #f0b55c; }
+.backpack-panel.is-full .backpack-fill { background-color: #f0b55c; }
+.backpack-panel.is-full .backpack-text, .backpack-panel.is-full .backpack-state { color: #f0b55c; }
 
 /* ==========================================================================
    v2.5–2.6: floating ore feedback, crown cards, intro cards, God, epilogue
    ========================================================================== */
 
-/* Floating «+N руды · +X г» right under the backpack panel. */
+/* Floating feedback (ore gained / handed to crusher / sold) right above the backpack panel. */
 .ore-popup {
     position: absolute;
-    right: 0;
-    top: 100%;
-    margin-top: 8px;
+    left: 53px;
+    bottom: 100%;
+    width: 360px;
+    margin-bottom: 9px;
     padding: 6px 12px 6px 12px;
     border-radius: 11px;
-    background-color: rgba(18, 22, 17, 0.9);
+    background-color: rgba(18, 22, 17, 0.94);
     border-width: 1px;
-    border-color: rgba(159, 208, 200, 0.45);
+    border-color: rgba(243, 212, 140, 0.48);
     font-size: 15px;
     -unity-font-style: bold;
-    color: #c7e8df;
+    color: #f5dfae;
     white-space: nowrap;
-    -unity-text-align: middle-right;
+    -unity-text-align: middle-center;
     display: none;
     opacity: 0;
     transition-property: opacity, translate;
@@ -1504,9 +1563,10 @@
     border-color: rgba(233, 193, 108, 0.55);
     display: none;
 }
-.coach-tip--pick { left: 50%; margin-left: -235px; bottom: 184px; }
-.coach-tip--keys { right: 36px; bottom: 246px; }
-.coach-tip--backpack, .coach-tip--money { right: 36px; top: 252px; }
+.coach-tip--pick { left: 50%; margin-left: -235px; bottom: 320px; }
+.coach-tip--keys { right: 36px; bottom: 214px; }
+.coach-tip--money { right: 36px; top: 196px; }
+.coach-tip--backpack { left: 50%; margin-left: -180px; bottom: 244px; }
 .coach-arrow {
     position: absolute;
     left: 50%;
@@ -1518,7 +1578,7 @@
     color: #f3d48c;
     -unity-text-align: middle-center;
 }
-.coach-tip--backpack .coach-arrow, .coach-tip--money .coach-arrow { bottom: auto; top: -21px; }
+.coach-tip--money .coach-arrow { bottom: auto; top: -21px; }
 .coach-text { font-size: 15px; -unity-font-style: bold; color: #f2e9d4; white-space: normal; -unity-text-align: middle-center; }
 .coach-hint { flex-direction: row; align-items: center; margin-top: 8px; }
 .coach-keycap { height: 22px; font-size: 11px; margin-right: 8px; padding-left: 6px; padding-right: 6px; }
@@ -2007,3 +2067,129 @@
 /* Shop header: coins chip + per-piece dynamite purchase */
 .shop-head-right { flex-direction: row; align-items: center; }
 .dyn-buy-btn { margin-left: 10px; height: 36px; font-size: 13px; }
+
+/* ==========================================================================
+   v2.29: main menu with the live game world behind it — tabs Музыка / Управление / Сеть
+   ========================================================================== */
+.main-menu-layer {
+    background-color: rgba(6, 9, 7, 0.30);
+    align-items: center;
+    justify-content: center;
+}
+
+.main-menu-root {
+    flex-direction: row;
+    align-items: stretch;
+    width: 1500px;
+}
+
+.main-menu-brand {
+    width: 590px;
+    padding-top: 42px;
+    padding-bottom: 30px;
+    padding-left: 40px;
+    padding-right: 40px;
+    border-radius: 26px;
+    background-color: rgba(15, 18, 13, 0.93);
+    border-width: 1px;
+    border-color: rgba(233, 193, 108, 0.42);
+}
+
+.main-menu-eyebrow {
+    font-size: 13.5px;
+    -unity-font-style: bold;
+    letter-spacing: 3px;
+    color: #e9c16c;
+}
+
+.main-menu-title {
+    margin-top: 16px;
+    font-size: 62px;
+    -unity-font-style: bold;
+    letter-spacing: 2px;
+    color: #f6d488;
+    white-space: normal;
+}
+
+.main-menu-lead {
+    margin-top: 16px;
+    font-size: 18px;
+    color: rgba(242, 233, 212, 0.88);
+    white-space: normal;
+}
+
+.main-menu-chips { margin-top: 22px; flex-direction: column; }
+
+.main-menu-chip {
+    margin-bottom: 9px;
+    padding: 10px 14px 10px 14px;
+    border-radius: 14px;
+    background-color: rgba(242, 233, 212, 0.045);
+    border-width: 1px;
+    border-color: rgba(236, 226, 202, 0.12);
+}
+
+.main-menu-chip-title { font-size: 15px; -unity-font-style: bold; color: #f3d48c; }
+.main-menu-chip-sub { margin-top: 2px; font-size: 12.5px; color: rgba(242, 233, 212, 0.62); }
+
+.main-menu-actions { margin-top: auto; padding-top: 20px; }
+.main-menu-btn { width: 100%; margin-top: 10px; }
+.main-menu-confirm { margin-top: 12px; }
+.main-menu-version { margin-top: 16px; font-size: 12.5px; color: rgba(242, 233, 212, 0.42); }
+
+.main-menu-side {
+    width: 880px;
+    margin-left: 24px;
+    padding-top: 26px;
+    padding-bottom: 20px;
+    padding-left: 32px;
+    padding-right: 32px;
+    border-radius: 26px;
+    background-color: rgba(17, 21, 15, 0.94);
+    border-width: 1px;
+    border-color: rgba(233, 193, 108, 0.32);
+}
+
+.main-menu-side-head { flex-direction: column; }
+.main-menu-kicker { font-size: 12px; -unity-font-style: bold; letter-spacing: 2px; color: #e9c16c; }
+.main-menu-side-title { margin-top: 4px; font-size: 25px; -unity-font-style: bold; color: #f2e9d4; }
+
+.main-menu-tabs { margin-top: 16px; margin-bottom: 12px; }
+.main-menu-tabs .tab { height: 44px; padding-left: 26px; padding-right: 26px; font-size: 17px; }
+
+.main-menu-tab-content { min-height: 560px; }
+
+.main-menu-tab-desc {
+    margin-bottom: 10px;
+    font-size: 14px;
+    color: rgba(242, 233, 212, 0.62);
+    white-space: normal;
+}
+
+.menu-section-title.first { margin-top: 2px; }
+
+.main-menu-note {
+    margin-top: 26px;
+    padding: 14px 16px 14px 16px;
+    border-radius: 16px;
+    background-color: rgba(233, 193, 108, 0.07);
+    border-width: 1px;
+    border-color: rgba(233, 193, 108, 0.24);
+}
+
+.main-menu-note-title { font-size: 12px; -unity-font-style: bold; letter-spacing: 1.5px; color: #e9c16c; }
+.main-menu-note-text { margin-top: 5px; font-size: 14.5px; color: rgba(242, 233, 212, 0.82); white-space: normal; }
+
+.controls-grid { flex-direction: row; flex-wrap: wrap; align-content: flex-start; }
+.controls-row {
+    width: 398px;
+    min-height: 27px;
+    margin-bottom: 3px;
+    margin-right: 8px;
+    flex-direction: row;
+    align-items: center;
+}
+.controls-key { width: 112px; flex-shrink: 0; font-size: 13.5px; -unity-font-style: bold; color: #f3d48c; }
+.controls-text { flex-grow: 1; flex-shrink: 1; font-size: 13px; color: rgba(242, 233, 212, 0.78); white-space: normal; }
+
+.main-menu-foot { margin-top: 12px; font-size: 12.5px; color: rgba(242, 233, 212, 0.42); }
