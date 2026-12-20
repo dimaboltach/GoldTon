@@ -33,9 +33,9 @@ namespace GoldTon.UI
 
     /// <summary>
     /// Full-screen menus transferred from the approved final HTML prototype (UI Toolkit):
-    /// merchant shop (upgrades, E at the camp merchant), K (skill tree), Esc (pause/settings),
-    /// quests/almanac/network and the final screen. The shop is the only place upgrades are sold;
-    /// Tab no longer opens it from anywhere. Opens on Input System callbacks, pauses the world where
+    /// merchant shop (upgrades, E at the camp merchant), Tab (skill tree), Esc (pause/settings),
+    /// quests/almanac/network and the final screen. The shop is the only place upgrades are sold and opens
+    /// only at the merchant; Tab opens the skill tree. Opens on Input System callbacks, pauses the world where
     /// needed (timeScale 0, cursor released), supports keyboard navigation and pointer clicks, and
     /// renders only on state changes.
     /// </summary>
@@ -44,7 +44,7 @@ namespace GoldTon.UI
     {
         private const int FinalButtonCount = 3;
         private const int MenuTabCount = 3;
-        private const string MenuVersion = "v2.31";
+        private const string MenuVersion = "v2.32";
         private static readonly string[] MenuTabNames = { "Музыка", "Управление", "Сеть" };
 
         private static readonly string[] CardIconClasses = { "card-icon--gold", "card-icon--bucket", "card-icon--spade", "card-icon--mine", "card-icon--stack" };
@@ -66,7 +66,6 @@ namespace GoldTon.UI
 
         private UIDocument _document;
         private VisualElement _overlayRoot;
-        private InputAction _inventoryAction;
         private InputAction _skillsAction;
         private InputAction _buildAction;
         private InputAction _questsAction;
@@ -439,8 +438,8 @@ namespace GoldTon.UI
 
         private void BuildActions()
         {
-            _inventoryAction = new InputAction("Inventory", InputActionType.Button, "<Keyboard>/tab");
-            _skillsAction = new InputAction("Skills", InputActionType.Button, "<Keyboard>/k");
+            // v2.32: Tab opens the skill tree (the shop stays on E at the camp merchant only).
+            _skillsAction = new InputAction("Skills", InputActionType.Button, "<Keyboard>/tab");
             _buildAction = new InputAction("BuildMenu", InputActionType.Button, "<Keyboard>/b");
             _questsAction = new InputAction("Quests", InputActionType.Button, "<Keyboard>/j");
             _almanacAction = new InputAction("Almanac", InputActionType.Button, "<Keyboard>/h");
@@ -459,7 +458,6 @@ namespace GoldTon.UI
             _rightAction.AddBinding("<Keyboard>/d");
             _resetAction = new InputAction("MenuReset", InputActionType.Button, "<Keyboard>/r");
 
-            _inventoryAction.performed += OnInventoryPerformed;
             _skillsAction.performed += OnSkillsPerformed;
             _buildAction.performed += OnBuildPerformed;
             _questsAction.performed += OnQuestsPerformed;
@@ -476,7 +474,6 @@ namespace GoldTon.UI
 
         private void EnableActions()
         {
-            _inventoryAction?.Enable();
             _skillsAction?.Enable();
             _buildAction?.Enable();
             _questsAction?.Enable();
@@ -493,7 +490,6 @@ namespace GoldTon.UI
 
         private void DisableActions()
         {
-            _inventoryAction?.Disable();
             _skillsAction?.Disable();
             _buildAction?.Disable();
             _questsAction?.Disable();
@@ -510,7 +506,6 @@ namespace GoldTon.UI
 
         private void DisposeActions()
         {
-            _inventoryAction?.Dispose();
             _skillsAction?.Dispose();
             _buildAction?.Dispose();
             _questsAction?.Dispose();
@@ -572,7 +567,7 @@ namespace GoldTon.UI
             _session.NotifyMenuOpen(true);
             _session.Walker?.UnlockCursor();
             // Only the main / Esc pause menu, quests, almanac, network and the final screen stop the world. The
-            // merchant shop, K, the style pavilion and the intro film keep the world (and active-skill timers)
+            // merchant shop, Tab skills, the style pavilion and the intro film keep the world (and active-skill timers)
             // running while the menu is open; player input stays blocked through IsMenuOpen and the released cursor.
             Time.timeScale = PausesWorld(screen) ? 0f : 1f;
 
@@ -786,25 +781,6 @@ namespace GoldTon.UI
 
             FocusController focus = _overlayRoot.focusController;
             return focus != null && focus.focusedElement is TextField;
-        }
-
-        private void OnInventoryPerformed(InputAction.CallbackContext context)
-        {
-            if (IsChatTyping)
-            {
-                return;
-            }
-
-            if (CurrentScreen == MenuScreen.Inventory)
-            {
-                CloseScreen();
-            }
-            else if (CurrentScreen == MenuScreen.None)
-            {
-                // Upgrades are sold only by the camp merchant (E). Tab no longer opens the shop remotely:
-                // it just reminds the player where to go.
-                _session?.NotifyShopOnlyHint();
-            }
         }
 
         private void OnSkillsPerformed(InputAction.CallbackContext context)
@@ -1829,7 +1805,7 @@ namespace GoldTon.UI
             return block;
         }
 
-        // ------------------------------------------------------------------ K: Skills
+        // ------------------------------------------------------------------ Tab: Skills
 
         private VisualElement BuildSkillsScreen()
         {
@@ -2496,7 +2472,7 @@ namespace GoldTon.UI
             AddControlHint(grid, "E", "дробилка · торговец · стилист");
             AddControlHint(grid, "G · L", "поставить факел · лестницу");
             AddControlHint(grid, "Q · F · R", "активные венцы");
-            AddControlHint(grid, "K · J", "навыки · задания");
+            AddControlHint(grid, "Tab · J", "навыки · задания");
             AddControlHint(grid, "Enter", "чат в кооперативе");
             AddControlHint(grid, "Esc", "меню и пауза");
             content.Add(grid);
@@ -2977,7 +2953,7 @@ namespace GoldTon.UI
             content.Add(Lbl("БОГ", "almanac-section"));
             content.Add(Lbl("• Вскроешь Сердце горы — Бог проснётся и один раз восстановит гору целиком: породу, жилы, кристаллы, пещеры, Сердце и самородки. Прогресс, инструменты и деньги остаются.\n• После эпилога нажми «Играть ещё» — Бог восстановит гору ещё раз, и можно копать дальше без целей.", "almanac-p"));
             content.Add(Lbl("УПРАВЛЕНИЕ", "almanac-section"));
-            content.Add(Lbl("WASD — идти (у лестницы W — карабкаться вверх, S — спускаться) · ПРОБЕЛ — прыжок (в воздухе сохраняется инерция) · CTRL / C — присесть\nЛКМ — удар / подобрать · ПКМ — замах кирки (держать до кольца, отпустить — удар)\n1–6 или колесо мыши — инструменты · E — дробилка / торговец · G — факел · L — лестница · Q / F / R — венцы · K — навыки · J — задания · H — справочник · ENTER — чат в коопе · ESC — меню («Вернуться на старт», если застрял)", "almanac-p"));
+            content.Add(Lbl("WASD — идти (у лестницы W — карабкаться вверх, S — спускаться) · ПРОБЕЛ — прыжок (в воздухе сохраняется инерция) · CTRL / C — присесть\nЛКМ — удар / подобрать · ПКМ — замах кирки (держать до кольца, отпустить — удар)\n1–6 или колесо мыши — инструменты · E — дробилка / торговец · G — факел · L — лестница · Q / F / R — венцы · TAB — навыки · J — задания · H — справочник · ENTER — чат в коопе · ESC — меню («Вернуться на старт», если застрял)", "almanac-p"));
         }
 
         // ------------------------------------------------------------------ Intro: story cards

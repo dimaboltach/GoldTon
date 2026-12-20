@@ -99,7 +99,6 @@ namespace GoldTon
         };
         private int _merchantTalkIndex;
         private float _shopOpenDelay;
-        private float _shopHintCooldown;
         private string _merchantPhraseText = string.Empty;
         private float _merchantPhraseTimer;
         private static readonly string[] MerchantPhrases =
@@ -108,7 +107,7 @@ namespace GoldTon
             "Кирка, отбойник, динамит — всё есть. Выбирай, что по карману!",
             "Золото — на дробилку, монеты — мне. Так и живём!",
             "Поглубже копать — покрепче порода. Улучшай инструмент!",
-            "Загляни в «Навыки» (K): венцы Q, F и R — сила шахтёра.",
+            "Загляни в «Навыки» (Tab): венцы Q, F и R — сила шахтёра.",
             "Заходи ещё, старатель! Лавка всегда открыта."
         };
         private bool _introFilmActive;
@@ -529,7 +528,7 @@ namespace GoldTon
 
         /// <summary>
         /// Player pressed E at the merchant: he waves, says the next shop phrase (toast) and the shop / upgrades screen
-        /// is requested. Upgrades are sold only here; Tab no longer opens the shop remotely.
+        /// is requested. Upgrades are sold only here; Tab opens the skill tree instead.
         /// </summary>
         public void TalkToMerchant()
         {
@@ -568,18 +567,6 @@ namespace GoldTon
             _stylePhraseText = phrase;
             _stylePhraseTimer = 6.0f;
             StyleRequested?.Invoke();
-        }
-
-        /// <summary>Pressed Tab outside the merchant: reminds the player that upgrades are sold only in the camp shop.</summary>
-        public void NotifyShopOnlyHint()
-        {
-            if (_shopHintCooldown > 0f)
-            {
-                return;
-            }
-
-            _shopHintCooldown = 2.5f;
-            ToastRequested?.Invoke("Улучшения продаются только в лавке торговца в лагере — подойди и нажми E", ToastKind.Default);
         }
 
         public void ConfigureStory(VillageView village)
@@ -2791,8 +2778,8 @@ namespace GoldTon
                 int branchHave = _progression.BranchPoints(crownDef.Branch);
                 string branchName = PlayerProgression.BranchNames[crownDef.Branch];
                 string text = branchHave >= crownNeed
-                    ? $"«{crownDef.Name}» готов: вложите {PlayerProgression.CrownPointCost} очка в ветку «{branchName}» (K)"
-                    : $"«{crownDef.Name}» не открыт · в ветке «{branchName}» рангов: {Mathf.Min(branchHave, crownNeed)} из {crownNeed} (K)";
+                    ? $"«{crownDef.Name}» готов: вложите {PlayerProgression.CrownPointCost} очка в ветку «{branchName}» (Tab)"
+                    : $"«{crownDef.Name}» не открыт · в ветке «{branchName}» рангов: {Mathf.Min(branchHave, crownNeed)} из {crownNeed} (Tab)";
                 ToastRequested?.Invoke(text, ToastKind.Default);
                 return false;
             }
@@ -4049,11 +4036,6 @@ namespace GoldTon
             if (_stylePhraseTimer > 0f && Time.unscaledDeltaTime > 0f)
             {
                 _stylePhraseTimer = Mathf.Max(0f, _stylePhraseTimer - Time.unscaledDeltaTime);
-            }
-
-            if (_shopHintCooldown > 0f && Time.unscaledDeltaTime > 0f)
-            {
-                _shopHintCooldown = Mathf.Max(0f, _shopHintCooldown - Time.unscaledDeltaTime);
             }
 
             if (_shopOpenDelay > 0f && Time.unscaledDeltaTime > 0f)

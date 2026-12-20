@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: BorderlandsOutline
   m_EditorClassIdentifier: Unity.RenderPipelines.Universal.Runtime::UnityEngine.Rendering.Universal.FullScreenPassRendererFeature
   m_Active: 1
-  injectionPoint: 600
+  injectionPoint: 550
   fetchColorBuffer: 1
   requirements: 3
   passMaterial: {fileID: 2100000, guid: 34a587f819f9bc543a4af5a440ee1669, type: 2}

@@ -72,8 +72,12 @@ namespace GoldTon.Tests.EditMode
             Assert.That(material, Is.Not.Null, "The Borderlands outline material exists.");
             Assert.That(material.shader, Is.Not.Null);
             Assert.That(material.shader.name, Is.EqualTo("GoldTon/BorderlandsOutline"));
-            Assert.That(material.GetColor("_OutlineColor").maxColorComponent, Is.LessThan(0.1f), "The outline ink is black.");
-            Assert.That(material.GetFloat("_Strength"), Is.GreaterThan(0.5f));
+            Assert.That(material.GetColor("_OutlineColor").maxColorComponent, Is.LessThan(0.02f), "v2.32: pure black ink, the pass runs before tonemapping.");
+            Assert.That(material.GetFloat("_Strength"), Is.GreaterThan(0.99f), "v2.32: solid ink instead of a soft grey blend.");
+            Assert.That(material.GetFloat("_Thickness"), Is.InRange(1.5f, 2.5f), "v2.32: pixel-exact 2 px contour at 1080p.");
+            Assert.That(material.GetFloat("_NormalThreshold"), Is.GreaterThanOrEqualTo(0.55f), "v2.32: fewer noisy crease lines.");
+            Assert.That(material.GetFloat("_NormalFadeStart"), Is.GreaterThan(0f));
+            Assert.That(material.GetFloat("_NormalFadeEnd"), Is.GreaterThan(material.GetFloat("_NormalFadeStart")), "v2.32: normal creases fade with distance so grass stays clean.");
 
             UnityEngine.Object[] assets = AssetDatabase.LoadAllAssetsAtPath("Assets/_Project/Settings/PC_Renderer.asset");
             UnityEngine.Object feature = assets.FirstOrDefault(a => a != null && a.name == "BorderlandsOutline");
@@ -83,6 +87,13 @@ namespace GoldTon.Tests.EditMode
             Assert.That(so.FindProperty("passMaterial").objectReferenceValue, Is.EqualTo(material));
             Assert.That(so.FindProperty("requirements").intValue & 3, Is.EqualTo(3), "The outline pass requests depth + normals.");
             Assert.That(so.FindProperty("fetchColorBuffer").boolValue, Is.True);
+            // v2.32: injection moved before post-processing (RenderPassEvent.BeforeRenderingPostProcessing = 550) so the
+            // camera's SMAA pass anti-aliases the ink lines and geometry edges after the outline instead of before it.
+            Assert.That(so.FindProperty("injectionPoint").intValue, Is.EqualTo(550), "The outline pass runs before post-processing so SMAA smooths it.");
+
+            string sceneText = System.IO.File.ReadAllText(Act01ScenePath);
+            Assert.That(sceneText, Does.Contain("m_Antialiasing: 2"), "v2.32: the player camera uses SMAA (spatial anti-aliasing) for crisp edges in motion.");
+            Assert.That(sceneText, Does.Not.Contain("m_Antialiasing: 3"), "Temporal AA would smear the ink outline while moving; SMAA is used instead.");
         }
     }
 }

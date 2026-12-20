@@ -109,7 +109,7 @@ namespace GoldTon.Editor
 
             PlayerSettings.productName = "Сердце горы";
             PlayerSettings.companyName = "GoldTon";
-            PlayerSettings.bundleVersion = "2.31.0";
+            PlayerSettings.bundleVersion = "2.32.0";
 
             BalanceConfig balance = EnsureBalanceConfig();
             Dictionary<string, Material> materials = EnsureMaterials();
@@ -1881,7 +1881,9 @@ namespace GoldTon.Editor
             const int viewModelLayer = 31;
             cameraComponent.cullingMask = ~(1 << viewModelLayer);
             cameraObject.AddComponent<AudioListener>();
-            AddUrpCameraData(cameraObject);
+            // v2.32: the ink pass is injected before post-processing, so SMAA (spatial, no TAA ghosting) smooths the
+            // outline and geometry edges right after it — crisp, stable lines in motion instead of crawling 1 px steps.
+            AddUrpCameraData(cameraObject, true);
             EnablePostProcessing(cameraObject);
 
             var viewCameraObject = new GameObject("ViewModelCamera");
@@ -2435,13 +2437,18 @@ namespace GoldTon.Editor
                 material.shader = shader;
             }
 
-            material.SetColor("_OutlineColor", new Color(0.015f, 0.015f, 0.015f, 1f));
-            material.SetFloat("_Thickness", 1.6f);
+            // v2.32: crisp pixel-exact ink — pure black (the pass runs before tonemapping), 2 px contour at 1080p,
+            // silhouette contour drawn inside the nearer surface, normal creases fade out with distance so grass
+            // and foliage stay clean, SMAA after the pass removes stair-stepping without temporal smearing.
+            material.SetColor("_OutlineColor", new Color(0f, 0f, 0f, 1f));
+            material.SetFloat("_Thickness", 2f);
             material.SetFloat("_DepthThreshold", 0.045f);
-            material.SetFloat("_NormalThreshold", 0.42f);
+            material.SetFloat("_NormalThreshold", 0.62f);
+            material.SetFloat("_NormalFadeStart", 6f);
+            material.SetFloat("_NormalFadeEnd", 20f);
             material.SetFloat("_FadeStart", 42f);
             material.SetFloat("_FadeEnd", 90f);
-            material.SetFloat("_Strength", 0.92f);
+            material.SetFloat("_Strength", 1f);
             EditorUtility.SetDirty(material);
 
             ScriptableRendererData rendererData = AssetDatabase.LoadAssetAtPath<ScriptableRendererData>(PCRendererPath);
@@ -2478,7 +2485,7 @@ namespace GoldTon.Editor
                 }
             }
 
-            feature.injectionPoint = FullScreenPassRendererFeature.InjectionPoint.AfterRenderingPostProcessing;
+            feature.injectionPoint = FullScreenPassRendererFeature.InjectionPoint.BeforeRenderingPostProcessing;
             feature.fetchColorBuffer = true;
             feature.requirements = ScriptableRenderPassInput.Depth | ScriptableRenderPassInput.Normal;
             feature.passMaterial = material;
@@ -3030,10 +3037,21 @@ namespace GoldTon.Editor
 
         // ------------------------------------------------------------------ URP helpers (reflection)
 
-        private static void AddUrpCameraData(GameObject cameraObject)
+        private static void AddUrpCameraData(GameObject cameraObject, bool morphologicAntialiasing = false)
         {
-            Type type = Type.GetType("UnityEngine.Rendering.Universal.UniversalAdditionalCameraData, Unity.RenderPipelines.Universal.Runtime");
-            if (type != null && cameraObject.GetComponent(type) == null) cameraObject.AddComponent(type);
+            UniversalAdditionalCameraData data = cameraObject.GetComponent<UniversalAdditionalCameraData>();
+            if (data == null)
+            {
+                data = cameraObject.AddComponent<UniversalAdditionalCameraData>();
+            }
+
+            if (morphologicAntialiasing)
+            {
+                data.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+                data.antialiasingQuality = AntialiasingQuality.High;
+            }
+
+            EditorUtility.SetDirty(data);
         }
 
         /// <summary>

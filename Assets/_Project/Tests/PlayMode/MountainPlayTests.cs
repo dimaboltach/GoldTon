@@ -203,6 +203,8 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Факел"));
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Лестница"));
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Навыки"));
+            Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Tab"), "v2.32: skills open on Tab.");
+            Assert.That(LabelTexts(_root.Q("key-hints")), Does.Not.Contain("K"), "v2.32: the old K skills hint is replaced by Tab.");
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Задания"));
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Not.Contain("Справочник"), "v2.30: «H Справочник» became a dedicated menu button, so its HUD key hint is gone.");
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Not.Contain("Погода"));
@@ -1081,15 +1083,19 @@ namespace GoldTon.Tests.PlayMode
         }
 
         [UnityTest]
-        public IEnumerator Upgrades_AreSoldOnlyAtTheMerchant_NotByTab()
+        public IEnumerator Tab_OpensSkills_NotShop_AndShopOpensAtMerchant()
         {
             yield return null;
             Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None));
 
-            // Tab far from the merchant must not open the upgrade shop: only a reminder toast appears.
+            // v2.32: Tab opens the skill tree from the world (no shop reminder toast any more).
             yield return PressKey(Key.Tab);
-            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None), "Tab must not open the shop outside the merchant.");
-            Assert.That(LabelTexts(_root.Q("toasts")), Does.Contain("Улучшения продаются только в лавке торговца в лагере — подойди и нажми E"));
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Skills), "Tab opens the skill tree.");
+            Assert.That(LabelTexts(_root.Q("toasts")), Does.Not.Contain("Улучшения продаются только в лавке торговца в лагере — подойди и нажми E"), "The shop reminder phrase is removed.");
+
+            // Tab again closes the skill tree and returns to the world.
+            yield return PressKey(Key.Tab);
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None), "Tab closes the skill tree.");
 
             // Walk up to the merchant and press E: the shop (upgrades) opens.
             Vector3 merchant = _session.MerchantPosition;
@@ -1101,11 +1107,13 @@ namespace GoldTon.Tests.PlayMode
             yield return null;
             Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Inventory), "E at the merchant opens the shop / upgrades screen.");
 
-            // Closing the shop returns to the world; Tab still refuses to reopen it remotely.
+            // Closing the shop returns to the world; Tab opens skills and never reopens the shop remotely.
             _menuView.CloseScreen();
             yield return null;
             yield return PressKey(Key.Tab);
-            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None));
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Skills), "Tab opens skills, not the shop.");
+            _menuView.CloseScreen();
+            yield return null;
         }
 
         [UnityTest]

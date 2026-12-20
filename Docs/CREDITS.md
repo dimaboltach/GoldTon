@@ -146,3 +146,7 @@ Kenney Nature Kit (вариант «всё из одного пака», `GoldTo
 
 - Новых сторонних загрузок в v2.31 не было. Весь мир использует прежние материалы и текстуры; для обводки добавлен собственный шейдер проекта `Assets/_Project/Shaders/BorderlandsOutline.shader` и материал `Assets/_Project/Materials/BorderlandsOutline.mat` (full-screen edge-пасс по глубине и нормалям, без изменения текстур мира).
 - Обводка Borderlands вдохновлена визуальным стилем серии игр Borderlands (Gearbox Software); код шейдера и настройки пасса написаны для проекта, сторонние ассеты не заимствовались.
+
+## Материалы v2.32
+
+- Новых сторонних загрузок в v2.32 не было. Обводка использует существующий собственный шейдер проекта `Assets/_Project/Shaders/BorderlandsOutline.shader` и материал `Assets/_Project/Materials/BorderlandsOutline.mat`; сглаживание — встроенный в URP пакет `com.unity.render-pipelines.universal` SMAA (новых ассетов не добавлено).

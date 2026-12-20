@@ -359,7 +359,7 @@ namespace GoldTon.UI
             _keyHintsContainer.Clear();
             // v2.30: «E Магазин» and «H Справочник» are removed from the bottom-right hints as well (the shop has
             // its own speech bubble at the merchant, the almanac is a dedicated button in the main / pause menu).
-            _keyHintsContainer.Add(BuildKeyColumn(new[] { new[] { "K", "Навыки" }, new[] { "J", "Задания" }, new[] { "G", "Факел" } }));
+            _keyHintsContainer.Add(BuildKeyColumn(new[] { new[] { "Tab", "Навыки" }, new[] { "J", "Задания" }, new[] { "G", "Факел" } }));
             _keyHintsContainer.Add(BuildKeyColumn(new[] { new[] { "Q", "Азарт" }, new[] { "F", "Глаз" }, new[] { "R", "Дыхание" }, new[] { "L", "Лестница" } }));
         }
 
@@ -682,7 +682,7 @@ namespace GoldTon.UI
                 case 2:
                     placement = "coach-tip--keys";
                     arrow = "▼";
-                    text = "K — навыки и венцы. J — задания. H — справочник.";
+                    text = "Tab — навыки и венцы. J — задания. H — справочник.";
                     break;
                 default:
                     placement = "coach-tip--money";
