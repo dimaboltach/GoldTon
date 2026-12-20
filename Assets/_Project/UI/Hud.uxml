@@ -15,10 +15,16 @@
             <ui:Label name="sky-weather" text="Ясно" class="sky-weather" picking-mode="Ignore" />
         </ui:VisualElement>
 
-        <!-- Top-left under the sky chip: how many torches / ladders this player can still place -->
+        <!-- Top-left under the sky chip: remaining torches / ladders shown as icon rows -->
         <ui:VisualElement name="gear-chip" class="gear-chip" picking-mode="Ignore">
-            <ui:Label name="torch-count" text="Факелы (G): 10 из 10" class="gear-chip-label" picking-mode="Ignore" />
-            <ui:Label name="ladder-count" text="Лестницы (L): 5 из 5" class="gear-chip-label" picking-mode="Ignore" />
+            <ui:VisualElement name="torch-row" class="gear-row" picking-mode="Ignore">
+                <ui:VisualElement class="gear-icon gear-icon--torch" picking-mode="Ignore" />
+                <ui:Label name="torch-count" text="10 / 10" class="gear-chip-label" picking-mode="Ignore" />
+            </ui:VisualElement>
+            <ui:VisualElement name="ladder-row" class="gear-row" picking-mode="Ignore">
+                <ui:VisualElement class="gear-icon gear-icon--ladder" picking-mode="Ignore" />
+                <ui:Label name="ladder-count" text="5 / 5" class="gear-chip-label" picking-mode="Ignore" />
+            </ui:VisualElement>
         </ui:VisualElement>
 
         <!-- Speech bubble above the camp merchant: prompt on approach + what he says -->
@@ -33,19 +39,6 @@
             <ui:Label name="style-bubble-text" text="" class="style-bubble-text" picking-mode="Ignore" />
             <ui:Label name="style-bubble-prompt" text="E — сменить внешность" class="style-bubble-prompt" picking-mode="Ignore" />
             <ui:VisualElement class="style-bubble-tail" picking-mode="Ignore" />
-        </ui:VisualElement>
-
-        <!-- Top-center: total gold -->
-        <ui:VisualElement name="total-block" class="total-block" picking-mode="Ignore">
-            <ui:Label name="total-eyebrow" text="ДОБЫТО" class="total-eyebrow" picking-mode="Ignore" />
-            <ui:VisualElement name="total-line" class="total-line" picking-mode="Ignore">
-                <ui:Label name="total-value" text="0,0" class="total-value" picking-mode="Ignore" />
-                <ui:Label name="total-goal" text="кг · глубина 0,0 м" class="total-goal" picking-mode="Ignore" />
-            </ui:VisualElement>
-            <ui:VisualElement name="total-track" class="total-track" picking-mode="Ignore">
-                <ui:VisualElement name="total-fill" class="total-fill" picking-mode="Ignore" />
-            </ui:VisualElement>
-            <ui:Label name="total-percent" text="0 %" class="total-percent" picking-mode="Ignore" />
         </ui:VisualElement>
 
         <!-- Top-right: coins, level, XP -->
@@ -110,7 +103,7 @@
                 </ui:VisualElement>
                 <ui:VisualElement name="backpack-foot" class="backpack-foot" picking-mode="Ignore">
                     <ui:Label name="backpack-state" text="Пусто — копайте породу" class="backpack-state" picking-mode="Ignore" />
-                    <ui:Label name="backpack-gold" text="0,000 кг" class="backpack-gold" picking-mode="Ignore" />
+                    <ui:Label name="backpack-gold" text="0 кг" class="backpack-gold" picking-mode="Ignore" />
                 </ui:VisualElement>
             </ui:VisualElement>
             <!-- Floating feedback (ore gained / handed to crusher / sold) right above the backpack -->

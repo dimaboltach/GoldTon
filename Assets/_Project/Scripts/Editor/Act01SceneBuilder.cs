@@ -105,7 +105,7 @@ namespace GoldTon.Editor
 
             PlayerSettings.productName = "Сердце горы";
             PlayerSettings.companyName = "GoldTon";
-            PlayerSettings.bundleVersion = "2.29.0";
+            PlayerSettings.bundleVersion = "2.30.0";
 
             BalanceConfig balance = EnsureBalanceConfig();
             Dictionary<string, Material> materials = EnsureMaterials();
@@ -251,10 +251,9 @@ namespace GoldTon.Editor
 
         private static BackdropView BuildTerrain(Transform parent, Dictionary<string, Material> materials, Dictionary<string, Material> palette)
         {
-            // World floor box is lowered so its top sits at y = -0.8, BELOW the backdrop lake/river water (0.55) and
-            // under the carved valleys: it never shows as a flat green plane under the water or makes the water look
-            // raised above the ground (feedback 18.12.2026: «вода выше, чем деревья, деревья в воде»).
-            CreateBox(parent, "Ground", new Vector3(0f, -1.3f, 22f), new Vector3(380f, 1f, 380f), materials["GroundGrass"], true);
+            // v2.30: the catch-all floor box sits far below the carved lake/river basin, so it can never show through
+            // or under the water; the backdrop terrain mesh itself now meets the meadow at y=0 and forms real banks.
+            CreateBox(parent, "Ground", new Vector3(0f, -6.5f, 22f), new Vector3(380f, 1f, 380f), materials["GroundGrass"], false);
             // v2.28: the playable meadow (x ±48, z -38..76) is split into four flat slabs AROUND the mountain grid
             // rectangle (x ±40, z -18..62). The old single solid box would cut straight through tunnels dug under the
             // mountain at y = 0. The southern slab keeps the historical «PlayGround» name and covers camp/yard/village.
@@ -286,6 +285,7 @@ namespace GoldTon.Editor
             CreateInvisibleWall(parent, "Boundary_East", new Vector3(48f, 5f, 19f), new Vector3(1f, 12f, 116f), Quaternion.identity);
             CreateInvisibleWall(parent, "Boundary_South", new Vector3(0f, 5f, -38f), new Vector3(97f, 12f, 1f), Quaternion.identity);
             CreateInvisibleWall(parent, "Boundary_North", new Vector3(0f, 5f, 76f), new Vector3(97f, 12f, 1f), Quaternion.identity);
+            BuildPerimeterFence(parent, materials);
             return backdrop;
         }
 
@@ -335,8 +335,28 @@ namespace GoldTon.Editor
 
             // The mossy stump is now part of the fire circle (north-west of the fire) with a gold-panning pan on top.
             Vector3 stumpPos = new Vector3(firePos.x - 1.25f, 0f, firePos.z + 0.98f);
-            PlaceModel(camp, QuaterniusModelFolder + "TreeStumpMoss.obj", "Stump", stumpPos, 0.55f, 40f, palette, fallback, true, true);
-            PlaceModel(camp, QuaterniusModelFolder + "Pan.obj", "StumpPan", stumpPos + new Vector3(0f, 0.55f, 0f), 0.1f, 24f, palette, fallback, true, false);
+            GameObject stumpObject = PlaceModel(camp, QuaterniusModelFolder + "TreeStumpMoss.obj", "Stump", stumpPos, 0.55f, 40f, palette, fallback, true, true);
+            // v2.30: put the pan exactly onto the stump's visible top (the old hardcoded y=0.55 left it hovering).
+            float stumpTopY = 0.48f;
+            if (stumpObject != null)
+            {
+                Renderer[] stumpRenderers = stumpObject.GetComponentsInChildren<Renderer>();
+                float measuredTop = float.MinValue;
+                for (int r = 0; r < stumpRenderers.Length; r++)
+                {
+                    if (stumpRenderers[r] != null && stumpRenderers[r].bounds.max.y > measuredTop)
+                    {
+                        measuredTop = stumpRenderers[r].bounds.max.y;
+                    }
+                }
+
+                if (measuredTop > float.MinValue && measuredTop < 2f)
+                {
+                    stumpTopY = measuredTop;
+                }
+            }
+
+            PlaceModel(camp, QuaterniusModelFolder + "Pan.obj", "StumpPan", new Vector3(stumpPos.x + 0.01f, stumpTopY - 0.012f, stumpPos.z), 0.085f, 24f, palette, fallback, true, false);
 
             // Barrel + two stacked crates right beside the stump: one tight supply cluster instead of loose props.
             Vector3 barrelPos = new Vector3(firePos.x - 2.35f, 0f, firePos.z + 0.2f);
@@ -352,11 +372,7 @@ namespace GoldTon.Editor
             var pickPalette = new Dictionary<string, Material> { { "Atlas", materials["PickaxeWoodMat"] } };
             PlaceModel(camp, QuaterniusModelFolder + "PickaxeWood.obj", "CampPickaxe", new Vector3(cratePos.x - 0.62f, 0f, cratePos.z + 0.42f), 0.62f, 28f, pickPalette, materials["PickaxeWoodMat"], true, false);
 
-            // Wooden camp sign at the path junction towards the style pavilion.
-            PlaceModel(camp, KenneyModelFolder + "sign.fbx", "CampSign", new Vector3(firePos.x - 4.6f, 0f, firePos.z - 1.7f), 1.15f, 104f, palette, fallback, true, true);
-
-            // Warm camp lanterns along the trail (emissive block + point light, no shadows).
-            BuildCampLantern(camp, "CampLanternPath", new Vector3(-19.1f, 0f, -24.35f), materials);
+            // Warm camp lantern near the tents / pavilion corner (the middle-of-camp lantern and sign were removed in v2.30).
             BuildCampLantern(camp, "CampLanternPavilion", new Vector3(-28.35f, 0f, -24.85f), materials);
 
             var fireLightObject = new GameObject("CampfireLight");
@@ -777,14 +793,13 @@ namespace GoldTon.Editor
             hillForest.transform.SetParent(yard, false);
             hillForest.AddComponent<ForestView>().Configure(ForestMaterials(materials), hillTrees.ToArray());
 
-            // Roadside marker posts with warm lanterns along both outer sides of the loop road (clear of the asphalt).
+            // Roadside lantern posts along both outer sides of the loop road: grounded bases, tall wooden posts and a
+            // framed lamp housing attached to the top (v2.30: previously the bright cubes looked like they floated).
             for (int p = 0; p < 6; p++)
             {
                 float pz = -33.8f - (p * 3.3f);
-                CreateBox(yard, "RoadPostL_" + p, new Vector3(-12.0f, 0.65f, pz), new Vector3(0.14f, 1.3f, 0.14f), materials["WoodDark"], false);
-                CreateBox(yard, "RoadLampL_" + p, new Vector3(-12.0f, 1.36f, pz), new Vector3(0.22f, 0.22f, 0.22f), materials["EmissionSpark"], false);
-                CreateBox(yard, "RoadPostR_" + p, new Vector3(12.2f, 0.65f, pz + 1.2f), new Vector3(0.14f, 1.3f, 0.14f), materials["WoodDark"], false);
-                CreateBox(yard, "RoadLampR_" + p, new Vector3(12.2f, 1.36f, pz + 1.2f), new Vector3(0.22f, 0.22f, 0.22f), materials["EmissionSpark"], false);
+                BuildRoadLantern(yard, "RoadLanternL_" + p, new Vector3(-12.0f, 0.02f, pz), materials);
+                BuildRoadLantern(yard, "RoadLanternR_" + p, new Vector3(12.2f, 0.02f, pz + 1.2f), materials);
             }
 
             // --- Crusher machine
@@ -1709,21 +1724,84 @@ namespace GoldTon.Editor
             return template;
         }
 
-        /// <summary>Placeable wall torch (G): wooden handle, glowing low-poly flame and a warm flickering point light.</summary>
+        /// <summary>
+        /// Placeable torch (G), v2.30: a Minecraft-style square wooden stick with a glowing block/flame head, a rising
+        /// smoke trail and a looping ember-crackle sound, plus the warm flickering point light.
+        /// </summary>
         private static GameObject BuildTorchTemplate(Transform parent, Dictionary<string, Material> materials)
         {
             var template = new GameObject("TorchTemplate");
             template.transform.SetParent(parent, false);
             template.transform.localPosition = Vector3.zero;
-            CreateBox(template.transform, "Handle", new Vector3(0f, 0.28f, 0f), new Vector3(0.065f, 0.56f, 0.065f), materials["WoodDark"], false);
-            CreateBox(template.transform, "Grip", new Vector3(0f, 0.14f, 0f), new Vector3(0.085f, 0.10f, 0.085f), materials["ColorTan"], false);
-            CreateBox(template.transform, "WickCup", new Vector3(0f, 0.56f, 0f), new Vector3(0.13f, 0.09f, 0.13f), materials["IronDark"], false);
-            CreatePrimitive(template.transform, "FlameOuter", PrimitiveType.Sphere, new Vector3(0f, 0.71f, 0f), new Vector3(0.17f, 0.25f, 0.17f), Quaternion.identity, materials["EmissionOrange"], false);
-            CreatePrimitive(template.transform, "FlameCore", PrimitiveType.Sphere, new Vector3(0f, 0.75f, 0f), new Vector3(0.10f, 0.15f, 0.10f), Quaternion.identity, materials["EmissionSpark"], false);
+
+            // Minecraft-like torch: chunky square wooden stick with darker bands and a bright glowing head block.
+            CreateBox(template.transform, "Stick", new Vector3(0f, 0.32f, 0f), new Vector3(0.09f, 0.64f, 0.09f), materials["Wood"], false);
+            CreateBox(template.transform, "StickBandLow", new Vector3(0f, 0.08f, 0f), new Vector3(0.105f, 0.07f, 0.105f), materials["WoodDark"], false);
+            CreateBox(template.transform, "StickBandTop", new Vector3(0f, 0.56f, 0f), new Vector3(0.105f, 0.07f, 0.105f), materials["WoodDark"], false);
+            CreateBox(template.transform, "Head", new Vector3(0f, 0.70f, 0f), new Vector3(0.17f, 0.18f, 0.17f), materials["EmissionOrange"], false);
+            CreateBox(template.transform, "HeadCore", new Vector3(0f, 0.735f, 0.025f), new Vector3(0.12f, 0.13f, 0.14f), materials["EmissionSpark"], false);
+            CreatePrimitive(template.transform, "FlameTip", PrimitiveType.Sphere, new Vector3(0f, 0.82f, 0f), new Vector3(0.085f, 0.14f, 0.085f), Quaternion.identity, materials["EmissionSpark"], false);
+
+            // Rising gray smoke trail (world-space particles emitted along the torch's outward normal).
+            ParticleSystem smoke = CreateParticleSystem(template.transform, "TorchSmoke", Vector3.zero, materials["ParticleSmoke"], true, true);
+            smoke.transform.localPosition = new Vector3(0f, 0.88f, 0f);
+            smoke.transform.localRotation = Quaternion.Euler(-90f, 0f, 0f);
+            smoke.transform.localScale = Vector3.one;
+            var smokeMain = smoke.main;
+            smokeMain.simulationSpace = ParticleSystemSimulationSpace.World;
+            smokeMain.startLifetime = new ParticleSystem.MinMaxCurve(1.2f, 2.1f);
+            smokeMain.startSpeed = new ParticleSystem.MinMaxCurve(0.22f, 0.48f);
+            smokeMain.startSize = new ParticleSystem.MinMaxCurve(0.07f, 0.16f);
+            smokeMain.startColor = new ParticleSystem.MinMaxGradient(new Color(0.45f, 0.45f, 0.45f, 0.55f), new Color(0.25f, 0.25f, 0.25f, 0.35f));
+            smokeMain.gravityModifier = -0.05f;
+            smokeMain.maxParticles = 26;
+            var smokeEmission = smoke.emission;
+            smokeEmission.enabled = true;
+            smokeEmission.rateOverTime = 9.5f;
+            var smokeShape = smoke.shape;
+            smokeShape.enabled = true;
+            smokeShape.shapeType = ParticleSystemShapeType.Cone;
+            smokeShape.angle = 7f;
+            smokeShape.radius = 0.025f;
+            var smokeSize = smoke.sizeOverLifetime;
+            smokeSize.enabled = true;
+            smokeSize.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, 0.55f), new Keyframe(0.45f, 1f), new Keyframe(1f, 1.45f)));
+            var smokeColor = smoke.colorOverLifetime;
+            smokeColor.enabled = true;
+            var colorGradient = new Gradient();
+            colorGradient.SetKeys(
+                new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(new Color(0.72f, 0.72f, 0.72f), 1f) },
+                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.8f, 0.12f), new GradientAlphaKey(0f, 1f) });
+            smokeColor.color = new ParticleSystem.MinMaxGradient(colorGradient);
+            ParticleSystemRenderer smokeRenderer = smoke.GetComponent<ParticleSystemRenderer>();
+            if (smokeRenderer != null)
+            {
+                smokeRenderer.renderMode = ParticleSystemRenderMode.Billboard;
+                smokeRenderer.sharedMaterial = materials["ParticleSmoke"];
+                smokeRenderer.shadowCastingMode = ShadowCastingMode.Off;
+            }
+
+            // Looping ember crackle (procedural CC0 loop generated for the project).
+            AudioClip embersClip = LoadClipOrWarn("Assets/_Project/Audio/torch_embers_loop.wav");
+            var audioObject = new GameObject("EmberAudio");
+            audioObject.transform.SetParent(template.transform, false);
+            audioObject.transform.localPosition = new Vector3(0f, 0.68f, 0f);
+            AudioSource embers = audioObject.AddComponent<AudioSource>();
+            embers.clip = embersClip;
+            embers.loop = true;
+            embers.playOnAwake = true;
+            embers.spatialBlend = 1f;
+            embers.volume = 0.42f;
+            embers.pitch = 1f;
+            embers.dopplerLevel = 0f;
+            embers.rolloffMode = AudioRolloffMode.Linear;
+            embers.minDistance = 1.1f;
+            embers.maxDistance = 9f;
+            embers.spread = 40f;
 
             var lightObject = new GameObject("Light");
             lightObject.transform.SetParent(template.transform, false);
-            lightObject.transform.localPosition = new Vector3(0f, 0.72f, 0f);
+            lightObject.transform.localPosition = new Vector3(0f, 0.74f, 0f);
             Light light = lightObject.AddComponent<Light>();
             light.type = LightType.Point;
             light.color = new Color(1f, 0.64f, 0.32f);
@@ -1733,7 +1811,7 @@ namespace GoldTon.Editor
             AddUrpLightData(lightObject);
 
             TorchLight torchLight = template.AddComponent<TorchLight>();
-            torchLight.Configure(light, 2.6f);
+            torchLight.Configure(light, 2.6f, smoke, embers);
             SetLayerRecursive(template, LayerMask.NameToLayer("Ignore Raycast"));
             template.SetActive(false);
             return template;
@@ -2578,7 +2656,7 @@ namespace GoldTon.Editor
         {
             return new Dictionary<string, Material>
             {
-                { "wood", materials["Wood"] }, { "woodDark", materials["WoodDark"] }, { "woodInner", materials["WoodInner"] },
+                { "wood", materials["Wood"] }, { "Wood", materials["Wood"] }, { "woodDark", materials["WoodDark"] }, { "woodInner", materials["WoodInner"] },
                 { "woodBark", materials["Bark"] }, { "woodBirch", materials["Birch"] }, { "woodBarkDark", materials["BarkDark"] },
                 { "leafsGreen", materials["LeafGreen"] }, { "leafsDark", materials["LeafDark"] }, { "leafsFall", materials["LeafFall"] },
                 { "grass", materials["Grass"] }, { "dirt", materials["Dirt"] }, { "stone", materials["Stone"] },
@@ -3209,6 +3287,135 @@ namespace GoldTon.Editor
             }
 
             return go;
+        }
+
+        /// <summary>v2.30: grounded roadside lantern post with a framed lamp housing attached to the top.</summary>
+        private static void BuildRoadLantern(Transform parent, string name, Vector3 basePosition, Dictionary<string, Material> materials)
+        {
+            var root = new GameObject(name).transform;
+            root.SetParent(parent, false);
+            root.position = basePosition;
+            CreateBox(root, "Footing", new Vector3(0f, 0.05f, 0f), new Vector3(0.36f, 0.22f, 0.36f), materials["StoneDark"], false);
+            CreateBox(root, "Post", new Vector3(0f, 0.95f, 0f), new Vector3(0.15f, 1.64f, 0.15f), materials["WoodDark"], false);
+            CreateBox(root, "Collar", new Vector3(0f, 1.77f, 0f), new Vector3(0.26f, 0.08f, 0.26f), materials["IronDark"], false);
+            CreateBox(root, "CageBottom", new Vector3(0f, 1.82f, 0f), new Vector3(0.28f, 0.05f, 0.28f), materials["IronDark"], false);
+            CreateBox(root, "Lamp", new Vector3(0f, 1.97f, 0f), new Vector3(0.2f, 0.28f, 0.2f), materials["EmissionSpark"], false);
+            CreateBox(root, "PostTopRail", new Vector3(0f, 2.125f, 0f), new Vector3(0.32f, 0.06f, 0.32f), materials["WoodDark"], false);
+            CreateBox(root, "RoofCap", new Vector3(0f, 2.185f, 0f), new Vector3(0.24f, 0.07f, 0.24f), materials["IronDark"], false);
+        }
+
+        /// <summary>
+        /// v2.30: visible wooden perimeter fence with two rails and posts around the playable meadow (x ±48, z -38..76),
+        /// built as one combined mesh per material. The south side keeps a wide gateway for the yard loop road.
+        /// </summary>
+        private static void BuildPerimeterFence(Transform parent, Dictionary<string, Material> materials)
+        {
+            const float minX = -48.35f, maxX = 48.35f, minZ = -38.35f, maxZ = 76.35f;
+            const float roadGapHalf = 12.6f;
+            var railVerts = new List<Vector3>();
+            var railTris = new List<int>();
+            var postVerts = new List<Vector3>();
+            var postTris = new List<int>();
+
+            void AddFenceRun(Vector2 a, Vector2 b, bool skipFirstPost = false)
+            {
+                Vector2 delta = b - a;
+                float length = delta.magnitude;
+                if (length < 0.05f) return;
+                Vector2 dir = delta / length;
+                float yaw = Mathf.Atan2(dir.x, dir.y) * Mathf.Rad2Deg;
+                int segments = Mathf.Max(1, Mathf.RoundToInt(length / 3.0f));
+                for (int i = skipFirstPost ? 1 : 0; i <= segments; i++)
+                {
+                    Vector2 p = Vector2.Lerp(a, b, i / (float)segments);
+                    AddFenceBox(postVerts, postTris, new Vector3(p.x, 0.66f, p.y), new Vector3(0.17f, 1.32f, 0.17f), yaw);
+                    AddFenceBox(postVerts, postTris, new Vector3(p.x, 1.35f, p.y), new Vector3(0.23f, 0.07f, 0.23f), yaw);
+                }
+
+                Vector2 mid = (a + b) * 0.5f;
+                AddFenceBox(railVerts, railTris, new Vector3(mid.x, 0.5f, mid.y), new Vector3(0.1f, 0.13f, length - 0.14f), yaw);
+                AddFenceBox(railVerts, railTris, new Vector3(mid.x, 0.96f, mid.y), new Vector3(0.1f, 0.13f, length - 0.14f), yaw);
+            }
+
+            // West, east and north sides; south side split around the road gateway.
+            AddFenceRun(new Vector2(minX, minZ), new Vector2(minX, maxZ));
+            AddFenceRun(new Vector2(maxX, minZ), new Vector2(maxX, maxZ));
+            AddFenceRun(new Vector2(minX, maxZ), new Vector2(maxX, maxZ));
+            AddFenceRun(new Vector2(minX, minZ), new Vector2(-roadGapHalf, minZ), true);
+            AddFenceRun(new Vector2(roadGapHalf, minZ), new Vector2(maxX, minZ));
+
+            // Taller gate pillars framing the road opening.
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float gx = side * roadGapHalf;
+                AddFenceBox(postVerts, postTris, new Vector3(gx, 0.95f, minZ), new Vector3(0.34f, 1.9f, 0.34f), 0f);
+                AddFenceBox(postVerts, postTris, new Vector3(gx, 1.94f, minZ), new Vector3(0.46f, 0.1f, 0.46f), 0f);
+                AddFenceBox(postVerts, postTris, new Vector3(gx, 2.04f, minZ), new Vector3(0.26f, 0.1f, 0.26f), 0f);
+            }
+
+            var fence = new GameObject("PerimeterFence");
+            fence.transform.SetParent(parent, false);
+            Mesh railMesh = BuildBoxMesh("FenceRails", railVerts, railTris);
+            Mesh postMesh = BuildBoxMesh("FencePosts", postVerts, postTris);
+            // One mesh with two submeshes (rails + posts/caps) keeps the whole perimeter to a single renderer.
+            var combined = new Mesh { name = "PerimeterFence" };
+            var vertices = new List<Vector3>(railVerts.Count + postVerts.Count);
+            vertices.AddRange(railVerts);
+            int postOffset = vertices.Count;
+            vertices.AddRange(postVerts);
+            var railIndices = new int[railTris.Count];
+            for (int i = 0; i < railIndices.Length; i++) railIndices[i] = railTris[i];
+            var postIndices = new int[postTris.Count];
+            for (int i = 0; i < postIndices.Length; i++) postIndices[i] = postTris[i] + postOffset;
+            combined.SetVertices(vertices);
+            combined.subMeshCount = 2;
+            combined.SetTriangles(railIndices, 0);
+            combined.SetTriangles(postIndices, 1);
+            combined.RecalculateNormals();
+            combined.RecalculateBounds();
+            UnityEngine.Object.DestroyImmediate(railMesh);
+            UnityEngine.Object.DestroyImmediate(postMesh);
+            fence.AddComponent<MeshFilter>().sharedMesh = combined;
+            MeshRenderer fenceRenderer = fence.AddComponent<MeshRenderer>();
+            fenceRenderer.sharedMaterials = new[] { materials["Wood"], materials["WoodDark"] };
+            fenceRenderer.shadowCastingMode = ShadowCastingMode.On;
+            fenceRenderer.receiveShadows = true;
+        }
+
+        private static Mesh BuildBoxMesh(string name, List<Vector3> verts, List<int> tris)
+        {
+            var mesh = new Mesh { name = name };
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        private static void AddFenceBox(List<Vector3> verts, List<int> tris, Vector3 center, Vector3 size, float yawDegrees)
+        {
+            Quaternion rot = Quaternion.Euler(0f, yawDegrees, 0f);
+            Vector3 h = size * 0.5f;
+            int b = verts.Count;
+            verts.Add(center + rot * new Vector3(-h.x, -h.y, -h.z));
+            verts.Add(center + rot * new Vector3(h.x, -h.y, -h.z));
+            verts.Add(center + rot * new Vector3(h.x, h.y, -h.z));
+            verts.Add(center + rot * new Vector3(-h.x, h.y, -h.z));
+            verts.Add(center + rot * new Vector3(-h.x, -h.y, h.z));
+            verts.Add(center + rot * new Vector3(h.x, -h.y, h.z));
+            verts.Add(center + rot * new Vector3(h.x, h.y, h.z));
+            verts.Add(center + rot * new Vector3(-h.x, h.y, h.z));
+            // Back, front, left, right, top, bottom.
+            int[] faces =
+            {
+                0, 3, 2, 0, 2, 1,
+                4, 5, 6, 4, 6, 7,
+                0, 4, 7, 0, 7, 3,
+                1, 2, 6, 1, 6, 5,
+                3, 7, 6, 3, 6, 2,
+                0, 1, 5, 0, 5, 4
+            };
+            for (int i = 0; i < faces.Length; i++) tris.Add(b + faces[i]);
         }
 
         private static void CreateInvisibleWall(Transform parent, string name, Vector3 localPosition, Vector3 size, Quaternion localRotation)

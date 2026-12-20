@@ -44,7 +44,7 @@ namespace GoldTon.UI
     {
         private const int FinalButtonCount = 3;
         private const int MenuTabCount = 3;
-        private const string MenuVersion = "v2.29";
+        private const string MenuVersion = "v2.30";
         private static readonly string[] MenuTabNames = { "Музыка", "Управление", "Сеть" };
 
         private static readonly string[] CardIconClasses = { "card-icon--gold", "card-icon--bucket", "card-icon--spade", "card-icon--mine", "card-icon--stack" };
@@ -106,6 +106,7 @@ namespace GoldTon.UI
         // Main / pause menu state
         private int _selectedMenuRow;
         private int _menuTab;
+        private MenuScreen _almanacReturnScreen = MenuScreen.None;
         private bool _confirmReset;
         private int _confirmChoice;
         private float _overallVolume = 0.8f;
@@ -679,6 +680,12 @@ namespace GoldTon.UI
             }
 
             MenuScreen closed = CurrentScreen;
+            MenuScreen returnTo = closed == MenuScreen.Almanac ? _almanacReturnScreen : MenuScreen.None;
+            if (closed == MenuScreen.Almanac)
+            {
+                _almanacReturnScreen = MenuScreen.None;
+            }
+
             CurrentScreen = MenuScreen.None;
             _overlayRoot?.Clear();
             Time.timeScale = 1f;
@@ -696,6 +703,13 @@ namespace GoldTon.UI
             _session.NotifyMenuOpen(false);
             _session.Walker?.LockCursor();
             ScreenChanged?.Invoke();
+
+            // v2.30: the almanac opened from the main / pause menu returns to that menu.
+            if (returnTo != MenuScreen.None && CurrentScreen == MenuScreen.None)
+            {
+                OpenScreen(returnTo);
+                return;
+            }
 
             // If the Heart was broken while a menu was open, God's visit is shown as soon as the menu closes.
             if (_session.HasPendingGodRestore && !_session.GodRestored && CurrentScreen == MenuScreen.None)
@@ -843,6 +857,7 @@ namespace GoldTon.UI
             }
             else if (CurrentScreen == MenuScreen.None)
             {
+                _almanacReturnScreen = MenuScreen.None;
                 OpenScreen(MenuScreen.Almanac);
             }
         }
@@ -1107,7 +1122,7 @@ namespace GoldTon.UI
 
         private int GetMenuActionCount()
         {
-            return IsStartupMainMenu ? 3 : 4;
+            return IsStartupMainMenu ? 4 : 5;
         }
 
         private void SwitchMenuTab(int tab)
@@ -1222,11 +1237,14 @@ namespace GoldTon.UI
                         PlayFromMainMenu();
                         break;
                     case 1:
+                        OpenAlmanacFromMenu();
+                        break;
+                    case 2:
                         _confirmReset = true;
                         _confirmChoice = 0;
                         Rebuild();
                         break;
-                    case 2:
+                    case 3:
                         ExitGame();
                         break;
                 }
@@ -1240,14 +1258,17 @@ namespace GoldTon.UI
                     CloseScreen();
                     break;
                 case 1:
-                    ReturnToStart();
+                    OpenAlmanacFromMenu();
                     break;
                 case 2:
+                    ReturnToStart();
+                    break;
+                case 3:
                     _confirmReset = true;
                     _confirmChoice = 0;
                     Rebuild();
                     break;
-                case 3:
+                case 4:
                     ExitGame();
                     break;
             }
@@ -2160,17 +2181,6 @@ namespace GoldTon.UI
             VisualElement brand = El("main-menu-brand");
             brand.Add(Lbl("GOLDTON · СЕРДЦЕ ГОРЫ", "main-menu-eyebrow"));
             brand.Add(Lbl("СЕРДЦЕ ГОРЫ", "main-menu-title"));
-            string lead = startup
-                ? (_session.HasExistingSave
-                    ? "Сохранение загружено. Продолжите путь к Сердцу горы или начните заново."
-                    : "Гора полна золота, а деревня ждёт воду. Начните с кирки — тяжёлые инструменты купите в лагере.")
-                : "Мир на паузе · игра автоматически сохраняется";
-            brand.Add(Lbl(lead, "main-menu-lead"));
-
-            VisualElement chips = Decor("main-menu-chips");
-            chips.Add(BuildMenuChip("Кирка → отбойник → бур → резак", "Прокачка инструментов"));
-            chips.Add(BuildMenuChip("Рюкзак → дробилка → деньги", "Руда превращается в монеты в лагере"));
-            brand.Add(chips);
 
             VisualElement actions = Decor("main-menu-actions");
             int controlCount = GetMenuControlCount();
@@ -2183,6 +2193,12 @@ namespace GoldTon.UI
                 play.EnableInClassList("btn-focus", _selectedMenuRow == controlCount && !_confirmReset);
                 actions.Add(play);
 
+                Button almanac = MakeButton("Справочник", "btn-lg", OpenAlmanacFromMenu);
+                almanac.name = "main-menu-almanac-button";
+                almanac.AddToClassList("main-menu-btn");
+                almanac.EnableInClassList("btn-focus", _selectedMenuRow == controlCount + 1 && !_confirmReset);
+                actions.Add(almanac);
+
                 Button restart = MakeButton("Начать заново", "btn-lg", () =>
                 {
                     _confirmReset = true;
@@ -2191,13 +2207,13 @@ namespace GoldTon.UI
                 });
                 restart.name = "main-menu-restart-button";
                 restart.AddToClassList("main-menu-btn");
-                restart.EnableInClassList("btn-focus", _selectedMenuRow == controlCount + 1 && !_confirmReset);
+                restart.EnableInClassList("btn-focus", _selectedMenuRow == controlCount + 2 && !_confirmReset);
                 actions.Add(restart);
 
                 Button exit = MakeButton("Выйти в Windows", "btn-lg", ExitGame);
                 exit.name = "main-menu-exit-button";
                 exit.AddToClassList("main-menu-btn");
-                exit.EnableInClassList("btn-focus", _selectedMenuRow == controlCount + 2 && !_confirmReset);
+                exit.EnableInClassList("btn-focus", _selectedMenuRow == controlCount + 3 && !_confirmReset);
                 actions.Add(exit);
             }
             else
@@ -2208,10 +2224,16 @@ namespace GoldTon.UI
                 resume.EnableInClassList("btn-focus", _selectedMenuRow == controlCount && !_confirmReset);
                 actions.Add(resume);
 
+                Button almanac = MakeButton("Справочник", "btn-lg", OpenAlmanacFromMenu);
+                almanac.name = "main-menu-almanac-button";
+                almanac.AddToClassList("main-menu-btn");
+                almanac.EnableInClassList("btn-focus", _selectedMenuRow == controlCount + 1 && !_confirmReset);
+                actions.Add(almanac);
+
                 Button returnButton = MakeButton("Вернуться на старт", "btn-lg", ReturnToStart);
                 returnButton.name = "pause-return-start-button";
                 returnButton.AddToClassList("main-menu-btn");
-                returnButton.EnableInClassList("btn-focus", _selectedMenuRow == controlCount + 1 && !_confirmReset);
+                returnButton.EnableInClassList("btn-focus", _selectedMenuRow == controlCount + 2 && !_confirmReset);
                 actions.Add(returnButton);
 
                 Button restart = MakeButton("Начать заново", "btn-danger btn-lg", () =>
@@ -2222,13 +2244,13 @@ namespace GoldTon.UI
                 });
                 restart.name = "pause-restart-button";
                 restart.AddToClassList("main-menu-btn");
-                restart.EnableInClassList("btn-focus", _selectedMenuRow == controlCount + 2 && !_confirmReset);
+                restart.EnableInClassList("btn-focus", _selectedMenuRow == controlCount + 3 && !_confirmReset);
                 actions.Add(restart);
 
                 Button exit = MakeButton("Выйти в Windows", "btn-lg", ExitGame);
                 exit.name = "main-menu-exit-button";
                 exit.AddToClassList("main-menu-btn");
-                exit.EnableInClassList("btn-focus", _selectedMenuRow == controlCount + 3 && !_confirmReset);
+                exit.EnableInClassList("btn-focus", _selectedMenuRow == controlCount + 4 && !_confirmReset);
                 actions.Add(exit);
             }
 
@@ -2257,14 +2279,6 @@ namespace GoldTon.UI
 
             brand.Add(Lbl("Сердце горы · " + MenuVersion, "main-menu-version"));
             return brand;
-        }
-
-        private static VisualElement BuildMenuChip(string title, string subtitle)
-        {
-            VisualElement chip = Decor("main-menu-chip");
-            chip.Add(Lbl(title, "main-menu-chip-title"));
-            chip.Add(Lbl(subtitle, "main-menu-chip-sub"));
-            return chip;
         }
 
         private VisualElement BuildMainMenuSide(bool startup)
@@ -2304,7 +2318,6 @@ namespace GoldTon.UI
             }
 
             side.Add(content);
-            side.Add(Lbl("Настройки сохраняются сразу · выберите вкладку мышью", "main-menu-foot"));
             return side;
         }
 
@@ -2327,17 +2340,25 @@ namespace GoldTon.UI
                 _sfxVolume = value;
                 ApplyAudioSettings();
             }));
+        }
 
-            VisualElement note = Decor("main-menu-note");
-            note.Add(Lbl("СОВЕТ", "main-menu-note-title"));
-            note.Add(Lbl("В лагере у торговца (E) покупаются улучшения, а у дробилки (E) руда из рюкзака превращается в деньги.", "main-menu-note-text"));
-            content.Add(note);
+        /// <summary>v2.30: «Справочник» is now a dedicated button in the main / pause menu. Closing the almanac returns
+        /// to the menu it was opened from instead of dropping straight into the world.</summary>
+        private void OpenAlmanacFromMenu()
+        {
+            if (_session == null || CurrentScreen == MenuScreen.Almanac)
+            {
+                return;
+            }
+
+            _almanacReturnScreen = CurrentScreen;
+            OpenScreen(MenuScreen.Almanac);
         }
 
         private void BuildControlsTabContent(VisualElement content)
         {
             content.Add(Lbl("УПРАВЛЕНИЕ", "menu-section-title first"));
-            content.Add(Lbl("Чувствительность мыши и основные клавиши. Подробности по инструментам — в «Справочнике» (H).", "main-menu-tab-desc"));
+            content.Add(Lbl("Чувствительность мыши и основные клавиши. Подробности по инструментам — в «Справочнике» (кнопка в меню).", "main-menu-tab-desc"));
             content.Add(BuildSliderRow(0, "Чувствительность мыши", _sensitivity, value =>
             {
                 _sensitivity = value;
@@ -2369,7 +2390,7 @@ namespace GoldTon.UI
             AddControlHint(grid, "E", "дробилка · торговец · стилист");
             AddControlHint(grid, "G · L", "поставить факел · лестницу");
             AddControlHint(grid, "Q · F · R", "активные венцы");
-            AddControlHint(grid, "K · J · H", "навыки · задания · справочник");
+            AddControlHint(grid, "K · J", "навыки · задания");
             AddControlHint(grid, "Enter", "чат в кооперативе");
             AddControlHint(grid, "Esc", "меню и пауза");
             content.Add(grid);
@@ -2842,7 +2863,7 @@ namespace GoldTon.UI
         private void BuildAlmanacMemo(VisualElement content)
         {
             content.Add(Lbl("ЗОЛОТО И ДЕНЬГИ", "almanac-section"));
-            content.Add(Lbl("• Золото измеряется в килограммах: 1,00 кг = 1 000 монет.\n• Руда копится в рюкзаке. Дробилка у лагеря (E) продаёт руду: золото уезжает на фуре, а тебе капают деньги.\n• На деньги покупаются инструменты, снаряжение и удача — только в лавке торговца в лагере (E). Цена каждого следующего уровня ×1,35 (у рюкзака ×1,3), у карточек по 12 уровней.\n• Три полные фуры — это 60 кг отгруженного золота. Когда они уйдут, ты увидишь финал.", "almanac-p"));
+            content.Add(Lbl("• Золото измеряется в целых килограммах: 1 кг = 1 монета.\n• Руда копится в рюкзаке. Дробилка у лагеря (E) продаёт руду: золото уезжает на фуре, а тебе капают деньги.\n• На деньги покупаются инструменты, снаряжение и удача — только в лавке торговца в лагере (E). Цена каждого следующего уровня ×1,35 (у рюкзака ×1,3), у карточек по 12 уровней.\n• Три полные фуры — это 60 000 кг отгруженного золота. Когда они уйдут, ты увидишь финал.", "almanac-p"));
             content.Add(Lbl("БОГ", "almanac-section"));
             content.Add(Lbl("• Вскроешь Сердце горы — Бог проснётся и один раз восстановит гору целиком: породу, жилы, кристаллы, пещеры, Сердце и самородки. Прогресс, инструменты и деньги остаются.\n• После эпилога нажми «Играть ещё» — Бог восстановит гору ещё раз, и можно копать дальше без целей.", "almanac-p"));
             content.Add(Lbl("УПРАВЛЕНИЕ", "almanac-section"));

@@ -1365,8 +1365,8 @@
     position: absolute;
     left: 50%;
     bottom: 156px;
-    width: 466px;
-    margin-left: -233px;
+    width: 509px;
+    margin-left: -254.5px;
     padding-top: 9px;
     padding-bottom: 9px;
     padding-left: 10px;
@@ -1434,7 +1434,7 @@
 /* Floating feedback (ore gained / handed to crusher / sold) right above the backpack panel. */
 .ore-popup {
     position: absolute;
-    left: 53px;
+    left: 74.5px;
     bottom: 100%;
     width: 360px;
     margin-bottom: 9px;
@@ -1827,28 +1827,48 @@
     color: #a9c1f0;
 }
 
-/* Under the sky chip: remaining torches / ladders for this player (v2.22: 10 torches, 5 ladders). */
+/* Under the sky chip (with a clear gap): remaining torches / ladders shown as icon rows. */
 .gear-chip {
     position: absolute;
     left: 36px;
-    top: 170px;
+    top: 192px;
     flex-direction: column;
-    padding-left: 12px;
-    padding-right: 12px;
+    padding-left: 10px;
+    padding-right: 13px;
     padding-top: 5px;
-    padding-bottom: 6px;
+    padding-bottom: 5px;
     border-radius: 14px;
     background-color: rgba(20, 24, 19, 0.56);
     border-width: 1px;
     border-color: rgba(243, 233, 211, 0.12);
 }
 
+.gear-row {
+    flex-direction: row;
+    align-items: center;
+    min-height: 25px;
+    margin-top: 1px;
+    margin-bottom: 1px;
+}
+
+.gear-icon {
+    width: 20px;
+    height: 20px;
+    margin-right: 8px;
+    -unity-background-scale-mode: scale-to-fit;
+    flex-shrink: 0;
+}
+
+.gear-icon--torch { background-image: url("Icons/gear-torch.png"); }
+.gear-icon--ladder { background-image: url("Icons/gear-ladder.png"); }
+
 .gear-chip-label {
     font-size: 13.5px;
     -unity-font-style: bold;
-    color: rgba(242, 233, 212, 0.88);
-    margin-top: 1px;
-    margin-bottom: 1px;
+    color: rgba(242, 233, 212, 0.9);
+    margin-top: 0;
+    margin-bottom: 0;
+    min-width: 52px;
 }
 
 .gear-chip-label.is-empty { color: #e58f7b; }
@@ -2155,9 +2175,27 @@
 .main-menu-side-title { margin-top: 4px; font-size: 25px; -unity-font-style: bold; color: #f2e9d4; }
 
 .main-menu-tabs { margin-top: 16px; margin-bottom: 12px; }
-.main-menu-tabs .tab { height: 44px; padding-left: 26px; padding-right: 26px; font-size: 17px; }
+.main-menu-tabs .tab {
+    height: 44px;
+    padding-left: 26px;
+    padding-right: 26px;
+    font-size: 17px;
+    color: #f2e9d4;
+    background-color: rgba(20, 24, 19, 0.86);
+    border-color: rgba(236, 226, 202, 0.36);
+}
+.main-menu-tabs .tab:hover {
+    color: #fff6e2;
+    background-color: rgba(242, 233, 212, 0.12);
+    border-color: rgba(243, 212, 140, 0.65);
+}
+.main-menu-tabs .tab.is-active {
+    color: #f3d48c;
+    background-color: rgba(233, 193, 108, 0.20);
+    border-color: #e9c16c;
+}
 
-.main-menu-tab-content { min-height: 560px; }
+.main-menu-tab-content { min-height: 500px; }
 
 .main-menu-tab-desc {
     margin-bottom: 10px;

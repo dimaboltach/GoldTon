@@ -90,6 +90,11 @@ namespace GoldTon.Tests.PlayMode
             yield return null;
         }
 
+        private static float ColorBrightness(Color color)
+        {
+            return (0.2126f * color.r) + (0.7152f * color.g) + (0.0722f * color.b);
+        }
+
         private static string[] LabelTexts(VisualElement parent)
         {
             var labels = parent.Query<Label>().ToList();
@@ -160,11 +165,12 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.IsToolUnlocked(ToolId.Drill), Is.False);
             Assert.That(_session.IsToolUnlocked(ToolId.Cutter), Is.False);
 
-            // HUD: goal 1/11, "ДОБЫТО" gold + depth bar, 6 slots with the pick unlocked and the jackhammer locked.
+            // HUD: goal 1/11, 6 slots with the pick unlocked and the jackhammer locked. v2.30 removed the whole
+            // top-center «ДОБЫТО» gold + depth block.
             Assert.That(_root.Q<Label>("goal-eyebrow").text, Is.EqualTo("ЦЕЛЬ 1/11 · ПЕРВЫЙ УДАР"));
-            Assert.That(_root.Q<Label>("total-eyebrow").text, Is.EqualTo("ДОБЫТО"));
-            Assert.That(_root.Q<Label>("total-goal").text, Is.EqualTo("кг · глубина 0,0 м"));
-            Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo("0,000"));
+            Assert.That(_root.Q("total-block"), Is.Null, "v2.30: the top-center «ДОБЫТО» block was removed from the HUD.");
+            Assert.That(_root.Q<Label>("total-eyebrow"), Is.Null);
+            Assert.That(LabelTexts(_root.Q("hud-root")), Does.Not.Contain("ДОБЫТО"), "No «ДОБЫТО» caption remains anywhere in the HUD.");
             Assert.That(_root.Q<Label>("coins-caption").text, Is.EqualTo("деньги"), "Gold is shown in kg; the wallet holds money.");
             Assert.That(_root.Q<Label>("coins-value").text, Is.EqualTo("0"));
             Assert.That(_root.Q("slots").childCount, Is.EqualTo(6));
@@ -191,13 +197,13 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(artifactNames.Count, Is.EqualTo(8), "All eight findings have unique names.");
             Assert.That(_root.Q<Label>("level-text").text, Is.EqualTo("Ур. 1 · 0 / 100 XP"));
             Assert.That(_root.Q<Label>("context-hint").text, Does.StartWith("Возьмите кирку"));
-            Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Магазин"));
+            Assert.That(LabelTexts(_root.Q("key-hints")), Does.Not.Contain("Магазин"), "v2.30: the «E Магазин» hint was removed from the bottom-right HUD.");
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Not.Contain("Снаряжение"));
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Факел"));
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Лестница"));
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Навыки"));
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Задания"));
-            Assert.That(LabelTexts(_root.Q("key-hints")), Does.Contain("Справочник"));
+            Assert.That(LabelTexts(_root.Q("key-hints")), Does.Not.Contain("Справочник"), "v2.30: «H Справочник» became a dedicated menu button, so its HUD key hint is gone.");
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Not.Contain("Погода"));
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Not.Contain("Прыжок"), "v2.29: jump hint removed from the bottom-right HUD.");
             Assert.That(LabelTexts(_root.Q("key-hints")), Does.Not.Contain("Присесть"), "v2.29: crouch hint removed from the bottom-right HUD.");
@@ -214,7 +220,32 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_root.Q<Label>("backpack-title").text, Is.EqualTo("РЮКЗАК"));
             Assert.That(_root.Q<Label>("backpack-text").text, Is.EqualTo("0 / 80"));
             Assert.That(_root.Q<Label>("backpack-state").text, Is.EqualTo("Пусто — копайте породу"));
-            Assert.That(_root.Q<Label>("backpack-gold").text, Is.EqualTo("0,000 кг"));
+            Assert.That(_root.Q<Label>("backpack-gold").text, Is.EqualTo("0 кг"), "v2.30: gold is shown in whole kilograms.");
+            // v2.30: the backpack bar is exactly as wide as the laid-out row of tool slots 1–6 (509 px for the current labels).
+            VisualElement slotsRow = _root.Q("slots");
+            float slotsLeft = float.MaxValue;
+            float slotsRight = float.MinValue;
+            foreach (VisualElement slotItem in slotsRow.Children())
+            {
+                slotsLeft = Mathf.Min(slotsLeft, slotItem.worldBound.xMin);
+                slotsRight = Mathf.Max(slotsRight, slotItem.worldBound.xMax);
+            }
+            Assert.That(slotsRight - slotsLeft, Is.GreaterThan(400f), "Six tool slots are laid out in a row.");
+            Assert.That(_root.Q("backpack-row").worldBound.width, Is.EqualTo(slotsRight - slotsLeft).Within(1.5f), "v2.30: the backpack table is exactly as wide as the weapon/tool slots 1–6.");
+            // v2.30: torches / ladders are picture rows with «N / max», and the chip has a clear gap below the sky chip.
+            Assert.That(_root.Q<Label>("torch-count").text, Is.EqualTo("10 / 10"));
+            Assert.That(_root.Q<Label>("ladder-count").text, Is.EqualTo("5 / 5"));
+            Assert.That(_root.Q(className: "gear-icon--torch"), Is.Not.Null, "The torch row uses a picture icon.");
+            Assert.That(_root.Q(className: "gear-icon--ladder"), Is.Not.Null, "The ladder row uses a picture icon.");
+            VisualElement skyChip = _root.Q("sky-chip");
+            VisualElement gearChip = _root.Q("gear-chip");
+            Assert.That(gearChip.worldBound.yMin - skyChip.worldBound.yMax, Is.GreaterThanOrEqualTo(8f), "v2.30: a clear gap separates the clock/weather chip from the torches/ladders chip.");
+            // v2.30: the clock shows hours AND minutes (HH:MM), no longer whole hours only.
+            _session.Weather.SetTimeOfDay(10.5f);
+            yield return new WaitForSecondsRealtime(0.3f);
+            Assert.That(_root.Q<Label>("sky-time").text, Is.EqualTo("10:30"), "v2.30: the HUD clock shows minutes (10:30), not just 10:00.");
+            Assert.That(_session.Weather.TimeLabel, Does.Match(@"^\d\d:\d\d$"));
+            _session.Weather.SetTimeOfDay(10f);
         }
 
         [UnityTest]
@@ -238,7 +269,7 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.BackpackCount, Is.GreaterThan(0), "Dug ore goes into the backpack.");
             long oreValue = _session.BackpackGoldDg;
             Assert.That(oreValue, Is.GreaterThan(0L), "The backpack keeps the gold value of the ore.");
-            Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo(HudFormatting.FormatGoldKgNumber(looseGold)));
+            Assert.That(_root.Q("total-block"), Is.Null, "v2.30: no top-center «ДОБЫТО» block.");
             long goldBeforeCrush = _session.TotalGoldDg;
             long coinsBeforeCrush = _session.Coins;
             Assert.That(_root.Q<Label>("backpack-text").text, Does.EndWith(" / 80"));
@@ -248,7 +279,8 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_root.Q("slot-item-3").ClassListContains("locked"), Is.True);
             Assert.That(LabelTexts(_root.Q("toasts")), Does.Contain("Инструменты покупаются в лавке торговца в лагере (E)"));
 
-            // Carry the ore to the yard crusher: stand next to it, E pours the backpack into the hopper while standing still.
+            // Carry the ore to the yard crusher: E hands the backpack load over chunk by chunk (v2.30: gradual and the
+            // player may walk during the handoff — see Crusher_PourIsGradual_AllowsWalking_AndUnsentOreStaysInBackpack).
             _session.Walker.RestorePose(new Vector3(_session.CrusherPosition.x, 0.06f, _session.CrusherPosition.z + 2.2f), 180f, 0f);
             Physics.SyncTransforms();
             yield return null;
@@ -260,14 +292,10 @@ namespace GoldTon.Tests.PlayMode
             yield return null;
             int piecesBeforePour = _session.BackpackCount;
             yield return PressKey(Key.E);
-            Assert.That(_session.IsPouringCrusher, Is.True, "E at the crusher starts handing the backpack load to the hopper (player stands still).");
-            Assert.That(_session.BackpackCount, Is.EqualTo(0), "v2.29: the load disappears from the backpack the instant it is handed to the crusher.");
-            Assert.That(_session.BackpackGoldDg, Is.EqualTo(0L));
-            Assert.That(_session.PourPieces, Is.EqualTo(piecesBeforePour));
-            Assert.That(_root.Q<Label>("backpack-text").text, Is.EqualTo("0 / 80"), "The HUD backpack empties immediately on handoff.");
+            Assert.That(_session.IsPouringCrusher, Is.True, "E at the crusher starts handing the backpack load to the hopper.");
+            Assert.That(_session.PourPieces, Is.EqualTo(piecesBeforePour), "The handoff remembers the whole planned load.");
             Assert.That(_root.Q("backpack-row").ClassListContains("is-pouring"), Is.True);
             Assert.That(_root.Q<Label>("backpack-state").text, Does.Contain("Передаю руду"));
-            Assert.That(_root.Q<Label>("ore-popup").text, Does.StartWith("В дробилку: " + piecesBeforePour + " руды"), "The handoff popup confirms the transfer right away.");
 
             YardView yard = Object.FindAnyObjectByType<YardView>();
             Assert.That(yard, Is.Not.Null);
@@ -288,13 +316,17 @@ namespace GoldTon.Tests.PlayMode
                 yield return null;
             }
 
-            yield return null; // let FirstPersonViewTools.Update restore the selected tool after the pour finished
+            yield return null; // let FirstPersonViewTools.Update restore the selected tool / HUD after the pour finished
             Assert.That(_session.IsPouringCrusher, Is.False);
             Assert.That(_session.IsCrushing, Is.True, "Once the load is handed over, crushing starts automatically.");
             Assert.That(pourViewTools.IsPourPoseActive, Is.False, "After the handoff the selected tool returns to the hands.");
             Assert.That(pourViewTools.ToolModels[(int)ToolId.Pick].activeSelf, Is.True);
             Assert.That(_session.CrushPendingCount, Is.EqualTo(piecesBeforePour), "The crusher processes the full handed-over load.");
             Assert.That(_session.BackpackCount, Is.EqualTo(0), "The backpack stays empty while the crusher works.");
+            Assert.That(_session.BackpackGoldDg, Is.EqualTo(0L));
+            Assert.That(_root.Q<Label>("backpack-text").text, Is.EqualTo("0 / 80"), "The HUD backpack is empty once the handoff finished.");
+            Assert.That(_root.Q<Label>("backpack-gold").text, Is.EqualTo("0 кг"));
+            Assert.That(_root.Q<Label>("ore-popup").text, Does.StartWith("В дробилку: " + piecesBeforePour + " руды"), "After the handoff the popup confirms what actually went into the hopper.");
             yield return null;
             Assert.That(yard.IsProgressBarVisible, Is.True, "While crushing, a big progress bar is visible on the crusher.");
             Assert.That(_session.CurrentHudState.HintRows[0].Segments[0].Text, Does.Contain("перерабатывает руду"));
@@ -309,13 +341,13 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.TotalGoldDg, Is.EqualTo(goldBeforeCrush + oreValue), "Crushed ore becomes sold gold (tracked in kg).");
             long money = EconomyRules.GoldToMoney(oreValue);
             Assert.That(_session.Coins, Is.EqualTo(coinsBeforeCrush + money), "The crusher pays money coins for the gold: 10 dg = 1 coin.");
-            Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo(HudFormatting.FormatGoldKgNumber(_session.TotalGoldDg)));
+            Assert.That(_root.Q("total-block"), Is.Null, "v2.30: the HUD has no top-center «ДОБЫТО» block.");
             Assert.That(_root.Q<Label>("coins-value").text, Is.EqualTo(HudFormatting.FormatMoney(_session.Coins)));
             Assert.That(LabelTexts(_root.Q("toasts")), Does.Contain("Переработано: +" + HudFormatting.FormatGoldKg(oreValue) + " → +" + HudFormatting.FormatMoney(money) + " мон."));
             Assert.That(_root.Q<Label>("ore-popup").text, Is.EqualTo("Продано: +" + HudFormatting.FormatGoldKg(oreValue) + " → +" + HudFormatting.FormatMoney(money) + " мон."), "The floating feedback next to the backpack shows what the load brought.");
             Assert.That(_session.ShippedGoldDg, Is.EqualTo(oreValue), "Crushed gold is loaded onto a truck and counts as shipped.");
             Assert.That(yard.IsProgressBarVisible, Is.False, "The crusher progress bar hides when the drum stops.");
-            Assert.That(_session.Goals.IsCompleted(GoalSystem.GoalFirstGold), Is.False.Or.True, "Goal 2 only waits for 30 g of credited gold.");
+            Assert.That(_session.Goals.IsCompleted(GoalSystem.GoalFirstGold), Is.False.Or.True, "Goal 2 only waits for 30 кг (300 dg) of credited gold.");
 
             // Earn enough for the jackhammer card (420 coins in v2.29 — 5x the old price), buy it and the slot unlocks.
             _session.CreditMoney(420L);
@@ -401,8 +433,12 @@ namespace GoldTon.Tests.PlayMode
             yield return null;
             Assert.That(_session.Goals.IsCompleted(GoalSystem.GoalBlocks), Is.True, "Goal 1 (first strike).");
 
-            // Goal 2: 30 g of gold.
-            _session.CreditGold(320L); // 0,032 кг gold -> 32 coins
+            // v2.30: Goal 2 (First Gold) shows no bottom-left «ищите золотые вкрапления…» hint.
+            Assert.That(_root.Q<Label>("context-hint").resolvedStyle.display, Is.EqualTo(DisplayStyle.None), "Goal 2 shows no bottom-left hint.");
+            Assert.That(_root.Q<Label>("context-hint").text, Is.Empty);
+
+            // Goal 2: 30 кг of gold.
+            _session.CreditGold(320L); // 320 dg = 32 displayed kg gold -> 32 coins
             yield return null;
             Assert.That(_session.Goals.IsCompleted(GoalSystem.GoalFirstGold), Is.True, "Goal 2 (first gold).");
             Assert.That(_session.Goals.ActiveIndex, Is.EqualTo(2));
@@ -641,7 +677,7 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(rocks, Does.Contain("Гранит").And.Contain("Кристалл").And.Contain("Сердце горы").And.Contain("Твёрдость"));
             yield return PressKey(Key.D);
             string memo = string.Join(" ", LabelTexts(_root.Q("overlay-root")));
-            Assert.That(memo, Does.Contain("1,00 кг = 1 000 монет").And.Contain("БОГ"));
+            Assert.That(memo, Does.Contain("1 кг = 1 монета").And.Contain("60 000 кг").And.Contain("БОГ"));
             yield return PressKey(Key.Escape);
             Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None));
             Assert.That(Time.timeScale, Is.EqualTo(1f));
@@ -676,29 +712,32 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(grid.BlocksBroken, Is.EqualTo(blocksBefore), "No digging happens while the backpack is full.");
             Assert.That(_session.BackpackCount, Is.EqualTo(_session.BackpackCapacity));
 
-            // E at the crusher melts the load, credits coins, ships the gold and empties the backpack.
+            // E at the crusher hands the load over chunk by chunk, credits coins, ships the gold and empties the backpack.
             _session.Walker.RestorePose(new Vector3(_session.CrusherPosition.x, 0.06f, _session.CrusherPosition.z + 2.2f), 180f, 0f);
             Physics.SyncTransforms();
             yield return null;
             yield return null;
             yield return PressKey(Key.E);
-            Assert.That(_session.IsPouringCrusher, Is.True, "E hands the full backpack to the crusher while standing still.");
-            Assert.That(_session.BackpackCount, Is.EqualTo(0), "The full load leaves the backpack immediately on handoff.");
-            Assert.That(_session.BackpackGoldDg, Is.EqualTo(0L));
-            Assert.That(_root.Q<Label>("backpack-text").text, Is.EqualTo("0 / 80"));
-            Assert.That(_root.Q("backpack-row").ClassListContains("is-full"), Is.False, "The bar is no longer full the moment the load is handed over.");
+            Assert.That(_session.IsPouringCrusher, Is.True, "E hands the full backpack to the crusher.");
+            Assert.That(_session.BackpackCount, Is.LessThan(_session.BackpackCapacity), "v2.30: the full load is handed over chunk by chunk instead of vanishing in one instant.");
             float pourDeadline = Time.realtimeSinceStartup + 5f;
             while (_session.IsPouringCrusher && Time.realtimeSinceStartup < pourDeadline)
             {
                 yield return null;
             }
 
+            yield return null;
+            Assert.That(_session.IsPouringCrusher, Is.False);
+            Assert.That(_session.BackpackCount, Is.EqualTo(0), "After the complete handoff the backpack is empty.");
+            Assert.That(_session.BackpackGoldDg, Is.EqualTo(0L));
+            Assert.That(_root.Q<Label>("backpack-text").text, Is.EqualTo("0 / 80"));
+            Assert.That(_root.Q("backpack-row").ClassListContains("is-full"), Is.False, "The bar is no longer full once the load is handed over.");
             Assert.That(_session.IsCrushing, Is.True);
             Assert.That(_session.CrushPendingCount, Is.EqualTo(80));
             _session.FinishCrushingImmediately();
             yield return null;
             Assert.That(_session.BackpackCount, Is.EqualTo(0));
-            Assert.That(_session.TotalGoldDg, Is.EqualTo(4200L), "Crushed ore becomes sold gold (0,420 кг).");
+            Assert.That(_session.TotalGoldDg, Is.EqualTo(4200L), "Crushed ore becomes sold gold (420 кг).");
             Assert.That(_session.Coins, Is.EqualTo(420L), "The crusher pays money for the gold: 4 200 dg -> 420 coins.");
             Assert.That(_session.ShippedGoldDg, Is.EqualTo(4200L));
             Assert.That(_session.IsBackpackFull, Is.False);
@@ -758,6 +797,13 @@ namespace GoldTon.Tests.PlayMode
                     {
                         if (grid.GetMaterial(x, y, z) == material)
                         {
+                            // v2.30: only voxels under the real mountain footprint can be struck (the flat apron is protected).
+                            Vector3 center = MountainGrid.VoxelCenter(x, y, z);
+                            if (!grid.IsMountainFootprint(center.x, center.z))
+                            {
+                                continue;
+                            }
+
                             fx = x;
                             fy = y;
                             fz = z;
@@ -960,8 +1006,8 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.Nuggets[1].IsCollected, Is.True, "A collected nugget stays collected.");
             Assert.That(_session.Artifacts[4].IsCollected, Is.True, "A collected finding stays collected.");
             Assert.That(_session.Goals.IsCompleted(GoalSystem.GoalBlocks), Is.True);
-            Assert.That(_root.Q<Label>("total-value").text, Is.EqualTo(HudFormatting.FormatGoldKgNumber(totalGold)));
-            Assert.That(_root.Q<Label>("total-goal").text, Does.StartWith("кг · глубина "));
+            Assert.That(_root.Q("total-block"), Is.Null, "v2.30: the top-center «ДОБЫТО» block was removed.");
+            Assert.That(_root.Q<Label>("backpack-gold").text, Is.EqualTo(HudFormatting.FormatGoldKg(savedBackpackGold)));
             Assert.That(_root.Q("slot-item-3").ClassListContains("locked"), Is.False, "Unlocked tools stay unlocked after load.");
             Assert.That(_session.DynamiteCharges, Is.EqualTo(0));
             Assert.That(_session.BackpackCount, Is.EqualTo(savedBackpackCount), "Unprocessed ore in the backpack survives save/load.");
@@ -1258,6 +1304,24 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.TryPlaceTorch(new Vector3(-33.4f, 0.05f, -34f), Vector3.up), Is.True, "A torch 2.6 m away is allowed.");
             Assert.That(_session.TorchCount, Is.EqualTo(2));
             Assert.That(LabelTexts(_root.Q("toasts")), Does.Contain("Слишком близко к другому факелу — между факелами нужно не меньше 2,5 м"));
+
+            // v2.30: Minecraft-style torch model (square stick + glowing block head, no cup), rising smoke and looping embers.
+            TorchLight torch = _session.Torches[0];
+            Assert.That(torch, Is.Not.Null);
+            Assert.That(torch.transform.Find("Stick"), Is.Not.Null, "v2.30: the torch has a square Minecraft-like wooden stick.");
+            Assert.That(torch.transform.Find("Head"), Is.Not.Null, "v2.30: the torch has a glowing block head.");
+            Assert.That(torch.transform.Find("FlameTip"), Is.Not.Null);
+            Assert.That(torch.transform.Find("WickCup"), Is.Null, "The old cup-shaped torch top is gone.");
+            Assert.That(torch.Smoke, Is.Not.Null, "v2.30: the torch has a smoke particle system.");
+            Assert.That(torch.Smoke.main.loop, Is.True);
+            Assert.That(torch.Embers, Is.Not.Null, "v2.30: the torch has a looping ember-crackle audio source.");
+            Assert.That(torch.Embers.clip, Is.Not.Null, "The torch ember loop clip is wired.");
+            Assert.That(torch.Embers.loop, Is.True);
+            Assert.That(torch.Embers.clip.length, Is.GreaterThan(3f), "The ember crackle is a several-second seamless loop.");
+            yield return new WaitForSecondsRealtime(0.35f);
+            Assert.That(torch.Smoke.isPlaying, Is.True, "Torch smoke keeps rising while the torch is placed.");
+            Assert.That(torch.Embers.isPlaying, Is.True, "Torch embers crackle in a loop while the torch is placed.");
+            Assert.That(torch.Smoke.particleCount, Is.GreaterThanOrEqualTo(0));
         }
 
         [UnityTest]
@@ -1437,16 +1501,16 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(LabelTexts(_root.Q("toasts")), Does.Contain("Лимит лестниц: 5 на игрока — уберите лишнюю лестницу (E)"));
 
             yield return new WaitForSecondsRealtime(0.22f);
-            Assert.That(torchLabel.text, Is.EqualTo("Факелы (G): 0 из 10"), "The left HUD shows how many torches are still available.");
-            Assert.That(ladderLabel.text, Is.EqualTo("Лестницы (L): 0 из 5"), "The left HUD shows how many ladders are still available.");
+            Assert.That(torchLabel.text, Is.EqualTo("0 / 10"), "The left HUD shows how many torches are still available.");
+            Assert.That(ladderLabel.text, Is.EqualTo("0 / 5"), "The left HUD shows how many ladders are still available.");
 
             Assert.That(_session.TryRemoveTorch(_session.Torches[0]), Is.True);
             Assert.That(_session.TryRemoveLadder(_session.Ladders[0]), Is.True);
             Assert.That(_session.TorchRemaining, Is.EqualTo(1));
             Assert.That(_session.LadderRemaining, Is.EqualTo(1));
             yield return new WaitForSecondsRealtime(0.22f);
-            Assert.That(torchLabel.text, Is.EqualTo("Факелы (G): 1 из 10"));
-            Assert.That(ladderLabel.text, Is.EqualTo("Лестницы (L): 1 из 5"));
+            Assert.That(torchLabel.text, Is.EqualTo("1 / 10"));
+            Assert.That(ladderLabel.text, Is.EqualTo("1 / 5"));
         }
 
         [UnityTest]
@@ -1514,7 +1578,7 @@ namespace GoldTon.Tests.PlayMode
         }
 
         [UnityTest]
-        public IEnumerator Crusher_PourRequiresStandingStill_AndUpgradeSpeedsProcessing()
+        public IEnumerator Crusher_PourIsGradual_AllowsWalking_AndUnsentOreStaysInBackpack()
         {
             yield return null;
             _session.QaAddOre(40, 2000L);
@@ -1524,13 +1588,21 @@ namespace GoldTon.Tests.PlayMode
             yield return null;
             Assert.That(_session.TryStartPouring(), Is.True, "Pouring starts when the backpack has ore.");
             Assert.That(_session.IsPouringCrusher, Is.True);
-            Assert.That(_session.BackpackCount, Is.EqualTo(0), "The load leaves the backpack immediately when pouring starts.");
             Assert.That(_session.PourPieces, Is.EqualTo(40));
-            yield return null;
-            InputSystem.QueueStateEvent(_keyboard, new KeyboardState(Key.W));
+            float firstChunkDeadline = Time.realtimeSinceStartup + 1f;
+            while (_session.PourTransferredPieces == 0 && Time.realtimeSinceStartup < firstChunkDeadline)
+            {
+                yield return null;
+            }
+
+            Assert.That(_session.PourTransferredPieces, Is.GreaterThan(0), "v2.30: the first chunk is thrown right away on the next frame.");
+            Assert.That(_session.BackpackCount, Is.LessThan(40), "v2.30: ore leaves the backpack chunk by chunk instead of vanishing all at once.");
+
+            // Walking during the handoff is allowed (v2.30: no movement lock, no «стойте на месте»).
+            InputSystem.QueueStateEvent(_keyboard, new KeyboardState(Key.S));
             InputSystem.Update();
-            float deadline = Time.realtimeSinceStartup + 0.3f;
-            while (_session.IsPouringCrusher && Time.realtimeSinceStartup < deadline)
+            float walkStart = Time.realtimeSinceStartup;
+            while (Time.realtimeSinceStartup - walkStart < 0.28f)
             {
                 yield return null;
             }
@@ -1539,17 +1611,53 @@ namespace GoldTon.Tests.PlayMode
             InputSystem.Update();
             Vector3 now = _walker.transform.position;
             float moved = new Vector2(now.x - crusherSpot.x, now.z - crusherSpot.z).magnitude;
-            Assert.That(moved, Is.LessThan(0.12f), "The player must stand still while the backpack pours into the crusher basket.");
-            float guard = Time.realtimeSinceStartup + 5f;
+            Assert.That(moved, Is.GreaterThan(0.25f), "v2.30: the player can walk while handing ore to the crusher.");
+            Assert.That(_session.IsPouringCrusher, Is.True, "A short step away (within ~4 m) does not cancel the handoff.");
+            float guard = Time.realtimeSinceStartup + 6f;
             while (_session.IsPouringCrusher && Time.realtimeSinceStartup < guard)
             {
                 yield return null;
             }
 
+            Assert.That(_session.IsPouringCrusher, Is.False);
             Assert.That(_session.IsCrushing, Is.True, "Handing over the load starts crushing automatically; the player may leave now.");
-            Assert.That(_session.CrushPendingCount, Is.EqualTo(40), "The full handed-over load goes into the crusher.");
+            Assert.That(_session.CrushPendingCount, Is.EqualTo(40), "The full handed-over load goes into the crusher after a complete handoff.");
+            Assert.That(_session.BackpackCount, Is.EqualTo(0), "Everything was transferred when the player stayed nearby.");
             _session.FinishCrushingImmediately();
             yield return null;
+
+            // Interrupted handoff: walking far away leaves every unthrown piece in the backpack and crushes only what
+            // actually went into the hopper.
+            _session.QaAddOre(50, 5000L);
+            _walker.RestorePose(crusherSpot, 180f, 0f);
+            Physics.SyncTransforms();
+            yield return null;
+            Assert.That(_session.TryStartPouring(), Is.True);
+            float emitDeadline = Time.realtimeSinceStartup + 1f;
+            while (_session.PourTransferredPieces == 0 && Time.realtimeSinceStartup < emitDeadline)
+            {
+                yield return null;
+            }
+
+            Assert.That(_session.PourTransferredPieces, Is.GreaterThan(0), "At least the first chunk left the backpack before the interruption.");
+            int leftBeforeLeaving = _session.BackpackCount;
+            long goldLeftBeforeLeaving = _session.BackpackGoldDg;
+            Assert.That(leftBeforeLeaving, Is.GreaterThan(0), "Some ore is still in the backpack in the middle of the handoff.");
+            // Walk far outside the crusher radius in the middle of the handoff.
+            _walker.RestorePose(new Vector3(crusherSpot.x, 0.06f, crusherSpot.z - 14f), 0f, 0f);
+            Physics.SyncTransforms();
+            yield return null;
+            yield return null;
+            Assert.That(_session.IsPouringCrusher, Is.False, "v2.30: walking too far away cancels the remaining handoff.");
+            Assert.That(_session.IsCrushing, Is.True, "The part that was already thrown starts crushing.");
+            Assert.That(_session.BackpackCount, Is.EqualTo(leftBeforeLeaving), "v2.30: ore that was not thrown yet stays in the backpack.");
+            Assert.That(_session.BackpackGoldDg, Is.EqualTo(goldLeftBeforeLeaving), "The unthrown remainder keeps its gold value in the backpack.");
+            Assert.That(_session.CrushPendingCount, Is.GreaterThan(0).And.LessThan(50), "Only the actually transferred part went into the crusher.");
+            Assert.That(_session.CrushPendingCount + _session.BackpackCount, Is.EqualTo(50), "Conservation: transferred pieces + remaining backpack = 50.");
+            Assert.That(string.Join(" ", LabelTexts(_root.Q("toasts"))), Does.Contain("Вы отошли от дробилки"), "A toast explains that the unthrown ore stayed in the backpack.");
+            _session.FinishCrushingImmediately();
+            yield return null;
+
             float slowSeconds = _session.CalculateCrusherSeconds(200);
             Assert.That(slowSeconds, Is.GreaterThan(_session.CalculateCrusherSeconds(50)), "More ore takes longer to process.");
             _session.CreditMoney(60L);
@@ -2016,6 +2124,26 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_root.Q<VisualElement>("overlay-root").Q("main-menu-root"), Is.Not.Null);
             Assert.That(_root.Q<Label>(className: "main-menu-title").text, Is.EqualTo("СЕРДЦЕ ГОРЫ"));
 
+            // v2.30: the cluttered lead paragraph, the two upgrade columns (Кирка=>резак / Рюкзак=>дробилка), the
+            // «выберите вкладку мышью» footer and the «СОВЕТ» box are gone; the shortcut button opens the almanac.
+            Assert.That(_root.Q("main-menu-lead"), Is.Null, "v2.30: the lead paragraph under the title was removed.");
+            Assert.That(_root.Q("main-menu-chips"), Is.Null, "v2.30: the two upgrade columns were removed from the main menu.");
+            Assert.That(_root.Q("main-menu-foot"), Is.Null, "v2.30: the «выберите вкладку мышью» footer was removed.");
+            Assert.That(_root.Q("main-menu-note"), Is.Null, "v2.30: the «СОВЕТ» box on the Music tab was removed.");
+            string mainMenuLabels = string.Join(" ", LabelTexts(_root.Q("overlay-root")));
+            Assert.That(mainMenuLabels, Does.Not.Contain("Сохранение загружено").And.Not.Contain("Сохранение загружено").And.Not.Contain("выберите вкладку мышью").And.Not.Contain("СОВЕТ").And.Not.Contain("Кирка → отбойник").And.Not.Contain("Рюкзак → дробилка"));
+            Button almanacButton = _root.Q<Button>("main-menu-almanac-button");
+            Assert.That(almanacButton, Is.Not.Null, "v2.30: «Справочник» is a dedicated button in the main menu.");
+            Assert.That(almanacButton.text, Is.EqualTo("Справочник"));
+            SubmitButton(almanacButton);
+            yield return null;
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Almanac), "v2.30: the menu button opens the almanac.");
+            Assert.That(string.Join(" ", LabelTexts(_root.Q("overlay-root"))), Does.Contain("СПРАВОЧНИК"));
+            _menuView.CloseScreen();
+            yield return null;
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.MainMenu), "v2.30: closing the almanac returns to the main menu it was opened from.");
+            Assert.That(Time.timeScale, Is.EqualTo(0f), "The main menu stays paused behind the returned almanac.");
+
             // The main menu has exactly the requested tabs: Музыка, Управление, Сеть.
             var tabTexts = new List<string>();
             foreach (Button button in _root.Query<Button>(className: "tab").ToList())
@@ -2026,6 +2154,11 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(tabTexts, Is.EqualTo(new[] { "Музыка", "Управление", "Сеть" }), "Main menu tabs are Музыка / Управление / Сеть.");
             Assert.That(_root.Q<Button>("menu-tab-0").ClassListContains("is-active"), Is.True, "The music tab is selected by default.");
             Assert.That(LabelTexts(_root.Q("overlay-root")), Does.Contain("Общая громкость").And.Contain("Музыка").And.Contain("Эффекты"));
+            Assert.That(LabelTexts(_root.Q("overlay-root")), Does.Not.Contain("СОВЕТ"), "v2.30: no advice box on the Music tab.");
+            // v2.30: tab captions are light/high-contrast (they used to be dark and unreadable).
+            Assert.That(ColorBrightness(_root.Q<Button>("menu-tab-0").resolvedStyle.color), Is.GreaterThan(0.6f), "The active tab label is bright and readable.");
+            Assert.That(ColorBrightness(_root.Q<Button>("menu-tab-1").resolvedStyle.color), Is.GreaterThan(0.6f), "Inactive tab labels are bright and readable (not black).");
+            Assert.That(ColorBrightness(_root.Q<Button>("menu-tab-2").resolvedStyle.color), Is.GreaterThan(0.6f), "Network tab label is bright and readable too.");
 
             // Clicking «Управление» shows mouse sensitivity, fullscreen and the controls reference (moved out of the HUD).
             SubmitButton(_root.Q<Button>("menu-tab-1"));
@@ -2084,7 +2217,14 @@ namespace GoldTon.Tests.PlayMode
                 buttonTexts.Add(button.text);
             }
 
-            Assert.That(buttonTexts, Does.Contain("Продолжить").And.Contain("Вернуться на старт").And.Contain("Начать заново"));
+            Assert.That(buttonTexts, Does.Contain("Продолжить").And.Contain("Справочник").And.Contain("Вернуться на старт").And.Contain("Начать заново"));
+            SubmitButton(_root.Q<Button>("main-menu-almanac-button"));
+            yield return null;
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Almanac), "The pause menu's «Справочник» button opens the almanac.");
+            _menuView.CloseScreen();
+            yield return null;
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Pause), "Closing the almanac returns to the pause menu.");
+            Assert.That(Time.timeScale, Is.EqualTo(0f));
             SubmitButton(_root.Q<Button>("menu-tab-2"));
             yield return null;
             Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Pause));
@@ -2181,8 +2321,8 @@ namespace GoldTon.Tests.PlayMode
             // New life around the camp, tent area and processing yard.
             string[] requiredProps =
             {
-                "SitLog", "SitLogSW", "LogStack", "StumpPan", "CrateTop", "CampPickaxe", "CampSign",
-                "CampLanternPath", "CampLanternPavilion", "SmallTent", "TentCrate", "TentBarrel", "TentLog",
+                "SitLog", "SitLogSW", "LogStack", "StumpPan", "CrateTop", "CampPickaxe",
+                "CampLanternPavilion", "SmallTent", "TentCrate", "TentBarrel", "TentLog",
                 "YardCrateA", "YardCrateB", "YardCrateTop", "YardBarrelA", "YardBarrelB", "YardLogStack", "YardOrePile", "YardShovel"
             };
             foreach (string propName in requiredProps)
@@ -2200,9 +2340,227 @@ namespace GoldTon.Tests.PlayMode
                 Assert.That(colliderObject.GetComponent<Collider>(), Is.Not.Null);
             }
 
-            // The two warm lanterns light the path towards the style pavilion and tents.
-            Assert.That(GameObject.Find("CampLanternPath").GetComponentInChildren<Light>(), Is.Not.Null);
-            Assert.That(GameObject.Find("CampLanternPavilion").GetComponentInChildren<Light>(), Is.Not.Null);
+            // The pavilion lantern still lights the trail; v2.30 removed the mid-camp lantern and the wooden sign.
+            Assert.That(GameObject.Find("CampLanternPath"), Is.Null, "v2.30: the mid-camp lantern was removed on request.");
+            Assert.That(GameObject.Find("CampSign"), Is.Null, "v2.30: the camp sign was removed on request.");
+            Assert.That(GameObject.Find("CampLanternPavilion").GetComponentInChildren<Light>(), Is.Not.Null, "The pavilion lantern stays.");
+
+            // v2.30: the pan rests on the real measured top of the mossy stump instead of hovering at y = 0.55.
+            GameObject pan = GameObject.Find("StumpPan");
+            float panBottom = float.MaxValue;
+            foreach (Renderer renderer in pan.GetComponentsInChildren<Renderer>())
+            {
+                panBottom = Mathf.Min(panBottom, renderer.bounds.min.y);
+            }
+
+            float stumpTop = float.MinValue;
+            foreach (Renderer renderer in stump.GetComponentsInChildren<Renderer>())
+            {
+                stumpTop = Mathf.Max(stumpTop, renderer.bounds.max.y);
+            }
+
+            Assert.That(panBottom, Is.InRange(stumpTop - 0.09f, stumpTop + 0.02f), $"v2.30: the pan sits ON the stump top (pan bottom {panBottom:0.000}, stump top {stumpTop:0.000}) instead of floating in the air.");
+            // v2.30: the Quaternius palette now maps «Wood» (capital W), so the stump keeps its wooden colour.
+            foreach (Renderer renderer in stump.GetComponentsInChildren<Renderer>())
+            {
+                foreach (Material material in renderer.sharedMaterials)
+                {
+                    Assert.That(material, Is.Not.Null);
+                    Assert.That(material.name, Does.Not.StartWith("DefaultMat"), "v2.30: the stump no longer falls back to the pale DefaultMat (missing «Wood» palette key fixed).");
+                }
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator World_V230_WaterIsLoweredAnimatedAndSolid_FenceAndRoadLanterns()
+        {
+            yield return null;
+            yield return null;
+            BackdropView backdrop = Object.FindAnyObjectByType<BackdropView>();
+            Assert.That(backdrop, Is.Not.Null);
+
+            // v2.30: water is lowered 1 m BELOW the meadow (y = -1) in a 3 m deep carved basin instead of floating above
+            // the ground/grass; the playable slabs stay at y = 0.
+            Assert.That(BackdropView.WaterLevelY, Is.EqualTo(-1f).Within(0.001f), "Water sits below the meadow level (y = 0).");
+            Assert.That(BackdropView.ValleyFloorY, Is.LessThan(BackdropView.WaterLevelY - 1.5f), "The basin floor is carved well below the water surface.");
+            Physics.SyncTransforms();
+            Assert.That(Physics.Raycast(new Vector3(0f, 4f, -35f), Vector3.down, out RaycastHit groundHit, 8f), Is.True);
+            Assert.That(groundHit.point.y, Is.GreaterThan(BackdropView.WaterLevelY + 0.5f), "The playable ground stays well above the water level.");
+
+            // Dynamic animating water surface + drifting foam ripples.
+            GameObject surfaceObject = GameObject.Find("WaterSurface");
+            Assert.That(surfaceObject, Is.Not.Null, "v2.30: the pool/river/lake surface is a dynamic animated mesh.");
+            MeshFilter surface = surfaceObject.GetComponent<MeshFilter>();
+            Assert.That(surface, Is.Not.Null);
+            Assert.That(surface.sharedMesh, Is.Not.Null);
+            Assert.That(backdrop.WaterAnimated, Is.True, "The water surface animation is running.");
+            float y0 = surface.sharedMesh.vertices[0].y;
+            yield return new WaitForSecondsRealtime(0.35f);
+            float y1 = surface.sharedMesh.vertices[0].y;
+            Assert.That(Mathf.Abs(y1 - y0), Is.GreaterThan(0.0004f), "Water vertices bob over time (animated surface).");
+            Assert.That(GameObject.Find("WaterRipples"), Is.Not.Null, "v2.30: animated foam ripples drift on the water.");
+            Assert.That(backdrop.WaterRippleCount, Is.GreaterThanOrEqualTo(16));
+            Assert.That(backdrop.WaterTime, Is.GreaterThan(0.1f));
+
+            // Solid water colliders cover the lake, pool and river.
+            Assert.That(backdrop.LakeWaterCollider, Is.Not.Null, "The lake has a solid water collider.");
+            Assert.That(backdrop.LakeWaterCollider.bounds.max.y, Is.EqualTo(BackdropView.WaterLevelY).Within(0.08f), "The lake collider top is the water surface.");
+            Assert.That(backdrop.LakeWaterCollider.isTrigger, Is.False);
+            Assert.That(backdrop.PoolWaterCollider, Is.Not.Null, "The waterfall pool has a solid water collider.");
+            Assert.That(backdrop.PoolWaterCollider.bounds.max.y, Is.EqualTo(BackdropView.WaterLevelY).Within(0.08f));
+            Assert.That(backdrop.RiverWaterColliders, Is.Not.Null);
+            Assert.That(backdrop.RiverWaterColliders.Length, Is.GreaterThan(3), "The river ribbon is covered by several solid segment colliders.");
+            Vector3 lakeRayOrigin = new Vector3(backdrop.LakeCenterXZ.x, BackdropView.WaterLevelY + 2.5f, backdrop.LakeCenterXZ.y);
+            Assert.That(Physics.Raycast(lakeRayOrigin, Vector3.down, out RaycastHit lakeHit, 4f), Is.True, "The lake water volume blocks a ray from above.");
+            Assert.That(lakeHit.collider, Is.EqualTo(backdrop.LakeWaterCollider), "The blocking collider is the lake water collider.");
+            Collider riverSegment = backdrop.RiverWaterColliders[backdrop.RiverWaterColliders.Length / 2];
+            Vector3 riverRayOrigin = riverSegment.bounds.center + (Vector3.up * (riverSegment.bounds.extents.y + 2f));
+            Assert.That(Physics.Raycast(riverRayOrigin, Vector3.down, out RaycastHit riverHit, 6f), Is.True, "River water colliders block a ray from above.");
+            CollectionAssert.Contains(backdrop.RiverWaterColliders, riverHit.collider, "The ray hits one of the river water colliders.");
+            Assert.That(riverHit.collider, Is.Not.EqualTo(backdrop.LakeWaterCollider));
+            Assert.That(GameObject.Find("LakeWaterCollider"), Is.Not.Null);
+            Assert.That(GameObject.Find("PoolWaterCollider"), Is.Not.Null);
+            Assert.That(GameObject.Find("RiverWaterCollider"), Is.Not.Null);
+
+            // v2.30: no grass, flowers or bushes grow on/in the water (meadow + backdrop vegetation checked vertex by vertex).
+            int checkedVegetationVertices = 0;
+            foreach (GameObject rootObject in SceneManager.GetActiveScene().GetRootGameObjects())
+            {
+                foreach (MeshFilter filter in rootObject.GetComponentsInChildren<MeshFilter>(true))
+                {
+                    if (filter == null || filter.sharedMesh == null)
+                    {
+                        continue;
+                    }
+
+                    string objectName = filter.gameObject.name;
+                    if (objectName != "MeadowGrass" && objectName != "BackdropGrass")
+                    {
+                        continue;
+                    }
+
+                    Vector3[] vertices = filter.sharedMesh.vertices;
+                    int step = objectName == "MeadowGrass" ? 1 : 2;
+                    for (int i = 0; i < vertices.Length; i += step)
+                    {
+                        Vector3 world = filter.transform.TransformPoint(vertices[i]);
+                        checkedVegetationVertices++;
+                        if (world.z > 14f || world.x < 4f || world.y < BackdropView.WaterLevelY + 0.15f)
+                        {
+                            continue;
+                        }
+
+                        Assert.That(backdrop.IsWaterAt(world.x, world.z, 0f), Is.False, $"Vegetation ({objectName}) grows on the water at {world}.");
+                    }
+                }
+            }
+
+            Assert.That(checkedVegetationVertices, Is.GreaterThan(1000), "Both meadow and backdrop vegetation meshes were scanned.");
+
+            // Perimeter fence marks the boundary (x ±48.35, z -38.35..76.35) and keeps a road gateway on the south side.
+            GameObject fence = GameObject.Find("PerimeterFence");
+            Assert.That(fence, Is.Not.Null, "v2.30: a wooden fence marks the playable boundary.");
+            MeshFilter fenceFilter = fence.GetComponent<MeshFilter>();
+            MeshRenderer fenceRenderer = fence.GetComponent<MeshRenderer>();
+            Assert.That(fenceFilter, Is.Not.Null);
+            Assert.That(fenceFilter.sharedMesh, Is.Not.Null);
+            Assert.That(fenceRenderer, Is.Not.Null);
+            Assert.That(fenceRenderer.sharedMaterials.Length, Is.EqualTo(2), "Rails (Wood) and posts (WoodDark) submeshes.");
+            Bounds fenceBounds = fenceRenderer.bounds;
+            Assert.That(fenceBounds.min.x, Is.InRange(-49f, -48f));
+            Assert.That(fenceBounds.max.x, Is.InRange(48f, 49f));
+            Assert.That(fenceBounds.min.z, Is.InRange(-39f, -38f));
+            Assert.That(fenceBounds.max.z, Is.InRange(76f, 77f));
+            Assert.That(fenceBounds.max.y, Is.GreaterThan(1.9f), "Posts and gate pillars stand above the rails.");
+            Assert.That(fenceBounds.min.y, Is.LessThanOrEqualTo(0.05f), "Fence posts are grounded at meadow level.");
+            foreach (Vector3 v in fenceFilter.sharedMesh.vertices)
+            {
+                if (v.z < -38.0f)
+                {
+                    Assert.That(Mathf.Abs(v.x), Is.GreaterThan(12.0f), "The south side keeps a gateway for the loop road (no fence across the asphalt).");
+                }
+            }
+
+            foreach (string wallName in new[] { "Boundary_West", "Boundary_East", "Boundary_South", "Boundary_North" })
+            {
+                GameObject wall = GameObject.Find(wallName);
+                Assert.That(wall, Is.Not.Null, "Boundary wall " + wallName + " still exists.");
+                Assert.That(wall.GetComponent<Collider>(), Is.Not.Null, wallName + " still blocks the player at the fence.");
+            }
+
+            // v2.30: road lanterns are grounded posts with a lamp housing attached to the top (no floating cubes/bare sticks).
+            Assert.That(GameObject.Find("RoadPostL_0"), Is.Null, "The old bare road posts are replaced.");
+            Assert.That(GameObject.Find("RoadLampL_0"), Is.Null, "The old detached floating road lamp cubes are replaced.");
+            foreach (string lanternName in new[] { "RoadLanternL_0", "RoadLanternL_5", "RoadLanternR_0", "RoadLanternR_5" })
+            {
+                GameObject lantern = GameObject.Find(lanternName);
+                Assert.That(lantern, Is.Not.Null, "Missing road lantern: " + lanternName);
+                Renderer footing = lantern.transform.Find("Footing")?.GetComponent<Renderer>();
+                Renderer post = lantern.transform.Find("Post")?.GetComponent<Renderer>();
+                Renderer lamp = lantern.transform.Find("Lamp")?.GetComponent<Renderer>();
+                Renderer rail = lantern.transform.Find("PostTopRail")?.GetComponent<Renderer>();
+                Assert.That(footing, Is.Not.Null);
+                Assert.That(post, Is.Not.Null);
+                Assert.That(lamp, Is.Not.Null);
+                Assert.That(rail, Is.Not.Null);
+                var parts = new List<Renderer>();
+                foreach (Transform child in lantern.transform)
+                {
+                    Renderer partRenderer = child.GetComponent<Renderer>();
+                    if (partRenderer != null)
+                    {
+                        parts.Add(partRenderer);
+                    }
+                }
+
+                parts.Sort((a, b) => a.bounds.min.y.CompareTo(b.bounds.min.y));
+                Assert.That(parts.Count, Is.GreaterThanOrEqualTo(6), "The lantern consists of a footing, post, collar, cage bottom, lamp, top rail and cap.");
+                float reach = parts[0].bounds.max.y;
+                for (int k = 1; k < parts.Count; k++)
+                {
+                    Assert.That(parts[k].bounds.min.y, Is.LessThanOrEqualTo(reach + 0.02f), "All lantern parts connect into one attached post — no floating lamp cube or detached top.");
+                    reach = Mathf.Max(reach, parts[k].bounds.max.y);
+                }
+
+                Assert.That(parts[0].bounds.min.y, Is.LessThanOrEqualTo(0.02f), "The lantern footing is grounded in the terrain.");
+                Assert.That(reach, Is.GreaterThan(2.15f), "The roof cap reaches the top of the lantern.");
+                Assert.That(Mathf.Min(footing.bounds.min.y, post.bounds.min.y), Is.LessThanOrEqualTo(0.02f), "Lantern footing touches the ground.");
+                Assert.That(post.bounds.max.y, Is.GreaterThanOrEqualTo(footing.bounds.min.y + 1.5f), "The tall post stands on the footing.");
+                Assert.That(lamp.bounds.center.y, Is.GreaterThan(1.8f));
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Digging_FarFromMountain_IsBlocked_AndUndergroundBelowMassifWorks()
+        {
+            yield return null;
+            MountainGrid grid = _session.MtGrid;
+            Assert.That(MountainGrid.UndergroundVoxels, Is.EqualTo(80), "v2.30: 40 m of underground rock.");
+            Assert.That(MountainGrid.Origin.y, Is.EqualTo(-40f).Within(0.001f));
+            int solidBefore = grid.CountSolid();
+            int brokenBefore = grid.BlocksBroken;
+
+            // Flat ground far from the mountain (yard / meadow): strikes do nothing at all.
+            DigResult flatFar = _session.Strike(new Vector3(-20f, -0.1f, -30f), 0.8f, 6f);
+            Assert.That(flatFar.AnyChange, Is.False, "v2.30: digging the flat ground far from the mountain is pointless and blocked.");
+            Assert.That(flatFar.RemovedVoxels, Is.EqualTo(0));
+
+            // Flat apron inside the mountain grid rectangle: protected the same way.
+            float apron = grid.GetSurfaceY(0f, -16f);
+            Assert.That(apron, Is.LessThanOrEqualTo(MountainGrid.MinMountainSurfaceY));
+            DigResult flatApron = _session.Strike(new Vector3(0f, 0f, -16f), 0.8f, 6f);
+            Assert.That(flatApron.AnyChange, Is.False, "v2.30: the flat meadow cap inside the grid is protected too.");
+            Assert.That(grid.CountSolid(), Is.EqualTo(solidBefore));
+            Assert.That(grid.BlocksBroken, Is.EqualTo(brokenBefore));
+
+            // The real mountain stays fully mineable, down to its new 40 m deep bedrock.
+            float surface = grid.GetSurfaceY(MountainGrid.MountainCenter.x, MountainGrid.MountainCenter.z);
+            DigResult top = _session.Strike(new Vector3(MountainGrid.MountainCenter.x, surface - 0.3f, MountainGrid.MountainCenter.z), 0.5f, 8f);
+            Assert.That(top.RemovedVoxels, Is.GreaterThan(0), "The real mountain is fully mineable.");
+            DigResult deep = _session.Strike(new Vector3(MountainGrid.MountainCenter.x, -37.5f, MountainGrid.MountainCenter.z), 0.75f, 500f);
+            Assert.That(deep.RemovedVoxels, Is.GreaterThan(0), "v2.30: rock below the massif can be mined down to y = -40 m.");
+            float lowestRemovedY = MountainGrid.Origin.y + (deep.DirtyMin.y * MountainGrid.VoxelSize);
+            Assert.That(lowestRemovedY, Is.LessThan(-33f), "The deep strike carved voxels in the new lower layers.");
         }
 
         [UnityTest]

@@ -132,3 +132,11 @@ Kenney Nature Kit (вариант «всё из одного пака», `GoldTo
 - Новых сторонних загрузок в v2.29 не было. Для обжитого лагеря и склада у дробилки переиспользованы уже подключённые CC0-ассеты из `Assets/ThirdParty/`:
   - **Kenney Nature Kit 2.1** (CC0, `Docs/licenses/Kenney/License_nature-kit.txt`): `campfire_stones.fbx` (костёр в каменном кольце), `log_large.fbx` (сиденье у костра), `log_stack.fbx` (поленницы у костра и дробилки), `sign.fbx` (лагерная табличка), `tent_smallClosed.fbx` (вторая маленькая палатка).
   - **Quaternius / Poly Pizza** (CC0, `Docs/licenses/QuaterniusPolyPizza/`): `Pan.obj` (лоток на пеньке), `PickaxeWood.obj` (кирка у ящиков, атлас `PickaxeWoodMat`), `Shovel.obj` (лопата на складе у дробилки), `GoldRocks.obj` (куча руды у дробилки), а также уже использовавшиеся `Barrel.obj`, `Crate.obj`, `TreeStumpMoss.obj`, `Bonfire.obj`, `Tent.obj`.
+
+
+## Материалы v2.30
+
+- Новых сторонних загрузок в v2.30 не было. Для факела, HUD и лагеря переиспользованы уже подключённые материалы проекта (частицы `ParticleSmoke` из Kenney Particle Pack, CC0; палитра `Wood`/`WoodDark`/`IronDark`/`EmissionOrange`/`EmissionSpark`), а также существующие CC0-модели Kenney Nature Kit и Quaternius Poly Pizza (`TreeStumpMoss.obj`, `Pan.obj` и др.).
+- Процедурно сгенерированы специально для проекта (собственные материалы, не сторонние ассеты):
+  - `Assets/_Project/UI/Icons/gear-torch.png` и `gear-ladder.png` — пиктограммы факела и лестницы для HUD (64×64 RGBA, нарисованы скриптом проекта).
+  - `Assets/_Project/Audio/torch_embers_loop.wav` — зацикленный звук потрескивающих углей (5,75 с, моно 22,05 кГц, 16 бит), синтезирован процедурно (шумовые щелчки/угли + низкочастотная подложка с кроссфейдом для бесшовной петли).

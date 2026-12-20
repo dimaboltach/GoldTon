@@ -450,5 +450,55 @@ namespace GoldTon.Tests.PlayMode
             yield return null;
             Assert.That(grid.BlocksBroken, Is.GreaterThan(blocksAfterFirstHeavy), "The second heavy strike lands after the cooldown.");
         }
+
+        [UnityTest]
+        public IEnumerator Pick_RMB_Charge_Works_EvenWhenNotLookingAtMountain()
+        {
+            yield return PressKey(Key.Digit2);
+            Assert.That(_session.SelectedTool, Is.EqualTo(ToolId.Pick));
+            // Stand in the open camp meadow and look almost straight up at the sky: the crosshair touches no rock/ore.
+            Vector3 feet = new Vector3(-10f, 0.06f, -22f);
+            PlacePlayerLookingAt(feet, feet + new Vector3(0f, 30f, -2f));
+            yield return null;
+            yield return null;
+            Camera cam = _camera;
+            Assert.That(Physics.Raycast(cam.transform.position, cam.transform.forward, out _, 40f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore), Is.False, "The test player looks into the empty sky, away from the mountain.");
+            FirstPersonViewTools viewTools = Object.FindAnyObjectByType<FirstPersonViewTools>();
+            MountainGrid grid = _session.MtGrid;
+            int blocksBefore = grid.BlocksBroken;
+
+            // v2.30: holding RMB winds the pickaxe up regardless of whether the crosshair is on ore/rock.
+            QueueMouseButton(InputMouseButton.Right);
+            float start = Time.realtimeSinceStartup;
+            while (Time.realtimeSinceStartup - start < 0.3f)
+            {
+                yield return null;
+            }
+
+            Assert.That(_session.PlayerTools.IsChargingPick, Is.True, "v2.30: RMB wind-up starts even when not aiming at the mountain.");
+            Assert.That(_session.PlayerTools.PickChargeProgress, Is.GreaterThan(0.1f));
+            Assert.That(viewTools.IsCharging, Is.True);
+            QueueMouseRelease();
+            yield return null;
+            yield return null;
+            Assert.That(_session.PlayerTools.IsChargingPick, Is.False);
+            Assert.That(_session.PlayerTools.HeavyCooldownRemaining, Is.EqualTo(0f), "Early release cancels the wind-up without any cooldown.");
+
+            // Full charge + release in the air: the heavy swing plays and starts its cooldown, but nothing is dug.
+            QueueMouseButton(InputMouseButton.Right);
+            float deadline = Time.realtimeSinceStartup + 3f;
+            while (_session.PlayerTools.PickChargeProgress < 0.999f && Time.realtimeSinceStartup < deadline)
+            {
+                yield return null;
+            }
+
+            Assert.That(_session.PlayerTools.IsChargingPick, Is.True);
+            QueueMouseRelease();
+            yield return null;
+            yield return null;
+            Assert.That(_session.PlayerTools.HeavyCooldownRemaining, Is.GreaterThan(2.5f), "Releasing the full charge performs the heavy swing and starts its cooldown even in the air.");
+            Assert.That(grid.BlocksBroken, Is.EqualTo(blocksBefore), "No rock is dug when swinging at the sky.");
+            Assert.That(_session.BackpackCount, Is.EqualTo(0), "No ore is collected by the air swing.");
+        }
     }
 }

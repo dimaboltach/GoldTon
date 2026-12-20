@@ -261,20 +261,30 @@ namespace GoldTon.Tests.EditMode
         [Test]
         public void HudFormatting_ShowsGoldInKilograms_AndMoneyInCoins()
         {
-            Assert.That(GoldTon.UI.HudFormatting.FormatGoldKg(0L), Is.EqualTo("0,000 кг"));
-            Assert.That(GoldTon.UI.HudFormatting.FormatGoldKg(240L), Is.EqualTo("0,024 кг"));
-            Assert.That(GoldTon.UI.HudFormatting.FormatGoldKg(136L), Is.EqualTo("0,014 кг"));
-            Assert.That(GoldTon.UI.HudFormatting.FormatGoldKg(3600L), Is.EqualTo("0,360 кг"));
-            Assert.That(GoldTon.UI.HudFormatting.FormatGoldKg(9990L), Is.EqualTo("0,999 кг"));
-            Assert.That(GoldTon.UI.HudFormatting.FormatGoldKg(10000L), Is.EqualTo("1,00 кг"));
-            Assert.That(GoldTon.UI.HudFormatting.FormatGoldKg(12000L), Is.EqualTo("1,20 кг"));
-            Assert.That(GoldTon.UI.HudFormatting.FormatGoldKg(300080L), Is.EqualTo("30,0 кг"));
-            Assert.That(GoldTon.UI.HudFormatting.FormatGoldKg(12345L), Is.EqualTo("1,23 кг"));
-            Assert.That(GoldTon.UI.HudFormatting.FormatGoldCompact(240L), Is.EqualTo("0,024 кг"), "Legacy alias also shows kilograms.");
+            // v2.30: 1 displayed kg = 10 dg, so gold is shown in whole kilograms and even the smallest positive
+            // amount reads "1 кг" (no more awkward "0,001 кг"); 1 kg still pays 1 coin, keeping prices unchanged.
+            Assert.That(GoldTon.UI.HudFormatting.DgPerKilogram, Is.EqualTo(10L));
+            Assert.That(GoldTon.UI.HudFormatting.FormatGoldKg(0L), Is.EqualTo("0 кг"));
+            Assert.That(GoldTon.UI.HudFormatting.FormatGoldKg(1L), Is.EqualTo("1 кг"), "Smallest positive amount is a whole kilogram.");
+            Assert.That(GoldTon.UI.HudFormatting.FormatGoldKg(5L), Is.EqualTo("1 кг"));
+            Assert.That(GoldTon.UI.HudFormatting.FormatGoldKg(9L), Is.EqualTo("1 кг"));
+            Assert.That(GoldTon.UI.HudFormatting.FormatGoldKg(10L), Is.EqualTo("1 кг"), "10 dg = 1 kg.");
+            Assert.That(GoldTon.UI.HudFormatting.FormatGoldKg(14L), Is.EqualTo("1 кг"));
+            Assert.That(GoldTon.UI.HudFormatting.FormatGoldKg(15L), Is.EqualTo("2 кг"), "Rounded half up to whole kilograms.");
+            Assert.That(GoldTon.UI.HudFormatting.FormatGoldKg(240L), Is.EqualTo("24 кг"));
+            Assert.That(GoldTon.UI.HudFormatting.FormatGoldKg(300L), Is.EqualTo("30 кг"));
+            Assert.That(GoldTon.UI.HudFormatting.FormatGoldKg(10000L), Is.EqualTo("1 000 кг"));
+            Assert.That(GoldTon.UI.HudFormatting.FormatGoldKg(200000L), Is.EqualTo("20 000 кг"), "One full truck = 20 000 displayed kg.");
+            Assert.That(GoldTon.UI.HudFormatting.FormatGoldKg(600000L), Is.EqualTo("60 000 кг"), "The finale = three trucks = 60 000 kg.");
+            Assert.That(GoldTon.UI.HudFormatting.FormatGoldKgNumber(0L), Is.EqualTo("0"));
+            Assert.That(GoldTon.UI.HudFormatting.FormatGoldKgNumber(136L), Is.EqualTo("14"));
+            Assert.That(GoldTon.UI.HudFormatting.FormatGoldKgNumber(300080L), Is.EqualTo("30 008"));
+            Assert.That(GoldTon.UI.HudFormatting.FormatGoldCompact(240L), Is.EqualTo("24 кг"), "Legacy alias also shows kilograms.");
             Assert.That(GoldTon.UI.HudFormatting.FormatMoney(0L), Is.EqualTo("0"));
             Assert.That(GoldTon.UI.HudFormatting.FormatMoney(24L), Is.EqualTo("24"));
             Assert.That(GoldTon.UI.HudFormatting.FormatMoney(30566L), Is.EqualTo("30 566"));
-            Assert.That(EconomyRules.GoldToMoney(10000L), Is.EqualTo(1000L), "1 kg of gold = 1 000 coins.");
+            Assert.That(EconomyRules.GoldToMoney(10L), Is.EqualTo(1L), "1 displayed kg (10 dg) = 1 coin.");
+            Assert.That(EconomyRules.GoldToMoney(10000L), Is.EqualTo(1000L), "Prices and economy stay unchanged: 1 000 kg = 1 000 coins.");
             Assert.That(EconomyRules.GoldToMoney(4L), Is.EqualTo(0L));
             Assert.That(EconomyRules.GoldToMoney(5L), Is.EqualTo(1L), "Rounded half up.");
         }
@@ -314,7 +324,8 @@ namespace GoldTon.Tests.EditMode
             Assert.That(goals.GetCurrentGoal().ProgressText, Is.EqualTo("глубина 2,5 / 5,0 м"));
             goals.RegisterDepth(5.1f);
             Assert.That(goals.ActiveIndex, Is.EqualTo(6));
-            Assert.That(goals.GetCurrentGoal().ProgressText, Is.EqualTo("0,030 кг / 1,00 кг"), "Gold is shown in kilograms.");
+            Assert.That(goals.GetCurrentGoal().Title, Is.EqualTo("Тонна"), "v2.30: the 1 000 kg goal is titled «Тонна».");
+            Assert.That(goals.GetCurrentGoal().ProgressText, Is.EqualTo("30 кг / 1 000 кг"), "Gold is shown in whole kilograms.");
 
             goals.RegisterTotalGold(10000);
             Assert.That(goals.ActiveIndex, Is.EqualTo(7));
@@ -336,12 +347,12 @@ namespace GoldTon.Tests.EditMode
             Assert.That(goals.GetCurrentGoal().Title, Is.EqualTo("Три фуры"));
             Assert.That(goals.GetCurrentGoal().Number, Is.EqualTo(11));
             goals.RegisterShippedGold(GoalSystem.TruckGoldDg);
-            Assert.That(goals.AllDone, Is.False, "One truck (20 kg) is not enough.");
+            Assert.That(goals.AllDone, Is.False, "One truck (20 000 kg) is not enough.");
             Assert.That(goals.GetCurrentGoal().Progress, Is.EqualTo(1f / 3f).Within(0.001f));
             Assert.That(goals.FullTrucks, Is.EqualTo(1));
-            Assert.That(goals.GetCurrentGoal().ProgressText, Does.Contain("20,0 кг из 60 кг"));
+            Assert.That(goals.GetCurrentGoal().ProgressText, Does.Contain("20 000 кг из 60 000 кг"));
             goals.RegisterShippedGold(GoalSystem.FinaleGoldDg - 1L);
-            Assert.That(goals.AllDone, Is.False, "One tenth of a gram short of 60 kg is still not the finale.");
+            Assert.That(goals.AllDone, Is.False, "A tiny bit short of 60 000 kg is still not the finale.");
             goals.RegisterShippedGold(GoalSystem.FinaleGoldDg);
             Assert.That(goals.AllDone, Is.True);
             Assert.That(goals.CompletedCount, Is.EqualTo(11));

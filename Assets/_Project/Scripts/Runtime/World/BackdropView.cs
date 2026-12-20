@@ -44,10 +44,11 @@ namespace GoldTon.World
         // Play area rectangle (the invisible walls); everything outside it is backdrop. v2.28: expanded around the
         // enlarged mountain (mountain grid spans x ±40, z -18..62; playable meadow x ±48, z -38..76).
         private const float PlayMinX = -49f, PlayMaxX = 49f, PlayMinZ = -39f, PlayMaxZ = 77f;
-        // Water sits just above the flat meadow level (0) instead of towering 0.55 m above it (feedback 18.12.2026:
-        // «вода выше, чем деревья»): the lake/river basin is carved below and the lowered world floor hides under it.
-        private const float WaterLevel = 0.18f;
-        private const float ValleyFloor = -1.9f;
+        // v2.30: the lake/river/pool basin is carved 3 m below meadow level and the water surface lies 1 m below the
+        // meadow (WaterLevel = -1). Outside the play walls the land starts right at meadow level and rolls up into
+        // hills, so the water always sits BELOW its banks and below the playable grass.
+        private const float WaterLevel = -1.0f;
+        private const float ValleyFloor = -3.0f;
 
         // Terrain grid extents.
         private const float TerrainMinX = -330f, TerrainMaxX = 330f, TerrainMinZ = -335f, TerrainMaxZ = 345f;
@@ -97,6 +98,57 @@ namespace GoldTon.World
 
         /// <summary>Half-width of the asphalt yard loop road in metres (matches BuildYardLoop).</summary>
         public const float YardLoopHalfWidth = 3.05f;
+
+        /// <summary>v2.30: world Y of the lake / river / pool water surface (1 m below the playable meadow).</summary>
+        public static float WaterLevelY => WaterLevel;
+
+        /// <summary>World Y of the carved valley floor under the water.</summary>
+        public static float ValleyFloorY => ValleyFloor;
+
+        /// <summary>Total width of the river ribbon in metres (v2.30).</summary>
+        public const float RiverWaterWidth = 22f;
+
+        public Vector2 LakeCenterXZ => LakeCenter;
+        public float LakeRadiusXValue => LakeRadiusX;
+        public float LakeRadiusZValue => LakeRadiusZ;
+        public float PoolRadiusValue => PoolRadius + 3.7f;
+        public Vector2 PoolCenterXZ => _poolCenter.sqrMagnitude > 0.0001f ? _poolCenter : ComputePoolCenter();
+
+        /// <summary>v2.30: solid water-volume colliders (lake, pool and each river segment) covering the water
+        /// surface, so the player can never walk through or onto the water.</summary>
+        public Collider LakeWaterCollider { get; private set; }
+        public Collider PoolWaterCollider { get; private set; }
+        public Collider[] RiverWaterColliders { get; private set; } = new Collider[0];
+
+        /// <summary>True once the dynamic water surface mesh exists and has been animated.</summary>
+        public bool WaterAnimated => _waterMesh != null && _waterTime > 0f;
+        public float WaterTime => _waterTime;
+        public int WaterRippleCount => RippleCount;
+
+        /// <summary>v2.30: whether an XZ point lies on the lake, river or waterfall pool surface (with an optional
+        /// extra margin in metres). Used to keep grass, flowers, bushes and trees out of the water.</summary>
+        public bool IsWaterAt(float x, float z, float margin = 0f)
+        {
+            float extra = Mathf.Max(0f, margin);
+            float lakeRx = (LakeRadiusX * 1.26f) + extra;
+            float lakeRz = (LakeRadiusZ * 1.26f) + extra;
+            float lx = (x - LakeCenter.x) / lakeRx;
+            float lz = (z - LakeCenter.y) / lakeRz;
+            if ((lx * lx) + (lz * lz) <= 1f)
+            {
+                return true;
+            }
+
+            var p = new Vector2(x, z);
+            Vector2[] river = _riverSamples != null && _riverSamples.Length > 1 ? _riverSamples : BuildRiverSamples();
+            if (DistanceToPolyline(river, p) <= (RiverWaterWidth * 0.5f) + extra)
+            {
+                return true;
+            }
+
+            Vector2 pool = _poolCenter.sqrMagnitude > 0.0001f ? _poolCenter : ComputePoolCenter();
+            return Vector2.Distance(p, pool) <= PoolRadius + 3.7f + extra;
+        }
 
         private struct Massif
         {
@@ -182,6 +234,20 @@ namespace GoldTon.World
         private float _flowTime;
         private bool _built;
 
+        // v2.30 dynamic water surface + foam ripples + colliders.
+        private const int RippleCount = 24;
+        private Mesh _waterMesh;
+        private Vector3[] _waterBaseVerts;
+        private Vector3[] _waterWorkVerts;
+        private Mesh _rippleMesh;
+        private Vector3[] _rippleWorkVerts;
+        private float[] _ripplePhase;
+        private float[] _rippleLane;
+        private float[] _rippleSize;
+        private int[] _rippleKind;
+        private Vector2[] _rippleAnchor;
+        private float _waterTime;
+
         public void Configure(Material[] materials)
         {
             _materials = materials;
@@ -209,6 +275,14 @@ namespace GoldTon.World
             BuildRoadHeights();
 
             BuildAll();
+        }
+
+        private Vector2 ComputePoolCenter()
+        {
+            Vector2 fallDir = new Vector2(-0.965f, -0.26f).normalized;
+            float theta = Mathf.Atan2(fallDir.y, fallDir.x);
+            float footRadius = CliffRadius * (1f + CliffRadiusNoise(theta));
+            return CliffCenter + (fallDir * (footRadius + 0.9f));
         }
 
         // ------------------------------------------------------------------ Noise helpers
@@ -316,16 +390,18 @@ namespace GoldTon.World
             float bx = Mathf.Max(0f, Mathf.Max(PlayMinX - x, x - PlayMaxX));
             float bz = Mathf.Max(0f, Mathf.Max(PlayMinZ - z, z - PlayMaxZ));
             float d = Mathf.Sqrt((bx * bx) + (bz * bz));
-            if (d <= 0f)
+            // v2.30: outside the walls the land starts right at meadow level (just under the slab edge) and rolls up
+            // into hills over 20 m, so the water in the carved lake/river basin always sits below its banks. Vertices
+            // inside the play rectangle keep the same base height (hidden under the slabs — the terrain mesh skips
+            // every cell completely inside the rectangle) and never receive valley carving.
+            float h = Mathf.Lerp(-0.04f, LandHeight(x, z), Smooth01(d / 20f));
+            if (d > 0f)
             {
-                return -4f;
-            }
-
-            float h = Mathf.Lerp(-4f, LandHeight(x, z), Smooth01(d / 26f));
-            float v = ValleyFactor(x, z);
-            if (v > 6.7e-7f)
-            {
-                h = Mathf.Lerp(h, ValleyFloor, v);
+                float v = ValleyFactor(x, z);
+                if (v > 6.7e-7f)
+                {
+                    h = Mathf.Lerp(h, ValleyFloor, v);
+                }
             }
 
             // Flat bowl south of the yard: the ground under the whole hillock loop (down to z = -58) and the country
@@ -580,6 +656,11 @@ namespace GoldTon.World
             BuildClouds(root);
         }
 
+        private static bool IsInsidePlayRect(float x, float z)
+        {
+            return x > PlayMinX && x < PlayMaxX && z > PlayMinZ && z < PlayMaxZ;
+        }
+
         private void BuildTerrainMesh(Transform parent)
         {
             var mb = new MeshBuilder();
@@ -610,8 +691,9 @@ namespace GoldTon.World
                     Vector3 p10 = new Vector3(x1, heights[i + 1, j], z0);
                     Vector3 p01 = new Vector3(x0, heights[i, j + 1], z1);
                     Vector3 p11 = new Vector3(x1, heights[i + 1, j + 1], z1);
-                    // Skip cells completely hidden under the flat play ground.
-                    if (heights[i, j] <= -3.9f && heights[i + 1, j] <= -3.9f && heights[i, j + 1] <= -3.9f && heights[i + 1, j + 1] <= -3.9f)
+                    // v2.30: skip every terrain cell completely inside the playable rectangle — the meadow slabs and the
+                    // mountain cover that area, so this backdrop terrain can never act as a green lid over dug tunnels.
+                    if (IsInsidePlayRect(x0, z0) && IsInsidePlayRect(x1, z0) && IsInsidePlayRect(x0, z1) && IsInsidePlayRect(x1, z1))
                     {
                         continue;
                     }
@@ -872,24 +954,307 @@ namespace GoldTon.World
                 }
             }
 
-            // Pool at the cliff foot with a white foam centre. The spray mist is a separate animated mesh
-            // (SetupMist): puffs rise a little above the pool and shrink away (feedback 17.12.2026).
-            AddDisc(mb, MatWater, _poolCenter, PoolRadius + 0.7f, PoolRadius + 0.5f, WaterLevel, 20, 0.09f, 3);
+            // White foam centre at the cliff-foot pool. The spray mist is a separate animated mesh (SetupMist):
+            // puffs rise a little above the pool and shrink away.
             AddDisc(mb, MatFoam, _poolCenter + (_fallDir * 0.6f), 2.5f, 2.2f, WaterLevel + 0.06f, 12, 0.2f, 7);
 
-            // Top lip: a small pond on the plateau feeding the waterfall.
+            // Top lip: a small static pond on the plateau feeding the waterfall.
             Vector3 lip = CliffSurface(0.285f, outward, out _) + (outward * 1.2f) + (Vector3.up * 0.22f);
             AddDisc(mb, MatWater, new Vector2(lip.x, lip.z), 3.2f, 2.6f, lip.y, 12, 0.12f, 9);
 
-            // River ribbon from the pool to the lake (slightly wider than the carved channel so the banks hide its edges).
-            BuildRiverStrip(mb, _riverSamples, 9.6f, WaterLevel);
-
-            // Lake: big gently irregular ellipse extending past the valley floor so the shore cuts it naturally.
-            AddDisc(mb, MatWater, LakeCenter, LakeRadiusX * 1.26f, LakeRadiusZ * 1.26f, WaterLevel, 40, 0.05f, 13);
-
             mb.Build("BackdropWater", parent, _materials, out _);
+
+            // v2.30: the pool, river ribbon and lake are a separate dynamic, animated surface (waves + foam ripples)
+            // with solid water colliders; the old static flat discs were replaced by it.
+            BuildAnimatedWater(parent);
+            SetupWaterRipples(parent);
+            BuildWaterColliders(parent);
             SetupFlow(parent);
             SetupMist(parent);
+        }
+
+        // ------------------------------------------------------------------ Animated water surface + ripples + colliders
+
+        private void BuildAnimatedWater(Transform parent)
+        {
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+            AddDiscToList(verts, tris, _poolCenter, PoolRadius + 3.7f, PoolRadius + 3.4f, WaterLevel, 26, 0.09f, 3);
+            AddRiverStripToList(verts, tris, _riverSamples, RiverWaterWidth * 0.5f, WaterLevel);
+            AddDiscToList(verts, tris, LakeCenter, LakeRadiusX * 1.26f, LakeRadiusZ * 1.26f, WaterLevel, 44, 0.05f, 13);
+
+            _waterBaseVerts = verts.ToArray();
+            _waterWorkVerts = new Vector3[_waterBaseVerts.Length];
+            var mesh = new Mesh { name = "WaterSurface" };
+            mesh.MarkDynamic();
+            mesh.SetVertices(_waterBaseVerts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            Bounds bounds = mesh.bounds;
+            bounds.Expand(new Vector3(0f, 1.5f, 0f));
+            mesh.bounds = bounds;
+
+            var go = new GameObject("WaterSurface");
+            go.transform.SetParent(parent, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            MeshRenderer renderer = go.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = _materials[MatWater];
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+            _waterMesh = mesh;
+        }
+
+        private static void AddTriUp(List<Vector3> verts, List<int> tris, Vector3 a, Vector3 b, Vector3 c)
+        {
+            if (Vector3.Cross(b - a, c - a).y < 0f)
+            {
+                Vector3 tmp = b;
+                b = c;
+                c = tmp;
+            }
+
+            int start = verts.Count;
+            verts.Add(a);
+            verts.Add(b);
+            verts.Add(c);
+            tris.Add(start);
+            tris.Add(start + 1);
+            tris.Add(start + 2);
+        }
+
+        private static void AddDiscToList(List<Vector3> verts, List<int> tris, Vector2 center, float rx, float rz, float y, int sides, float irregular, int seed)
+        {
+            Vector3 c = new Vector3(center.x, y, center.y);
+            for (int i = 0; i < sides; i++)
+            {
+                float a0 = i * Mathf.PI * 2f / sides;
+                float a1 = (i + 1) * Mathf.PI * 2f / sides;
+                float k0 = 1f + (irregular * Mathf.Sin((a0 * 3f) + seed));
+                float k1 = 1f + (irregular * Mathf.Sin((a1 * 3f) + seed));
+                Vector3 p0 = new Vector3(center.x + (Mathf.Cos(a0) * rx * k0), y, center.y + (Mathf.Sin(a0) * rz * k0));
+                Vector3 p1 = new Vector3(center.x + (Mathf.Cos(a1) * rx * k1), y, center.y + (Mathf.Sin(a1) * rz * k1));
+                AddTriUp(verts, tris, c, p0, p1);
+            }
+        }
+
+        private static void AddRiverStripToList(List<Vector3> verts, List<int> tris, Vector2[] pts, float halfWidth, float y)
+        {
+            Vector3 prevL = Vector3.zero;
+            Vector3 prevR = Vector3.zero;
+            for (int i = 0; i < pts.Length; i++)
+            {
+                Vector2 tan;
+                if (i == 0) tan = (pts[1] - pts[0]).normalized;
+                else if (i == pts.Length - 1) tan = (pts[i] - pts[i - 1]).normalized;
+                else tan = (pts[i + 1] - pts[i - 1]).normalized;
+                Vector2 side = new Vector2(-tan.y, tan.x);
+                Vector2 c = pts[i];
+                Vector3 l = new Vector3(c.x - (side.x * halfWidth), y, c.y - (side.y * halfWidth));
+                Vector3 r = new Vector3(c.x + (side.x * halfWidth), y, c.y + (side.y * halfWidth));
+                if (i > 0)
+                {
+                    AddTriUp(verts, tris, prevL, prevR, r);
+                    AddTriUp(verts, tris, prevL, r, l);
+                }
+
+                prevL = l;
+                prevR = r;
+            }
+        }
+
+        private void SetupWaterRipples(Transform parent)
+        {
+            _ripplePhase = new float[RippleCount];
+            _rippleLane = new float[RippleCount];
+            _rippleSize = new float[RippleCount];
+            _rippleKind = new int[RippleCount];
+            _rippleAnchor = new Vector2[RippleCount];
+            var rng = new System.Random(4242);
+            for (int i = 0; i < RippleCount; i++)
+            {
+                _ripplePhase[i] = (float)rng.NextDouble();
+                // Small, thin foam crests (half-width 0.16–0.36 m) instead of big flat diamonds on the water.
+                _rippleSize[i] = 0.16f + ((float)rng.NextDouble() * 0.20f);
+                if (i < 12)
+                {
+                    _rippleKind[i] = 0; // river ripple gliding downstream
+                    _rippleLane[i] = ((float)rng.NextDouble() * 2f - 1f) * 5.6f;
+                }
+                else if (i < 20)
+                {
+                    _rippleKind[i] = 1; // lake ripple slowly drifting
+                    float fx = (float)rng.NextDouble() * 2f - 1f;
+                    float fz = (float)rng.NextDouble() * 2f - 1f;
+                    float len = Mathf.Sqrt((fx * fx) + (fz * fz));
+                    float maxLen = 0.70f;
+                    if (len > maxLen)
+                    {
+                        fx *= maxLen / len;
+                        fz *= maxLen / len;
+                    }
+
+                    _rippleAnchor[i] = new Vector2(LakeCenter.x + (fx * LakeRadiusX * 1.26f), LakeCenter.y + (fz * LakeRadiusZ * 1.26f));
+                }
+                else
+                {
+                    _rippleKind[i] = 2; // pool ripple circling the waterfall foam
+                    _rippleLane[i] = (float)rng.NextDouble() * Mathf.PI * 2f;
+                    _rippleAnchor[i] = new Vector2(2.0f + ((float)rng.NextDouble() * 2.8f), 0.5f + ((float)rng.NextDouble() * 0.5f));
+                }
+            }
+
+            _rippleWorkVerts = new Vector3[RippleCount * 4];
+            var tris = new int[RippleCount * 6];
+            for (int i = 0; i < RippleCount; i++)
+            {
+                int v = i * 4;
+                int t = i * 6;
+                tris[t] = v; tris[t + 1] = v + 2; tris[t + 2] = v + 1;
+                tris[t + 3] = v; tris[t + 4] = v + 3; tris[t + 5] = v + 2;
+            }
+
+            var mesh = new Mesh { name = "WaterRipples" };
+            mesh.MarkDynamic();
+            mesh.vertices = _rippleWorkVerts;
+            mesh.triangles = tris;
+            mesh.bounds = new Bounds(new Vector3(0f, WaterLevel, -10f), new Vector3(280f, 3f, 240f));
+            var go = new GameObject("WaterRipples");
+            go.transform.SetParent(parent, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            MeshRenderer renderer = go.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = _materials[MatFoam];
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+            _rippleMesh = mesh;
+            UpdateWater(0f);
+        }
+
+        private void UpdateWater(float dt)
+        {
+            _waterTime += dt;
+            float t = _waterTime;
+
+            if (_waterMesh != null && _waterBaseVerts != null && _waterWorkVerts != null)
+            {
+                for (int i = 0; i < _waterBaseVerts.Length; i++)
+                {
+                    Vector3 p = _waterBaseVerts[i];
+                    float wave = (Mathf.Sin((t * 1.7f) + (p.x * 0.42f) + (p.z * 0.33f)) * 0.032f)
+                        + (Mathf.Sin((t * 2.7f) + (p.x * 0.90f) - (p.z * 0.70f)) * 0.016f);
+                    p.y = WaterLevel + wave;
+                    _waterWorkVerts[i] = p;
+                }
+
+                _waterMesh.SetVertices(_waterWorkVerts);
+            }
+
+            if (_rippleMesh != null && _rippleWorkVerts != null)
+            {
+                Vector2 pool = _poolCenter.sqrMagnitude > 0.0001f ? _poolCenter : ComputePoolCenter();
+                for (int i = 0; i < RippleCount; i++)
+                {
+                    Vector2 c;
+                    float size = _rippleSize[i];
+                    int kind = _rippleKind[i];
+                    if (kind == 0 && _riverSamples.Length > 1)
+                    {
+                        float s = Mathf.Repeat(_ripplePhase[i] + (t * 0.055f), 1f);
+                        Vector2 tangent;
+                        Vector2 p = SampleRiver(s, out tangent);
+                        Vector2 side = new Vector2(-tangent.y, tangent.x);
+                        c = p + (side * _rippleLane[i]);
+                        size *= 0.75f + (0.35f * Mathf.Sin(s * Mathf.PI));
+                    }
+                    else if (kind == 1)
+                    {
+                        Vector2 a = _rippleAnchor[i];
+                        c = new Vector2(
+                            a.x + (Mathf.Cos((t * 0.22f) + (i * 1.7f)) * 1.9f),
+                            a.y + (Mathf.Sin((t * 0.18f) + (i * 1.1f)) * 1.3f));
+                        size *= 1.15f + (0.35f * Mathf.Sin((t * 0.9f) + i));
+                    }
+                    else
+                    {
+                        float ang = (t * 0.45f) + _rippleLane[i];
+                        float rad = _rippleAnchor[i].x * 0.82f;
+                        c = pool + new Vector2(Mathf.Cos(ang) * rad, Mathf.Sin(ang) * rad);
+                        size *= 0.85f + (0.25f * Mathf.Sin((t * 1.3f) + i));
+                    }
+
+                    float y = WaterLevel + 0.036f + (Mathf.Sin((t * 1.7f) + (c.x * 0.42f) + (c.y * 0.33f)) * 0.02f);
+                    float sx = c.x;
+                    float sz = c.y;
+                    int v = i * 4;
+                    _rippleWorkVerts[v] = new Vector3(sx + size, y, sz);
+                    _rippleWorkVerts[v + 1] = new Vector3(sx, y, sz + (size * 0.34f));
+                    _rippleWorkVerts[v + 2] = new Vector3(sx - size, y, sz);
+                    _rippleWorkVerts[v + 3] = new Vector3(sx, y, sz - (size * 0.34f));
+                }
+
+                _rippleMesh.SetVertices(_rippleWorkVerts);
+            }
+        }
+
+        private Vector2 SampleRiver(float s, out Vector2 tangent)
+        {
+            float f = Mathf.Clamp01(s) * (_riverSamples.Length - 1);
+            int i0 = Mathf.Min(_riverSamples.Length - 2, Mathf.FloorToInt(f));
+            int i1 = i0 + 1;
+            Vector2 a = _riverSamples[i0];
+            Vector2 b = _riverSamples[i1];
+            tangent = (b - a).normalized;
+            return Vector2.Lerp(a, b, f - i0);
+        }
+
+        private void BuildWaterColliders(Transform parent)
+        {
+            var lakeGo = new GameObject("LakeWaterCollider");
+            lakeGo.transform.SetParent(parent, false);
+            lakeGo.transform.position = new Vector3(LakeCenter.x, WaterLevel - 0.9f, LakeCenter.y);
+            BoxCollider lake = lakeGo.AddComponent<BoxCollider>();
+            lake.size = new Vector3(LakeRadiusX * 1.26f * 2f, 1.8f, LakeRadiusZ * 1.26f * 2f);
+            lake.isTrigger = false;
+            LakeWaterCollider = lake;
+
+            var poolGo = new GameObject("PoolWaterCollider");
+            poolGo.transform.SetParent(parent, false);
+            poolGo.transform.position = new Vector3(_poolCenter.x, WaterLevel - 0.9f, _poolCenter.y);
+            BoxCollider pool = poolGo.AddComponent<BoxCollider>();
+            float poolSize = (PoolRadius + 3.7f) * 2f;
+            pool.size = new Vector3(poolSize, 1.8f, poolSize);
+            pool.isTrigger = false;
+            PoolWaterCollider = pool;
+
+            var riverRoot = new GameObject("RiverWaterCollider");
+            riverRoot.transform.SetParent(parent, false);
+            var riverBoxes = new List<Collider>();
+            for (int i = 0; i < _riverSamples.Length - 1; i += 3)
+            {
+                int j = Mathf.Min(_riverSamples.Length - 1, i + 3);
+                Vector2 a = _riverSamples[i];
+                Vector2 b = _riverSamples[j];
+                Vector2 delta = b - a;
+                float len = delta.magnitude;
+                if (len < 1.2f)
+                {
+                    continue;
+                }
+
+                Vector2 dir = delta / len;
+                float yaw = Mathf.Atan2(dir.x, dir.y) * Mathf.Rad2Deg;
+                Vector2 mid = (a + b) * 0.5f;
+                var seg = new GameObject("RiverSegment_" + riverBoxes.Count);
+                seg.transform.SetParent(riverRoot.transform, false);
+                seg.transform.position = new Vector3(mid.x, WaterLevel - 0.9f, mid.y);
+                seg.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+                BoxCollider box = seg.AddComponent<BoxCollider>();
+                box.size = new Vector3(RiverWaterWidth, 1.8f, len + 0.8f);
+                box.isTrigger = false;
+                riverBoxes.Add(box);
+            }
+
+            RiverWaterColliders = riverBoxes.ToArray();
         }
 
         private void BuildRiverStrip(MeshBuilder mb, Vector2[] pts, float halfWidth, float y)
@@ -1473,7 +1838,7 @@ namespace GoldTon.World
                 return false;
             }
 
-            if (y < WaterLevel + 0.9f || insideValley)
+            if (y < WaterLevel + 0.9f || insideValley || IsWaterAt(x, z, 2.0f))
             {
                 return false;
             }
@@ -1713,7 +2078,7 @@ namespace GoldTon.World
                     continue;
                 }
 
-                if (ValleyFactor(x, z) > 0.002f)
+                if (ValleyFactor(x, z) > 0.002f || IsWaterAt(x, z, 0.7f))
                 {
                     continue;
                 }
@@ -1821,7 +2186,7 @@ namespace GoldTon.World
                 }
 
                 float y = TerrainHeight(x, z);
-                if (y < WaterLevel + 0.35f || ValleyFactor(x, z) > 0.002f)
+                if (y < WaterLevel + 0.35f || ValleyFactor(x, z) > 0.002f || IsWaterAt(x, z, 0.9f))
                 {
                     continue;
                 }
@@ -1980,6 +2345,7 @@ namespace GoldTon.World
                 _cloudsRoot.Rotate(0f, 0.55f * dt, 0f, Space.World);
             }
 
+            UpdateWater(dt);
             UpdateFlow(dt);
             UpdateMist(dt);
         }

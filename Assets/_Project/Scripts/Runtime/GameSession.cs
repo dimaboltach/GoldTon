@@ -130,8 +130,13 @@ namespace GoldTon
         private bool _pourActive;
         private float _pourRemaining;
         private float _pourTotal;
+        private float _pourEmitTimer;
         private int _pourPieces;
         private long _pourGoldDg;
+        private int _pourChunksTotal;
+        private int _pourChunksEmitted;
+        private int _pourTransferredPieces;
+        private long _pourTransferredGoldDg;
         private bool _crushActive;
         private int _crushPendingCount;
         private long _crushPendingGoldDg;
@@ -160,6 +165,9 @@ namespace GoldTon
         public const float LadderWidthMeters = 0.62f;
         public const int TorchLimitPerPlayer = 10;
         public const int LadderLimitPerPlayer = 5;
+        /// <summary>v2.30: during handoff the player may step away a little; past this distance from the crusher the
+        /// transfer stops and the ore that was not thrown yet stays in the backpack.</summary>
+        public const float CrusherPourMaxRange = 4.2f;
         private const int MaxPlacedTorches = 400; // absolute safety cap for old saves / many-player lobbies
         private const int MaxPlacedLadders = 200;
         private readonly List<TorchLight> _torches = new List<TorchLight>();
@@ -365,16 +373,22 @@ namespace GoldTon
         public IReadOnlyList<DroppedOreView> DroppedOres => _droppedOres;
         public int DroppedOreCount => _droppedOres.Count;
         public int MountainSeed => _grid != null ? _grid.Seed : 0;
-        /// <summary>True while the player stands at the crusher pouring the backpack into its hopper.</summary>
+        /// <summary>True while the player is handing ore to the crusher; walking away cancels the unthrown remainder.</summary>
         public bool IsPouringCrusher => _pourActive;
         /// <summary>True while the co-op chat TextField has keyboard focus: gameplay input and menus are suppressed.</summary>
         public bool IsChatInputActive => _chatInputActive;
         public void NotifyChatInputActive(bool active) => _chatInputActive = active;
         public float CrusherPourProgress => _pourActive && _pourTotal > 0f ? 1f - Mathf.Clamp01(_pourRemaining / _pourTotal) : 0f;
-        /// <summary>Size of the load currently being poured into the crusher (already removed from the backpack).</summary>
+        /// <summary>Total size of the load planned for the current handoff (v2.30: ore leaves the backpack per thrown chunk).</summary>
         public int PourPieces => _pourActive ? _pourPieces : 0;
-        /// <summary>Gold value (dg) of the load currently being poured into the crusher.</summary>
+        /// <summary>Gold value (dg) of the load planned for the current handoff.</summary>
         public long PourGoldDg => _pourActive ? _pourGoldDg : 0L;
+        /// <summary>Pieces already thrown into the hopper during the active handoff.</summary>
+        public int PourTransferredPieces => _pourActive ? _pourTransferredPieces : 0;
+        /// <summary>Gold value (dg) already thrown into the hopper during the active handoff.</summary>
+        public long PourTransferredGoldDg => _pourActive ? _pourTransferredGoldDg : 0L;
+        public int PourChunksTotal => _pourActive ? _pourChunksTotal : 0;
+        public int PourChunksEmitted => _pourActive ? _pourChunksEmitted : 0;
         public float CrusherLevelMultiplier => _progression != null ? _progression.CrusherSpeedMultiplier : 1f;
         public long ShippedGoldDg => _shippedGoldDg;
         public int FullTrucks => (int)Math.Min(GoalSystem.FinaleTrucks, _shippedGoldDg / GoalSystem.TruckGoldDg);
@@ -1701,10 +1715,9 @@ namespace GoldTon
         }
 
         /// <summary>
-        /// v2.29: the player hands the whole backpack load to the crusher hopper. The load leaves the backpack
-        /// IMMEDIATELY (the HUD backpack empties on the same frame), a visible handoff plays (first-person scooping
-        /// hands + glowing ore chunks flying into the hopper) while movement is locked, then crushing starts
-        /// automatically and the player may walk away while it works.
+        /// v2.30: the player hands the backpack load to the crusher chunk by chunk. The player may walk during the
+        /// handoff; if they move too far away from the crusher, the transfer stops and all ore that was not thrown yet
+        /// simply stays in the backpack. Only the transferred part goes into the crusher batch.
         /// </summary>
         public bool TryStartPouring()
         {
@@ -1717,30 +1730,144 @@ namespace GoldTon
             long gold = _backpackGoldDg;
             _pourPieces = pieces;
             _pourGoldDg = gold;
-            _backpackCount = 0;
-            _backpackGoldDg = 0L;
+            _pourTransferredPieces = 0;
+            _pourTransferredGoldDg = 0L;
+            _pourChunksTotal = Mathf.Clamp(pieces, 1, Mathf.Clamp(10 + (pieces / 6), 10, 28));
+            _pourChunksEmitted = 0;
             _pourActive = true;
-            // Short, readable handoff: 0.8 s for a tiny load up to 2 s for a full high-level backpack.
-            _pourTotal = Mathf.Clamp(0.65f + (pieces * 0.006f), 0.8f, 2.0f);
+            // Short, readable handoff: 0.8 s for a tiny load up to 2.2 s for a full high-level backpack.
+            _pourTotal = Mathf.Clamp(0.65f + (pieces * 0.006f), 0.8f, 2.2f);
             _pourRemaining = _pourTotal;
-            // Launch the visible ore chunks ~1 m in front of the camera so they never block the view like a
-            // giant cube spawning right at the near plane; they then arc up and into the hopper mouth.
-            Vector3 pourOrigin;
+            _pourEmitTimer = 0f;
+            _yard?.PlayPour(_pourTotal, ComputePourOrigin(), pieces);
+            BackpackChanged?.Invoke();
+            return true;
+        }
+
+        /// <summary>Origin for the visible handoff chunks: ~1 m in front of the camera, never right at the near plane.</summary>
+        private Vector3 ComputePourOrigin()
+        {
             if (_playerCamera != null)
             {
                 Transform cam = _playerCamera.transform;
-                pourOrigin = cam.position + (cam.forward * 0.95f) + (cam.right * 0.2f) - (cam.up * 0.28f);
+                return cam.position + (cam.forward * 0.95f) + (cam.right * 0.2f) - (cam.up * 0.28f);
+            }
+
+            return _walker != null ? _walker.transform.position + (Vector3.up * 1.1f) + (Vector3.forward * 0.6f)
+                : _crusherPosition + (Vector3.up * 1.2f) + (Vector3.forward * 0.8f);
+        }
+
+        private void UpdatePouring(float dt)
+        {
+            if (!_pourActive)
+            {
+                return;
+            }
+
+            if (_walker != null)
+            {
+                Vector3 to = _crusherPosition - _walker.transform.position;
+                to.y = 0f;
+                if (to.magnitude > CrusherPourMaxRange)
+                {
+                    EndPouring(false);
+                    return;
+                }
+            }
+
+            if (_pourChunksEmitted >= _pourChunksTotal)
+            {
+                EndPouring(true);
+                return;
+            }
+
+            _pourRemaining = Mathf.Max(0f, _pourRemaining - dt);
+            _pourEmitTimer -= dt;
+            float interval = _pourTotal / Mathf.Max(1, _pourChunksTotal);
+            int guard = 0;
+            while (_pourEmitTimer <= 0f && _pourChunksEmitted < _pourChunksTotal && guard++ < 2)
+            {
+                TransferNextPourChunk();
+                _pourEmitTimer += Mathf.Max(0.02f, interval);
+            }
+
+            if (_pourChunksEmitted >= _pourChunksTotal)
+            {
+                EndPouring(true);
+            }
+        }
+
+        private void TransferNextPourChunk()
+        {
+            int chunksLeft = Mathf.Max(1, _pourChunksTotal - _pourChunksEmitted);
+            int plannedLeft = Mathf.Max(1, _pourPieces - _pourTransferredPieces);
+            int chunkPieces = Mathf.Clamp(Mathf.CeilToInt(plannedLeft / (float)chunksLeft), 1, Mathf.Max(1, _backpackCount));
+            chunkPieces = Mathf.Min(chunkPieces, _backpackCount);
+            long goldLeft = Math.Max(0L, _pourGoldDg - _pourTransferredGoldDg);
+            long chunkGold;
+            if (chunksLeft <= 1)
+            {
+                chunkGold = Math.Min(_backpackGoldDg, goldLeft);
             }
             else
             {
-                pourOrigin = (_walker != null ? _walker.transform.position + (Vector3.up * 1.1f) + (Vector3.forward * 0.6f)
-                    : _crusherPosition + (Vector3.up * 1.2f) + (Vector3.forward * 0.8f));
+                double share = chunkPieces / (double)Mathf.Max(1, plannedLeft);
+                chunkGold = (long)Math.Round(goldLeft * share, MidpointRounding.AwayFromZero);
+                chunkGold = Math.Max(0L, Math.Min(chunkGold, Math.Min(_backpackGoldDg, goldLeft)));
             }
 
-            _yard?.PlayPour(_pourTotal, pourOrigin, pieces);
+            _backpackCount = Mathf.Max(0, _backpackCount - chunkPieces);
+            _backpackGoldDg = Math.Max(0L, _backpackGoldDg - chunkGold);
+            if (_backpackCount == 0)
+            {
+                _backpackGoldDg = 0L;
+            }
+
+            _pourTransferredPieces += chunkPieces;
+            _pourTransferredGoldDg += chunkGold;
+            _pourChunksEmitted++;
+            _yard?.EmitPourChunk();
             BackpackChanged?.Invoke();
-            OreHandedOff?.Invoke(pieces, gold);
-            return true;
+        }
+
+        /// <summary>Finishes the handoff: starts crushing the transferred part and reports it; unthrown ore stays put.</summary>
+        private void EndPouring(bool allTransferred)
+        {
+            if (!_pourActive)
+            {
+                return;
+            }
+
+            _pourActive = false;
+            _pourRemaining = 0f;
+            _pourTotal = 0f;
+            _pourEmitTimer = 0f;
+            _yard?.StopPour();
+            int transferredPieces = _pourTransferredPieces;
+            long transferredGold = _pourTransferredGoldDg;
+            int plannedPieces = _pourPieces;
+            _pourPieces = 0;
+            _pourGoldDg = 0L;
+            _pourChunksTotal = 0;
+            _pourChunksEmitted = 0;
+            _pourTransferredPieces = 0;
+            _pourTransferredGoldDg = 0L;
+            _pourEmitTimer = 0f;
+
+            if (!allTransferred)
+            {
+                ToastRequested?.Invoke("Вы отошли от дробилки — не переданная руда осталась в рюкзаке", ToastKind.Default);
+            }
+
+            if (transferredPieces > 0)
+            {
+                BeginCrushingBatch(transferredPieces, transferredGold);
+                OreHandedOff?.Invoke(transferredPieces, transferredGold);
+            }
+            else if (!allTransferred && plannedPieces > 0)
+            {
+                BackpackChanged?.Invoke();
+            }
         }
 
         /// <summary>
@@ -2122,6 +2249,11 @@ namespace GoldTon
             _pourTotal = 0f;
             _pourPieces = 0;
             _pourGoldDg = 0L;
+            _pourChunksTotal = 0;
+            _pourChunksEmitted = 0;
+            _pourTransferredPieces = 0;
+            _pourTransferredGoldDg = 0L;
+            _pourEmitTimer = 0f;
             _yard?.StopPour();
             _yard?.StopCrush();
             if (_walker != null)
@@ -3011,6 +3143,11 @@ namespace GoldTon
             _pourTotal = 0f;
             _pourPieces = 0;
             _pourGoldDg = 0L;
+            _pourChunksTotal = 0;
+            _pourChunksEmitted = 0;
+            _pourTransferredPieces = 0;
+            _pourTransferredGoldDg = 0L;
+            _pourEmitTimer = 0f;
             _pendingBackpackOverflowToast = null;
             _introFilmActive = false;
             _shippedGoldDg = Math.Max(0L, data.shippedGoldDg);
@@ -3192,6 +3329,11 @@ namespace GoldTon
             _pourTotal = 0f;
             _pourPieces = 0;
             _pourGoldDg = 0L;
+            _pourChunksTotal = 0;
+            _pourChunksEmitted = 0;
+            _pourTransferredPieces = 0;
+            _pourTransferredGoldDg = 0L;
+            _pourEmitTimer = 0f;
             return true;
         }
 
@@ -3218,6 +3360,11 @@ namespace GoldTon
             _pourTotal = 0f;
             _pourPieces = 0;
             _pourGoldDg = 0L;
+            _pourChunksTotal = 0;
+            _pourChunksEmitted = 0;
+            _pourTransferredPieces = 0;
+            _pourTransferredGoldDg = 0L;
+            _pourEmitTimer = 0f;
             BackpackChanged?.Invoke();
 
             // A joining client spawns next to the host (not inside them): host faces the mountain, clients stand a
@@ -3501,7 +3648,7 @@ namespace GoldTon
 
         private bool IsValidPlayerPosition(Vector3 position)
         {
-            if (position.x < -47f || position.x > 47f || position.z < -37f || position.z > 75f || position.y < -19.5f || position.y > 78f)
+            if (position.x < -47f || position.x > 47f || position.z < -37f || position.z > 75f || position.y < -39.5f || position.y > 78f)
             {
                 return false;
             }
@@ -3985,22 +4132,7 @@ namespace GoldTon
 
                 if (_pourActive)
                 {
-                    _pourRemaining -= dt;
-                    if (_pourRemaining <= 0f)
-                    {
-                        _pourActive = false;
-                        _pourRemaining = 0f;
-                        _pourTotal = 0f;
-                        int pouredPieces = _pourPieces;
-                        long pouredGold = _pourGoldDg;
-                        _pourPieces = 0;
-                        _pourGoldDg = 0L;
-                        _yard?.StopPour();
-                        if (pouredPieces > 0)
-                        {
-                            BeginCrushingBatch(pouredPieces, pouredGold);
-                        }
-                    }
+                    UpdatePouring(dt);
                 }
 
                 if (_crushActive)

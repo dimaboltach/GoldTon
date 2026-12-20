@@ -117,8 +117,8 @@ namespace GoldTon.World
     }
 
     /// <summary>
-    /// Deterministic (per seed) voxel mountain (160 x 180 x 160 voxels of 0.5 m = 80 x 90 x 80 m cell, with the
-    /// lower 20 m below the meadow so the player can tunnel under the massif as well).
+    /// Deterministic (per seed) voxel mountain (160 x 220 x 160 voxels of 0.5 m = 80 x 110 x 80 m cell, with the
+    /// lower 40 m below the meadow so the player can tunnel under the massif as well; v2.30).
     /// Generation is seed-driven: the silhouette, shoulder ridges, gold veins, crystal geodes and the three hidden
     /// caves all change with the seed, while the Heart chamber and the deep «Кристальный зал» stay anchored beneath
     /// the summit. Pure data + rules: strata, sphere digging with hardness scaling, soft rock settling, structural
@@ -128,8 +128,11 @@ namespace GoldTon.World
     {
         public const int DefaultSeed = 7401;
         public const int NX = 160;
-        public const int UndergroundVoxels = 40;
-        public const int NY = 180;
+        public const int UndergroundVoxels = 80;
+        public const int NY = 220;
+        /// <summary>v2.30: columns whose original top is just the flat meadow cap (≤ 0.75 m) are outside the real
+        /// mountain foot and cannot be dug; the massif itself can be mined all the way down to its bedrock.</summary>
+        public const float MinMountainSurfaceY = 0.75f;
         public const int NZ = 160;
         public const int SectionSize = 8;
         public const float VoxelSize = 0.5f;
@@ -307,6 +310,13 @@ namespace GoldTon.World
             return IsSolid(x, y, z);
         }
 
+        /// <summary>v2.30: whether the column belongs to the real mountain massif (as opposed to the flat meadow
+        /// apron around it). Flat ground columns are protected from digging.</summary>
+        public bool IsMountainFootprint(float worldX, float worldZ)
+        {
+            return GetSurfaceY(worldX, worldZ) > MinMountainSurfaceY;
+        }
+
         /// <summary>Original top surface height of the column (world y; 0 on the flat ground cap outside the foot).</summary>
         public float GetSurfaceY(float worldX, float worldZ)
         {
@@ -465,6 +475,14 @@ namespace GoldTon.World
         public DigResult DigSphere(Vector3 center, float radius, float power, ToolId tool = ToolId.Pick)
         {
             var result = new DigResult();
+            // v2.30: the flat meadow / yard apron outside the mountain foot is unbreakable — digging there was
+            // pointless and could only leave holes at the edge of the map. Mining under the massif still reaches
+            // the new 40 m underground depth (y = -40 .. 70 m).
+            if (!IsMountainFootprint(center.x, center.z))
+            {
+                return result;
+            }
+
             float safeRadius = Mathf.Max(0.15f, radius);
             float safePower = Mathf.Max(0.1f, power);
 

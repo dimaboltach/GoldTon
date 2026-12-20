@@ -38,10 +38,6 @@ namespace GoldTon.UI
         private VisualElement _goalFill;
         private Label _goalEyebrow;
         private Label _goalText;
-        private VisualElement _totalFill;
-        private Label _totalValue;
-        private Label _totalGoal;
-        private Label _totalPercent;
         private VisualElement _coinsPanel;
         private Label _coinsValue;
         private Label _levelText;
@@ -150,7 +146,6 @@ namespace GoldTon.UI
                 return;
             }
 
-            RefreshTotalBlock();
             OnGoldChanged(_session.TotalGoldDg, _session.Coins);
             RefreshSlots(_session.SelectedTool);
             RefreshBackpack();
@@ -173,14 +168,14 @@ namespace GoldTon.UI
             if (_torchCount != null)
             {
                 int torches = _session.TorchRemaining;
-                _torchCount.text = $"Факелы (G): {torches} из {GameSession.TorchLimitPerPlayer}";
+                _torchCount.text = $"{torches} / {GameSession.TorchLimitPerPlayer}";
                 _torchCount.EnableInClassList("is-empty", torches <= 0);
             }
 
             if (_ladderCount != null)
             {
                 int ladders = _session.LadderRemaining;
-                _ladderCount.text = $"Лестницы (L): {ladders} из {GameSession.LadderLimitPerPlayer}";
+                _ladderCount.text = $"{ladders} / {GameSession.LadderLimitPerPlayer}";
                 _ladderCount.EnableInClassList("is-empty", ladders <= 0);
             }
         }
@@ -204,10 +199,6 @@ namespace GoldTon.UI
             _goalFill = _root.Q<VisualElement>("goal-fill");
             _goalEyebrow = _root.Q<Label>("goal-eyebrow");
             _goalText = _root.Q<Label>("goal-text");
-            _totalFill = _root.Q<VisualElement>("total-fill");
-            _totalValue = _root.Q<Label>("total-value");
-            _totalGoal = _root.Q<Label>("total-goal");
-            _totalPercent = _root.Q<Label>("total-percent");
             _coinsPanel = _root.Q<VisualElement>("coins-panel");
             _coinsValue = _root.Q<Label>("coins-value");
             _levelText = _root.Q<Label>("level-text");
@@ -305,7 +296,7 @@ namespace GoldTon.UI
             _root.schedule.Execute(RefreshStyleBubble).Every(16);
             _root.schedule.Execute(RefreshNameplates).Every(16);
 
-            _isBound = _totalValue != null && _totalFill != null && _coinsValue != null && _crosshairDot != null
+            _isBound = _coinsValue != null && _crosshairDot != null
                 && _slotsContainer != null && _toastsContainer != null && _goalFill != null;
         }
 
@@ -366,9 +357,9 @@ namespace GoldTon.UI
             }
 
             _keyHintsContainer.Clear();
-            // v2.29: «Сеть», «Прыжок», «Присесть» and «Меню» are no longer advertised in the bottom-right hints —
-            // network and audio/controls live in the main / pause menu, movement is taught in the controls tab.
-            _keyHintsContainer.Add(BuildKeyColumn(new[] { new[] { "E", "Магазин" }, new[] { "K", "Навыки" }, new[] { "J", "Задания" }, new[] { "H", "Справочник" }, new[] { "G", "Факел" } }));
+            // v2.30: «E Магазин» and «H Справочник» are removed from the bottom-right hints as well (the shop has
+            // its own speech bubble at the merchant, the almanac is a dedicated button in the main / pause menu).
+            _keyHintsContainer.Add(BuildKeyColumn(new[] { new[] { "K", "Навыки" }, new[] { "J", "Задания" }, new[] { "G", "Факел" } }));
             _keyHintsContainer.Add(BuildKeyColumn(new[] { new[] { "Q", "Азарт" }, new[] { "F", "Глаз" }, new[] { "R", "Дыхание" }, new[] { "L", "Лестница" } }));
         }
 
@@ -1095,36 +1086,9 @@ namespace GoldTon.UI
                 return;
             }
 
-            _totalValue.text = HudFormatting.FormatGoldKgNumber(totalGoldDg);
             if (_coinsValue != null)
             {
                 _coinsValue.text = HudFormatting.FormatMoney(coins);
-            }
-        }
-
-        private void RefreshTotalBlock()
-        {
-            if (_session == null)
-            {
-                return;
-            }
-
-            double meters = _session.DeepestDepthMeters;
-            float target = _session.Balance != null ? Mathf.Max(1f, _session.Balance.DepthBarTargetMeters) : 16f;
-            float percent = Mathf.Clamp01((float)meters / target) * 100f;
-            if (_totalGoal != null)
-            {
-                _totalGoal.text = $"кг · глубина {FormatMeters(meters)} м";
-            }
-
-            if (_totalFill != null)
-            {
-                _totalFill.style.width = Length.Percent(percent);
-            }
-
-            if (_totalPercent != null)
-            {
-                _totalPercent.text = (percent >= 99.95f ? percent.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',') : Mathf.RoundToInt(percent).ToString()) + " %";
             }
         }
 
@@ -1154,13 +1118,11 @@ namespace GoldTon.UI
                 }
             }
 
-            _totalValue.text = HudFormatting.FormatGoldKgNumber(_session.TotalGoldDg);
             if (_coinsValue != null)
             {
                 _coinsValue.text = HudFormatting.FormatMoney(_session.Coins);
             }
 
-            RefreshTotalBlock();
             RefreshGoal();
             RefreshContextHint();
             RefreshBackpack();
@@ -1222,7 +1184,8 @@ namespace GoldTon.UI
                             text = "Возьмите кирку (2) и бейте по породе: ЛКМ — удар, ПКМ — замах (держите до кольца и отпустите)";
                             break;
                         case GoalSystem.GoalFirstGold:
-                            text = "Ищите золотые вкрапления и жилы — они дают больше золота";
+                            // v2.30: the bottom-left «ищите золотые вкрапления…» hint was removed on request.
+                            text = string.Empty;
                             break;
                         case GoalSystem.GoalVein:
                             text = "Золотая жила блестит золотыми вкраплениями — разбейте её";
@@ -1247,7 +1210,7 @@ namespace GoldTon.UI
                             text = string.Empty;
                             break;
                         case GoalSystem.GoalTrucks:
-                            text = "Отнесите руду к дробилке у лагеря (E): три полные фуры — 60 кг";
+                            text = "Отнесите руду к дробилке у лагеря (E): три полные фуры — 60 000 кг";
 
                             accent = true;
                             break;

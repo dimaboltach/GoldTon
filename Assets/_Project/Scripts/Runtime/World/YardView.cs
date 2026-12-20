@@ -311,9 +311,9 @@ namespace GoldTon.World
         }
 
         /// <summary>
-        /// v2.29: starts the visible resource handoff from the player's backpack into the crusher hopper. The chunks
-        /// are pure visuals (no colliders, Ignore Raycast layer): they arc from a point in front of the camera into
-        /// the hopper and vanish there while the backpack itself is already empty.
+        /// v2.30: prepares the visible resource handoff from the player's backpack into the crusher hopper. The
+        /// chunks are pure visuals (no colliders, Ignore Raycast layer): GameSession emits one chunk per transferred
+        /// batch of ore, so unthrown ore stays in the backpack when the player walks away.
         /// </summary>
         public void PlayPour(float seconds, Vector3 fromWorldPosition, int pieces)
         {
@@ -335,6 +335,23 @@ namespace GoldTon.World
             _pourEmitIndex = 0;
             _pourEmittedCount = 0;
             _pourEmitTimer = 0f;
+        }
+
+        /// <summary>
+        /// v2.30: launches one handoff ore chunk (called by GameSession for every piece-batch that actually leaves
+        /// the backpack). The chunk arcs into the hopper while the remaining chunks keep animating.
+        /// </summary>
+        public bool EmitPourChunk()
+        {
+            if (_pourChunks.Count == 0)
+            {
+                return false;
+            }
+
+            LaunchPourChunk(_pourEmittedCount);
+            _pourEmittedCount++;
+            _pourEmitIndex = _pourEmittedCount;
+            return true;
         }
 
         /// <summary>Stops launching new handoff chunks (the ones already in the air finish their short arc).</summary>
@@ -439,19 +456,11 @@ namespace GoldTon.World
 
         private void UpdatePour(float dt)
         {
+            // v2.30: emission is driven by GameSession (one visual chunk per batch actually removed from the backpack);
+            // this method only animates the chunks that are already in the air.
             if (_pourRemaining > 0f)
             {
                 _pourRemaining = Mathf.Max(0f, _pourRemaining - dt);
-                _pourEmitTimer -= dt;
-                float interval = _pourTotal / Mathf.Max(1, _pourEmitTarget);
-                int guard = 0;
-                while (_pourEmitTimer <= 0f && _pourEmitIndex < _pourEmitTarget && guard++ < 4)
-                {
-                    LaunchPourChunk(_pourEmitIndex);
-                    _pourEmitIndex++;
-                    _pourEmittedCount++;
-                    _pourEmitTimer += Mathf.Max(0.02f, interval);
-                }
             }
 
             for (int i = 0; i < _pourChunks.Count; i++)

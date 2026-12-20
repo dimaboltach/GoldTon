@@ -107,13 +107,15 @@ namespace GoldTon.World
         /// <summary>Incremented on every thunderstorm lightning flash; StageAudio plays a thunder clip when it changes.</summary>
         public int LightningCount { get; private set; }
 
-        /// <summary>Clock shown in the HUD: whole hours only (the chip ticks once per game hour, not every minute).</summary>
+        /// <summary>Clock shown in the HUD with minutes (v2.30): «10:07», ticking every in-game minute.</summary>
         public string TimeLabel
         {
             get
             {
-                int hh = Mathf.FloorToInt(Mathf.Repeat(_timeHours, 24f));
-                return hh.ToString("00") + ":00";
+                int totalMinutes = Mathf.FloorToInt(Mathf.Repeat(_timeHours, 24f) * 60f);
+                int hh = (totalMinutes / 60) % 24;
+                int mm = totalMinutes % 60;
+                return hh.ToString("00") + ":" + mm.ToString("00");
             }
         }
 

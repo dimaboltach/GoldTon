@@ -41,6 +41,7 @@ namespace GoldTon.World
         private MeshRenderer _grassRenderer;
         private GameSession _session;
         private MountainGrid _grid;
+        private BackdropView _water;
         private bool _hidden;
         private bool _built;
 
@@ -68,6 +69,7 @@ namespace GoldTon.World
             }
 
             _grid = _session != null ? _session.MtGrid : null;
+            _water = UnityEngine.Object.FindAnyObjectByType<BackdropView>();
             EnsureBuilt();
         }
 
@@ -122,6 +124,8 @@ namespace GoldTon.World
         /// <summary>Dirt boxes (camp, yard pads, yard road, pavilion/tent pads) and the real rock footprint stay clear.</summary>
         private bool IsExcluded(float x, float z)
         {
+            // v2.30: no meadow grass or wildflowers on the water surface (explicit water + bank margin check).
+            if (_water != null && _water.IsWaterAt(x, z, 0.9f)) return true;
             if (x > -25.8f && x < 1.3f && z > -32.6f && z < -18.7f) return true;        // camp dirt
             if (x > -11.25f && x < 10.65f && z > -33.15f && z < -24.15f) return true;   // yard pad + turnaround pad
             if (x > -12.8f && x < 12.8f && z <= -24.15f) return true;                   // asphalt loop road & yard road

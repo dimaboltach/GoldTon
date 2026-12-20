@@ -4,38 +4,36 @@ using System.Text;
 namespace GoldTon.UI
 {
     /// <summary>
-    /// Display formatting for the economy: gold is shown in kilograms (the player never sees awkward grams),
-    /// money is shown in coins with grouped thousands. Internal amounts: gold in dg (10 dg = 1 g, 10 000 dg = 1 kg),
-    /// money in whole coins (1 kg of gold = 1 000 coins).
+    /// Display formatting for the economy: gold is shown in whole kilograms (v2.30: 1 kg = 10 dg, so the smallest
+    /// positive amount is "1 кг" instead of "0,001 кг"; 1 kg of gold pays 1 coin, keeping all prices/balance intact),
+    /// money is shown in coins with grouped thousands.
     /// </summary>
     public static class HudFormatting
     {
-        public const double DgPerKilogram = 10000.0;
+        public const long DgPerKilogram = 10L;
 
-        /// <summary>Gold in kilograms with the unit: "0,030 кг", "0,274 кг", "1,00 кг", "30,6 кг".</summary>
+        /// <summary>Gold in whole kilograms with the unit: "0 кг", "1 кг", "30 кг", "60 000 кг".</summary>
         public static string FormatGoldKg(long goldDg)
         {
             return FormatGoldKgNumber(goldDg) + " кг";
         }
 
-        /// <summary>Gold in kilograms without the unit (for big HUD numbers that print "кг" separately).</summary>
+        /// <summary>Gold in whole kilograms without the unit (for big HUD numbers that print "кг" separately).</summary>
         public static string FormatGoldKgNumber(long goldDg)
         {
             if (goldDg <= 0L)
             {
-                return "0,000";
+                return "0";
             }
 
-            double kg = goldDg / DgPerKilogram;
-            string format = kg >= 10.0 ? "0.0" : (kg >= 1.0 ? "0.00" : "0.000");
-            string text = kg.ToString(format, CultureInfo.InvariantCulture).Replace('.', ',');
-            // Very tiny amounts (a single ore chip) still show a positive value instead of 0,000.
-            if (text == "0,000")
+            long kg = (goldDg + (DgPerKilogram / 2L)) / DgPerKilogram;
+            // Any positive amount of gold is shown as at least 1 kg (never as fractions like 0,001 кг).
+            if (kg < 1L)
             {
-                text = "0,001";
+                kg = 1L;
             }
 
-            return text;
+            return FormatInteger(kg);
         }
 
         /// <summary>Money (coins) with grouped thousands: "0", "24", "1 234", "30 566".</summary>

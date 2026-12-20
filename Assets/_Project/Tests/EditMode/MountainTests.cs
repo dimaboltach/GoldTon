@@ -27,7 +27,7 @@ namespace GoldTon.Tests.EditMode
             Assert.That(first.CountMaterial(RockMaterial.GoldVein), Is.GreaterThan(30), "Ore veins must be present.");
             Assert.That(first.CountMaterial(RockMaterial.Crystal), Is.GreaterThan(20), "Crystal geodes must be present.");
             Assert.That(first.CountMaterial(RockMaterial.HeartGold), Is.GreaterThan(3), "The Heart of the mountain must exist.");
-            Assert.That(first.InitialGoldDg, Is.InRange(12000000L, 90000000L), "The huge mountain (80 x 90 x 80 m cell, with 20 m of underground rock) holds plenty of gold for all upgrades and hours of digging.");
+            Assert.That(first.InitialGoldDg, Is.InRange(12000000L, 130000000L), "The huge mountain (80 x 110 x 80 m cell, with 40 m of underground rock in v2.30) holds plenty of gold for all upgrades and hours of digging.");
 
             // The summit is high above the meadow and solid; the heart chamber is hollow air with the heart core inside.
             float summit = first.GetSurfaceY(MountainGrid.MountainCenter.x, MountainGrid.MountainCenter.z);
@@ -354,7 +354,9 @@ namespace GoldTon.Tests.EditMode
             var grid = new MountainGrid();
             Assert.That(MountainGrid.NX, Is.GreaterThanOrEqualTo(96), "The mountain is 52 m wide now.");
             Assert.That(MountainGrid.NZ, Is.GreaterThanOrEqualTo(96));
-            Assert.That(MountainGrid.NY, Is.GreaterThanOrEqualTo(72));
+            Assert.That(MountainGrid.NY, Is.EqualTo(220), "v2.30: 110 m tall voxel grid (40 m below ground + 70 m above).");
+            Assert.That(MountainGrid.UndergroundVoxels, Is.EqualTo(80), "v2.30: 40 m of rock below the meadow.");
+            Assert.That(MountainGrid.Origin.y, Is.EqualTo(-40f).Within(0.001f));
             Assert.That(grid.CountSolid(), Is.GreaterThan(120000), "~156 000 solid voxels: 8x the old mountain.");
             int[] counts = grid.InitialCounts;
             for (int material = (int)RockMaterial.Soil; material <= (int)RockMaterial.Basalt; material++)
@@ -445,6 +447,13 @@ namespace GoldTon.Tests.EditMode
                             continue;
                         }
 
+                        // v2.30: probe granite under the real mountain footprint (the flat cap columns are protected).
+                        Vector3 probe = MountainGrid.VoxelCenter(x, y, z);
+                        if (!grid.IsMountainFootprint(probe.x, probe.z))
+                        {
+                            continue;
+                        }
+
                         // A granite voxel surrounded by hard rock only (no softer neighbour that a weak pick could chip).
                         bool surrounded = true;
                         for (int side = 0; side < 6 && surrounded; side++)
@@ -524,6 +533,40 @@ namespace GoldTon.Tests.EditMode
             Assert.That(MountainLayout.GetArtifactPositions(a)[2].y, Is.LessThan(-10f), "One finding is hidden in the deep crystal hall.");
         }
 
+        [Test]
+        public void Mountain_V230_BlocksDiggingOnFlatGround_ButAllowsMining40mBelowTheMassif()
+        {
+            var grid = new MountainGrid();
+
+            // Far outside the mountain grid (yard / meadow): the strike is ignored completely.
+            DigResult offGrid = grid.DigSphere(new Vector3(-20f, 0f, -30f), 0.8f, 40f, ToolId.Dynamite);
+            Assert.That(offGrid.AnyChange, Is.False, "Flat meadow / yard ground outside the mountain cannot be dug at all.");
+            Assert.That(offGrid.RemovedVoxels, Is.EqualTo(0));
+
+            // Flat apron inside the grid rectangle but outside the real mountain foot (surface is just the y=0 cap).
+            float apronSurface = grid.GetSurfaceY(MountainGrid.MountainCenter.x, -16f);
+            Assert.That(apronSurface, Is.LessThanOrEqualTo(MountainGrid.MinMountainSurfaceY), "South grid apron at z = -16 is flat ground.");
+            Assert.That(grid.IsMountainFootprint(MountainGrid.MountainCenter.x, -16f), Is.False);
+            int solidBefore = grid.CountSolid();
+            DigResult apron = grid.DigSphere(new Vector3(MountainGrid.MountainCenter.x, 0f, -16f), 0.8f, 40f, ToolId.Dynamite);
+            Assert.That(apron.AnyChange, Is.False, "The flat cap inside the grid rectangle is protected just like the meadow outside.");
+            Assert.That(grid.CountSolid(), Is.EqualTo(solidBefore));
+
+            // The real mountain foot is diggable.
+            float centerSurface = grid.GetSurfaceY(MountainGrid.MountainCenter.x, MountainGrid.MountainCenter.z);
+            Assert.That(grid.IsMountainFootprint(MountainGrid.MountainCenter.x, MountainGrid.MountainCenter.z), Is.True);
+            DigResult top = grid.DigSphere(new Vector3(MountainGrid.MountainCenter.x, centerSurface - 0.3f, MountainGrid.MountainCenter.z), 0.5f, 8f);
+            Assert.That(top.RemovedVoxels, Is.GreaterThan(0), "Mountain columns stay diggable.");
+
+            // v2.30: the underground rock now reaches y = -40 m, so a deep tunnel under the massif breaks voxels there.
+            Vector3 deepPoint = new Vector3(MountainGrid.MountainCenter.x, -37.5f, MountainGrid.MountainCenter.z);
+            DigResult deep = grid.DigSphere(deepPoint, 0.75f, 500f);
+            Assert.That(deep.RemovedVoxels, Is.GreaterThan(0), "Rock under the mountain can be mined down to the new -40 m bedrock.");
+            float lowestRemovedY = MountainGrid.Origin.y + (deep.DirtyMin.y * MountainGrid.VoxelSize);
+            Assert.That(lowestRemovedY, Is.LessThan(-33f), "The deep strike actually carved the new lower rock layers.");
+            Assert.That(grid.IsMountainFootprint(MountainGrid.MountainCenter.x, MountainGrid.MountainCenter.z), Is.True, "Deep digging never disables mining under the mountain.");
+        }
+
         private static bool HasFloorBelow(MountainGrid grid, Vector3 position, float maxDistance)
         {
             for (float dy = 0.3f; dy <= maxDistance; dy += 0.25f)
@@ -552,6 +595,14 @@ namespace GoldTon.Tests.EditMode
                     {
                         if (grid.GetMaterial(x, y, z) == material && grid.GetVoxelDepthMeters(x, y, z) >= minDepth)
                         {
+                            // v2.30: only real mountain columns are diggable — the flat meadow cap columns are protected,
+                            // so the probe voxel must lie under the mountain footprint.
+                            Vector3 center = MountainGrid.VoxelCenter(x, y, z);
+                            if (!grid.IsMountainFootprint(center.x, center.z))
+                            {
+                                continue;
+                            }
+
                             fx = x; fy = y; fz = z;
                             return true;
                         }

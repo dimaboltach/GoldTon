@@ -243,21 +243,17 @@ namespace GoldTon.Player
 
             if (_session.IsPouringCrusher)
             {
-                // Standing still at the crusher while the backpack pours into its hopper; the walk is locked until done.
+                // v2.30: the player may walk away during the handoff. Walking too far from the crusher cancels the
+                // unthrown remainder (GameSession checks the distance), so walking is allowed instead of locking it.
                 _nearCrusher = true;
                 _nearMerchant = false;
                 ClearAimHighlight();
                 CancelPickCharge();
                 _cycleTimer = 0f;
-                if (_walker != null)
-                {
-                    _walker.ActionSpeedMultiplier = 0f;
-                }
-
                 _draft.Reset();
                 _draft.IsRing = true;
                 _draft.RingProgress = _session.CrusherPourProgress;
-                _draft.SetSimpleRow(new HudHintRow(HudHintSegment.PlainText("Засыпаю руду в корзину… стойте на месте")));
+                _draft.SetSimpleRow(new HudHintRow(HudHintSegment.PlainText("Передаю руду в дробилку… можно немного отойти")));
                 Report();
                 return;
             }
@@ -977,13 +973,6 @@ namespace GoldTon.Player
                 return;
             }
 
-            if (!aim.HitsMountain)
-            {
-                CancelPickCharge();
-                _cycleTimer = 0f;
-                return;
-            }
-
             // Pickaxe RMB heavy swing (feedback 16.12.2026): no more spam. Hold RMB to wind up — the pick leans back,
             // the ring by the crosshair fills and walking slows down. Release on a full ring for one heavy strike
             // (+radius, +power, bigger swing); release early and the swing is simply cancelled.
@@ -1043,6 +1032,17 @@ namespace GoldTon.Player
                         return;
                     }
                 }
+            }
+
+            if (tool != ToolId.Pick && !aim.HitsMountain)
+            {
+                _cycleTimer = 0f;
+                if (_viewTools != null)
+                {
+                    _viewTools.ChargeProgress = 0f;
+                }
+
+                return;
             }
 
             if (!chargingRow)
@@ -1182,8 +1182,11 @@ namespace GoldTon.Player
             ToolId tool = _session.SelectedTool;
             float radius = _session.GetToolRadius(tool) * (heavy ? ToolCatalog.HeavySwingRadiusMultiplier : 1f);
             float power = _session.GetToolPower(tool) * (heavy ? ToolCatalog.HeavySwingPowerMultiplier : 1f);
+            bool hitMountain = aim.HitsMountain;
             Vector3 center = StrikeCenter(aim, radius);
-            DigResult result = _session.Strike(center, radius, power, tool, heavy);
+            // v2.30: the pickaxe can be wound up and swung even when not looking at rock/ore; only an actual hit on
+            // the mountain digs, a miss simply plays the swing animation (and starts the heavy cooldown).
+            DigResult result = hitMountain ? _session.Strike(center, radius, power, tool, heavy) : new DigResult();
             if (heavy)
             {
                 // The heavy swing starts its cooldown whether or not the rock broke (a miss still swings the pick).
@@ -1200,6 +1203,11 @@ namespace GoldTon.Player
                 {
                     _viewTools.TriggerSwing(heavy ? 1.7f : (tool == ToolId.Jackhammer || tool == ToolId.Drill || tool == ToolId.Cutter ? 0.85f : 1f));
                 }
+            }
+            else if (!hitMountain && _viewTools != null)
+            {
+                // Free swing in the air / at the ground away from the mountain: no digging, just the animation.
+                _viewTools.TriggerSwing(heavy ? 1.7f : 1f);
             }
         }
 
