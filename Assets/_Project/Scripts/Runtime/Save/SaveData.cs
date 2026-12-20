@@ -14,13 +14,13 @@ namespace GoldTon.Save
     }
 
     /// <summary>
-    /// Versioned save snapshot of «Сердце горы» (v9). Plain serializable data: gold/coins in dg (long),
+    /// Versioned save snapshot of «Сердце горы» (v10). Plain serializable data: gold/coins in dg (long),
     /// voxel mountain as compressed RLE bytes + its generation seed, pickups, dropped ore piles and goals.
     /// </summary>
     [Serializable]
     public sealed class SaveData
     {
-        public const int Version = 9;
+        public const int Version = 10;
 
         public int version = SaveStore.CurrentVersion;
         public string savedAtUtc = string.Empty;

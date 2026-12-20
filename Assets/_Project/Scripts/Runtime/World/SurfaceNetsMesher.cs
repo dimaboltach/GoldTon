@@ -74,15 +74,32 @@ namespace GoldTon.World
             last = Mathf.Clamp(Mathf.FloorToInt((maxVoxel + 1) / (float)S), 0, sectionCount - 1);
         }
 
+        // Reused scratch buffer for cube positions: avoids allocating a 1000-element array on every rebuilt section
+        // (the mesher runs on the main thread every time the player digs).
+        private static readonly Vector3[] ScratchPositions = new Vector3[C * C * C];
+
         public static SectionMeshData Build(MountainGrid grid, int sectionX, int sectionY, int sectionZ)
+        {
+            return BuildInto(grid, sectionX, sectionY, sectionZ, new SectionMeshData());
+        }
+
+        /// <summary>Rebuilds a section into an existing data object (clears and reuses its lists: zero GC churn while digging).</summary>
+        public static SectionMeshData BuildInto(MountainGrid grid, int sectionX, int sectionY, int sectionZ, SectionMeshData data)
         {
             int x0 = sectionX * S;
             int y0 = sectionY * S;
             int z0 = sectionZ * S;
-            var data = new SectionMeshData();
+            data.Vertices.Clear();
+            data.Uvs.Clear();
+            for (int i = 0; i < data.Submeshes.Length; i++)
+            {
+                data.Submeshes[i].Clear();
+            }
 
-            var positions = new Vector3[C * C * C];
-            var mixed = new bool[C * C * C];
+            data.SnowVertices.Clear();
+            data.SnowTriangles.Clear();
+
+            Vector3[] positions = ScratchPositions;
             for (int ci = 0; ci < C; ci++)
             {
                 for (int cj = 0; cj < C; cj++)
@@ -93,7 +110,6 @@ namespace GoldTon.World
                         {
                             int cell = ci + (C * (cj + (C * ck)));
                             positions[cell] = local;
-                            mixed[cell] = true;
                         }
                     }
                 }

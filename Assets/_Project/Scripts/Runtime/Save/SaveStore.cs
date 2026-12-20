@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using GoldTon.Progression;
 using UnityEngine;
 
 namespace GoldTon.Save
@@ -19,7 +20,7 @@ namespace GoldTon.Save
     /// </summary>
     public sealed class SaveStore
     {
-        public const int CurrentVersion = 9;
+        public const int CurrentVersion = 10;
         public const int MinimumMigratableVersion = 4;
         public const string SaveFileName = "save_v1.json";
         public const string BackupFileName = "save_v1.bak.json";
@@ -213,6 +214,24 @@ namespace GoldTon.Save
                     data.version = 9;
                 }
 
+                if (data.version == 9)
+                {
+                    // v9 -> v10 (game v2.31): 14 combined upgrade cards became 24 cards — every weapon now has separate
+                    // power / radius / speed cards (the old combined levels are split into the matching new cards).
+                    // Skill points: milestones no longer grant bonus points and crowns cost 2 points, so total earned
+                    // points at level 20 equal the exact cost of the whole skill tree (114); trim excess free points
+                    // that old saves could accumulate (and that RestoreState used to inflate even further).
+                    data.upgradeLevels = MigrateUpgradeLevelsV9toV10(data.upgradeLevels);
+                    int pointCap = Math.Max(0, data.level - 1) * GoldTon.Progression.PlayerProgression.PointsPerLevel;
+                    if (data.earnedPoints > pointCap)
+                    {
+                        data.earnedPoints = pointCap;
+                    }
+
+                    data.dynamiteBought = Math.Max(0, data.dynamiteBought);
+                    data.version = 10;
+                }
+
                 if (data.version != CurrentVersion)
                 {
                     return null;
@@ -254,6 +273,54 @@ namespace GoldTon.Save
             result[11] = Old(13); // run
             result[12] = Old(9);  // luck
             result[13] = Old(10); // sense
+            return result;
+        }
+
+        // v9 card order (14): 0 pick, 1 jackhammer, 2 dynamite, 3 drill, 4 cutter, 5 hands, 6 lamp, 7 boots, 8 crusher,
+        // 9 backpack, 10 jump, 11 run, 12 luck, 13 sense.
+        // v10 card order (24): 0..2 pick power/radius/speed; 3..5 jackhammer power/radius/speed; 6..8 dynamite
+        // power/radius/cooldown; 9..11 drill power/radius/speed; 12..14 cutter power/radius/speed; 15 hands, 16 lamp,
+        // 17 boots, 18 crusher, 19 backpack, 20 jump, 21 run, 22 luck, 23 sense.
+        private static int[] MigrateUpgradeLevelsV9toV10(int[] old)
+        {
+            var result = new int[24];
+            if (old == null)
+            {
+                return result;
+            }
+
+            int Old(int index) => index >= 0 && index < old.Length ? Math.Max(0, old[index]) : 0;
+            int pick = Old(0);
+            int jack = Old(1);
+            int dynamite = Old(2);
+            int drill = Old(3);
+            int cutter = Old(4);
+            // Old pick improved both power and radius (and heavy cooldown): carry its level into all three new cards.
+            result[PlayerProgression.PickPowerUpgradeIndex] = pick;
+            result[PlayerProgression.PickRadiusUpgradeIndex] = pick;
+            result[PlayerProgression.PickSpeedUpgradeIndex] = pick;
+            // Old jackhammer improved power + speed; its radius card is new and starts at 0.
+            result[PlayerProgression.JackhammerPowerUpgradeIndex] = jack;
+            result[PlayerProgression.JackhammerSpeedUpgradeIndex] = jack;
+            // Old dynamite improved radius + cooldown; the new blast-power card starts at 0.
+            result[PlayerProgression.DynamiteRadiusUpgradeIndex] = dynamite;
+            result[PlayerProgression.DynamiteSpeedUpgradeIndex] = dynamite;
+            // Old drill improved power + speed; radius is new.
+            result[PlayerProgression.DrillPowerUpgradeIndex] = drill;
+            result[PlayerProgression.DrillSpeedUpgradeIndex] = drill;
+            // Old cutter improved radius + speed; power is new.
+            result[PlayerProgression.CutterRadiusUpgradeIndex] = cutter;
+            result[PlayerProgression.CutterSpeedUpgradeIndex] = cutter;
+            // Gear cards keep their levels (shifted from 5..13 to 15..23).
+            result[PlayerProgression.HandsUpgradeIndex] = Old(5);
+            result[PlayerProgression.LampUpgradeIndex] = Old(6);
+            result[PlayerProgression.BootsUpgradeIndex] = Old(7);
+            result[PlayerProgression.CrusherUpgradeIndex] = Old(8);
+            result[PlayerProgression.BackpackUpgradeIndex] = Old(9);
+            result[PlayerProgression.JumpUpgradeIndex] = Old(10);
+            result[PlayerProgression.RunUpgradeIndex] = Old(11);
+            result[PlayerProgression.LuckUpgradeIndex] = Old(12);
+            result[PlayerProgression.SenseUpgradeIndex] = Old(13);
             return result;
         }
 

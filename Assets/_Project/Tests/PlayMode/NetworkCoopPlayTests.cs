@@ -673,8 +673,16 @@ namespace GoldTon.Tests.PlayMode
                 "123450", "6789", "450000", "37", "1234", "2600", "7", "6", "2", "1000", "3", "7",
                 "42", "12345", "3", "1", "2", "25", "6", "0"
             };
-            // 14 upgrade cards (v2.23 layout): pick = 2, jackhammer = 1, jump = 0, run = 0.
-            fields.AddRange(new[] { "2", "1", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "1" });
+            // 24 upgrade cards (v2.31 layout): pick power = 2, jackhammer power = 1, sense = 1, everything else 0.
+            fields.AddRange(new[]
+            {
+                "2", "0", "0",  // pick power, radius, speed
+                "1", "0", "0",  // jackhammer power, radius, speed
+                "0", "0", "0",  // dynamite power, radius, cooldown
+                "0", "0", "0",  // drill power, radius, speed
+                "0", "0", "0",  // cutter power, radius, speed
+                "0", "0", "0", "0", "0", "0", "0", "0", "1" // hands, lamp, boots, crusher, backpack, jump, run, luck, sense
+            });
             // 15 skill ranks: Хват = 1, crown of the «Руки» branch (index 4) = 1.
             fields.AddRange(new[] { "1", "0", "0", "0", "1", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0" });
             fields.AddRange(new[] { "1", "0", "0" }); // godRestored, finaleSeen, crushing
@@ -690,15 +698,15 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.BackpackGoldDg, Is.EqualTo(500L), "The client's own backpack ore value stays local.");
             Assert.That(_session.Progression.Level, Is.EqualTo(7));
             Assert.That(_session.Progression.GetUpgradeLevel(0), Is.EqualTo(2));
-            Assert.That(_session.Progression.GetUpgradeLevel(1), Is.EqualTo(1));
-            Assert.That(_session.Progression.GetUpgradeLevel(13), Is.EqualTo(1), "14-card layout: the sense card index stays aligned.");
+            Assert.That(_session.Progression.GetUpgradeLevel(3), Is.EqualTo(1), "24-card layout: jackhammer power is index 3.");
+            Assert.That(_session.Progression.GetUpgradeLevel(23), Is.EqualTo(1), "24-card layout: the sense card index stays aligned at 23.");
             Assert.That(_session.DynamiteCharges, Is.EqualTo(4), "Shared dynamite charges are mirrored from the host.");
             Assert.That(_session.DynamiteBought, Is.EqualTo(2), "The host's dynamite purchase counter (dynamic price) is mirrored.");
-            Assert.That(_session.DynamitePriceCoins, Is.EqualTo(60), "Two previous purchases make the next charge cost 60 coins.");
+            Assert.That(_session.DynamitePriceCoins, Is.EqualTo(600), "v2.31: two previous purchases make the next charge cost 600 coins (300 + 2 x 150).");
             Assert.That(_session.Artifacts[0].IsCollected, Is.True, "Shared collected findings are mirrored from the host.");
             Assert.That(_session.Progression.PickPowerBp, Is.EqualTo(2800), "Finding 0 adds +8 % pick power on top of the 2 pick card levels.");
-            Assert.That(_session.Progression.GetSkillRank(4), Is.EqualTo(1), "Crown learned on the host is mirrored on the client (skills parsed after 14 upgrade cards).");
-            Assert.That(_session.GodRestored, Is.True, "Flags are parsed after 14 upgrade cards and 15 skills.");
+            Assert.That(_session.Progression.GetSkillRank(4), Is.EqualTo(1), "Crown learned on the host is mirrored on the client (skills parsed after 24 upgrade cards).");
+            Assert.That(_session.GodRestored, Is.True, "Flags are parsed after 24 upgrade cards and 15 skills.");
             Assert.That(_session.FinaleSeen, Is.False);
             Assert.That(_session.Goals.ActiveIndex, Is.EqualTo(3));
             Assert.That(_session.Goals.IsCompleted(0) && _session.Goals.IsCompleted(1) && _session.Goals.IsCompleted(2), Is.True);

@@ -39,7 +39,7 @@ namespace GoldTon.Tests.EditMode
             Assert.That(progression.Level, Is.EqualTo(20));
             Assert.That(progression.IsMaxLevel, Is.True);
             Assert.That(PlayerProgression.PointsPerLevel, Is.EqualTo(6));
-            Assert.That(progression.EarnedPoints, Is.EqualTo(19 * PlayerProgression.PointsPerLevel), "Levels 2..20 give 6 points each (114 total) — enough to max all 111 skill points.");
+            Assert.That(progression.EarnedPoints, Is.EqualTo(19 * PlayerProgression.PointsPerLevel), "Levels 2..20 give 6 points each (114 total) — exactly the cost of the whole skill tree.");
             Assert.That(progression.Xp, Is.EqualTo(70000), "XP is capped at the last threshold.");
             progression.AddXp(100);
             Assert.That(progression.EarnedPoints, Is.EqualTo(114));
@@ -60,111 +60,166 @@ namespace GoldTon.Tests.EditMode
         }
 
         [Test]
-        public void Upgrades_FourteenCards_OneHundredSixtyEightLevels_WithBonuses()
+        public void Upgrades_TwentyFourCards_TwoHundredEightyEightLevels_WithSeparateWeaponStats()
         {
             BalanceConfig balance = CreateBalance();
             var ledger = new GoldLedger();
             var progression = new PlayerProgression(balance, ledger);
-            Assert.That(PlayerProgression.UpgradeCount, Is.EqualTo(14));
-            Assert.That(PlayerProgression.TotalUpgradePurchases, Is.EqualTo(168), "14 cards x 12 levels each.");
-            Assert.That(PlayerProgression.GetUpgradeDef(10).Name, Is.EqualTo("Прыжок"));
-            Assert.That(PlayerProgression.GetUpgradeDef(11).Name, Is.EqualTo("Бег"));
-            Assert.That(PlayerProgression.GetUpgradeDef(10).TabName, Is.EqualTo("Снаряжение"));
-            Assert.That(PlayerProgression.GetUpgradeDef(11).TabName, Is.EqualTo("Снаряжение"));
-            Assert.That(PlayerProgression.GetUpgradeDef(0).Name, Is.EqualTo("Кирка"));
+            Assert.That(PlayerProgression.UpgradeCount, Is.EqualTo(24));
+            Assert.That(PlayerProgression.TotalUpgradePurchases, Is.EqualTo(288), "24 cards x 12 levels each.");
+            Assert.That(PlayerProgression.MaxSkillPoints, Is.EqualTo(114));
+
+            // v2.31 layout: every weapon has separate power / radius / speed cards.
+            Assert.That(PlayerProgression.GetUpgradeDef(0).Name, Is.EqualTo("Кирка · Сила"));
             Assert.That(PlayerProgression.GetUpgradeDef(0).Tab, Is.EqualTo(UpgradeTab.Tools));
-            Assert.That(PlayerProgression.GetUpgradeDef(6).TabName, Is.EqualTo("Снаряжение"));
-            Assert.That(PlayerProgression.GetUpgradeDef(12).TabName, Is.EqualTo("Удача"));
-            Assert.That(PlayerProgression.GetUpgradeDef(2).Name, Is.EqualTo("Динамит"));
-            Assert.That(PlayerProgression.GetUpgradeDef(4).Name, Is.EqualTo("Резак"));
-            Assert.That(PlayerProgression.GetUpgradeDef(8).Name, Is.EqualTo("Дробилка"));
-            Assert.That(PlayerProgression.GetUpgradeDef(8).TabName, Is.EqualTo("Снаряжение"));
-            Assert.That(PlayerProgression.GetUpgradeDef(9).Name, Is.EqualTo("Рюкзак"));
-            Assert.That(PlayerProgression.GetUpgradeDef(9).TabName, Is.EqualTo("Снаряжение"));
+            Assert.That(PlayerProgression.GetUpgradeDef(0).Tool, Is.EqualTo(ToolId.Pick));
+            Assert.That(PlayerProgression.GetUpgradeDef(0).Stat, Is.EqualTo(UpgradeStat.Power));
+            Assert.That(PlayerProgression.GetUpgradeDef(1).Name, Is.EqualTo("Кирка · Радиус"));
+            Assert.That(PlayerProgression.GetUpgradeDef(1).Stat, Is.EqualTo(UpgradeStat.Radius));
+            Assert.That(PlayerProgression.GetUpgradeDef(2).Name, Is.EqualTo("Кирка · Скорость"));
+            Assert.That(PlayerProgression.GetUpgradeDef(2).Stat, Is.EqualTo(UpgradeStat.Speed));
+            Assert.That(PlayerProgression.GetUpgradeDef(3).Name, Is.EqualTo("Отбойник · Сила"));
+            Assert.That(PlayerProgression.GetUpgradeDef(4).Name, Is.EqualTo("Отбойник · Радиус"));
+            Assert.That(PlayerProgression.GetUpgradeDef(5).Name, Is.EqualTo("Отбойник · Скорость"));
+            Assert.That(PlayerProgression.GetUpgradeDef(6).Name, Is.EqualTo("Динамит · Сила"));
+            Assert.That(PlayerProgression.GetUpgradeDef(7).Name, Is.EqualTo("Динамит · Радиус"));
+            Assert.That(PlayerProgression.GetUpgradeDef(8).Name, Is.EqualTo("Динамит · Перезарядка"));
+            Assert.That(PlayerProgression.GetUpgradeDef(9).Name, Is.EqualTo("Бур · Сила"));
+            Assert.That(PlayerProgression.GetUpgradeDef(10).Name, Is.EqualTo("Бур · Радиус"));
+            Assert.That(PlayerProgression.GetUpgradeDef(11).Name, Is.EqualTo("Бур · Скорость"));
+            Assert.That(PlayerProgression.GetUpgradeDef(12).Name, Is.EqualTo("Резак · Сила"));
+            Assert.That(PlayerProgression.GetUpgradeDef(13).Name, Is.EqualTo("Резак · Радиус"));
+            Assert.That(PlayerProgression.GetUpgradeDef(14).Name, Is.EqualTo("Резак · Скорость"));
+            Assert.That(PlayerProgression.GetUpgradeDef(15).Name, Is.EqualTo("Ловкие руки"));
+            Assert.That(PlayerProgression.GetUpgradeDef(16).Name, Is.EqualTo("Фонарь"));
+            Assert.That(PlayerProgression.GetUpgradeDef(17).Name, Is.EqualTo("Крепкая обувь"));
+            Assert.That(PlayerProgression.GetUpgradeDef(18).Name, Is.EqualTo("Дробилка"));
+            Assert.That(PlayerProgression.GetUpgradeDef(18).TabName, Is.EqualTo("Снаряжение"));
+            Assert.That(PlayerProgression.GetUpgradeDef(19).Name, Is.EqualTo("Рюкзак"));
+            Assert.That(PlayerProgression.GetUpgradeDef(19).TabName, Is.EqualTo("Снаряжение"));
+            Assert.That(PlayerProgression.GetUpgradeDef(20).Name, Is.EqualTo("Прыжок"));
+            Assert.That(PlayerProgression.GetUpgradeDef(21).Name, Is.EqualTo("Бег"));
+            Assert.That(PlayerProgression.GetUpgradeDef(22).TabName, Is.EqualTo("Удача"));
+            Assert.That(PlayerProgression.GetUpgradeDef(23).TabName, Is.EqualTo("Удача"));
             for (int i = 0; i < PlayerProgression.UpgradeCount; i++)
             {
                 Assert.That(PlayerProgression.GetUpgradeDef(i).Id, Is.Not.EqualTo("shovel"), "The shovel was removed in v2.23.");
             }
 
             Assert.That(progression.BackpackCapacity, Is.EqualTo(80), "Base backpack holds 80 ore pieces (small on purpose: trips to the crusher are part of the loop).");
+            ledger.AddGoldSold(200000L);
+            Assert.That(ledger.Coins, Is.EqualTo(20000L), "1 kg of gold (10 dg) pays 1 coin.");
 
-            ledger.AddGoldSold(100000L); // sells gold: 100 000 dg = 10 kg -> 10 000 coins
-            Assert.That(ledger.Coins, Is.EqualTo(10000L), "1 kg of gold (10 000 dg) pays 1 000 coins.");
-            Assert.That(progression.GetUpgradePrice(0), Is.EqualTo(24), "Prices are in money coins, not grams of gold.");
+            // Pick: three independent cards — power 24, radius 16, speed 18.
+            Assert.That(progression.GetUpgradePrice(0), Is.EqualTo(24), "Pick power starts at 24 coins.");
+            Assert.That(progression.GetUpgradePrice(1), Is.EqualTo(16), "Pick radius starts at 16 coins.");
+            Assert.That(progression.GetUpgradePrice(2), Is.EqualTo(18), "Pick speed starts at 18 coins.");
             Assert.That(progression.TryBuyUpgrade(0), Is.True);
-            Assert.That(progression.GetUpgradeLevel(0), Is.EqualTo(1));
             Assert.That(progression.PickPowerBp, Is.EqualTo(1000));
-            Assert.That(progression.PickRadiusBp, Is.EqualTo(600));
+            Assert.That(progression.PickRadiusBp, Is.EqualTo(0), "Power card no longer changes the radius: stats are separate.");
             Assert.That(progression.GetToolPowerBp(ToolId.Pick), Is.EqualTo(1000));
+            Assert.That(progression.GetToolRadiusBp(ToolId.Pick), Is.EqualTo(0));
             Assert.That(progression.GetUpgradePrice(0), Is.EqualTo(32), "Each next level costs x1.35 more (24 -> 32).");
+            Assert.That(progression.TryBuyUpgrade(1), Is.True);
+            Assert.That(progression.PickRadiusBp, Is.EqualTo(600));
+            Assert.That(progression.GetToolRadiusBp(ToolId.Pick), Is.EqualTo(600));
+            Assert.That(progression.TryBuyUpgrade(2), Is.True);
+            Assert.That(progression.PickSpeedBp, Is.EqualTo(600));
+            Assert.That(progression.GetToolSpeedBp(ToolId.Pick), Is.EqualTo(600));
+            Assert.That(progression.DescribeUpgradeEffect(0, 1), Does.Contain("+10 %"));
+            Assert.That(progression.DescribeUpgradeNext(1, 0), Does.Contain("+6 %"));
+            Assert.That(progression.DescribeToolStats(ToolId.Pick), Does.Contain("Сила").And.Contain("Радиус").And.Contain("Удар").And.Contain("ПКМ"));
 
-            // Buy the pick to max: 12 levels, then the card is maxed out.
+            // Max pick power only: radius and speed stay where they were.
             for (int i = 0; i < 11; i++)
             {
-                Assert.That(progression.TryBuyUpgrade(0), Is.True, "Pick level " + (i + 2) + " must be buyable.");
+                Assert.That(progression.TryBuyUpgrade(0), Is.True, "Pick power level " + (i + 2) + " must be buyable.");
             }
 
             Assert.That(progression.GetUpgradeLevel(0), Is.EqualTo(12));
             Assert.That(progression.GetUpgradePrice(0), Is.EqualTo(-1));
             Assert.That(progression.TryBuyUpgrade(0), Is.False);
             Assert.That(progression.GetToolPowerBp(ToolId.Pick), Is.EqualTo(12000), "+10 % pick power per level for 12 levels.");
+            Assert.That(progression.GetUpgradeLevel(1), Is.EqualTo(1), "Radius card is untouched by power upgrades.");
+            Assert.That(progression.GetUpgradeLevel(2), Is.EqualTo(1), "Speed card is untouched by power upgrades.");
 
-            Assert.That(progression.TryBuyUpgrade(2), Is.True, "Dynamite card (index 2).");
-            Assert.That(progression.DynamiteRadiusBp, Is.EqualTo(800), "Dynamite radius +8 % per level after the v2.23 nerf.");
+            // Dynamite cards: power / radius / cooldown, the most expensive path in the shop.
+            Assert.That(progression.GetUpgradePrice(6), Is.EqualTo(1700));
+            Assert.That(progression.GetUpgradePrice(7), Is.EqualTo(1500));
+            Assert.That(progression.GetUpgradePrice(8), Is.EqualTo(1400));
+            Assert.That(progression.TryBuyUpgrade(6), Is.True);
+            Assert.That(progression.DynamitePowerBp, Is.EqualTo(600));
+            Assert.That(progression.GetToolPowerBp(ToolId.Dynamite), Is.EqualTo(600));
+            Assert.That(progression.TryBuyUpgrade(7), Is.True);
+            Assert.That(progression.DynamiteRadiusBp, Is.EqualTo(800));
+            Assert.That(progression.TryBuyUpgrade(8), Is.True);
             Assert.That(progression.DynamiteCooldownReductionBp, Is.EqualTo(600));
-            Assert.That(progression.TryBuyUpgrade(6), Is.True, "Lamp card (index 6).");
+            Assert.That(progression.DynamitePowerBp, Is.EqualTo(600), "Radius / cooldown cards do not change blast power.");
+
+            // Jackhammer, drill and cutter cards.
+            Assert.That(progression.TryBuyUpgrade(3), Is.True, "Jackhammer power card.");
+            Assert.That(progression.TryBuyUpgrade(4), Is.True, "Jackhammer radius card.");
+            Assert.That(progression.TryBuyUpgrade(5), Is.True, "Jackhammer speed card.");
+            Assert.That(progression.JackhammerPowerBp, Is.EqualTo(700));
+            Assert.That(progression.JackhammerRadiusBp, Is.EqualTo(500));
+            Assert.That(progression.JackhammerSpeedBp, Is.EqualTo(700));
+            Assert.That(progression.GetToolRadiusBp(ToolId.Jackhammer), Is.EqualTo(500));
+            Assert.That(progression.TryBuyUpgrade(9), Is.True);
+            Assert.That(progression.TryBuyUpgrade(10), Is.True);
+            Assert.That(progression.TryBuyUpgrade(11), Is.True);
+            Assert.That(progression.DrillPowerBp, Is.EqualTo(500));
+            Assert.That(progression.DrillRadiusBp, Is.EqualTo(500));
+            Assert.That(progression.DrillSpeedBp, Is.EqualTo(700));
+            Assert.That(progression.TryBuyUpgrade(12), Is.True);
+            Assert.That(progression.TryBuyUpgrade(13), Is.True);
+            Assert.That(progression.TryBuyUpgrade(14), Is.True);
+            Assert.That(progression.CutterPowerBp, Is.EqualTo(600));
+            Assert.That(progression.CutterRadiusBp, Is.EqualTo(600));
+            Assert.That(progression.CutterSpeedBp, Is.EqualTo(800));
+            Assert.That(progression.GetToolPowerBp(ToolId.Cutter), Is.EqualTo(600), "The cutter now has its own power card.");
+            Assert.That(progression.TryBuyUpgrade(15), Is.True, "Hands card.");
+            Assert.That(progression.TryBuyUpgrade(16), Is.True, "Lamp card.");
             Assert.That(progression.VeinGoldBp, Is.EqualTo(600));
             Assert.That(progression.SenseRadiusBp, Is.EqualTo(1000));
-            Assert.That(progression.TryBuyUpgrade(12), Is.True, "Luck card (index 12).");
+            Assert.That(progression.TryBuyUpgrade(22), Is.True, "Luck card.");
             Assert.That(progression.RockGoldBp, Is.EqualTo(600));
-            Assert.That(progression.TotalUpgradeLevels, Is.EqualTo(15), "Pick 12 + dynamite 1 + lamp 1 + luck 1.");
-            Assert.That(progression.TryBuyUpgrade(9), Is.True, "Backpack card (index 9).");
-            Assert.That(progression.BackpackCapacity, Is.EqualTo(110), "Each backpack level adds 30 pieces after the v2.23 nerf.");
-            Assert.That(progression.GetUpgradePrice(9), Is.EqualTo(23), "Backpack card grows x1.3 per level (18 -> 23).");
-            Assert.That(progression.TotalUpgradeLevels, Is.EqualTo(16));
-            Assert.That(progression.TryBuyUpgrade(14), Is.False, "Unknown card index.");
-
-            // Jackhammer, drill and crusher cards.
-            Assert.That(progression.TryBuyUpgrade(1), Is.True, "Jackhammer card.");
-            Assert.That(progression.JackhammerSpeedBp, Is.EqualTo(700), "Jackhammer bonuses nerfed to +7 % speed/power.");
-            Assert.That(progression.JackhammerPowerBp, Is.EqualTo(700));
-            Assert.That(progression.TryBuyUpgrade(3), Is.True, "Drill card.");
-            Assert.That(progression.DrillSpeedBp, Is.EqualTo(700));
-            Assert.That(progression.DrillPowerBp, Is.EqualTo(500));
-            Assert.That(progression.TryBuyUpgrade(8), Is.True, "Crusher card.");
+            Assert.That(progression.TryBuyUpgrade(18), Is.True, "Crusher card.");
             Assert.That(progression.CrusherLevel, Is.EqualTo(1));
             Assert.That(progression.CrusherSpeedMultiplier, Is.EqualTo(1.25f).Within(0.0001f), "Crusher +25 % speed per level.");
+            Assert.That(progression.TryBuyUpgrade(24), Is.False, "Unknown card index.");
 
-            // Jump and run cards: +8 % jump height and +5 % run speed per level.
-            Assert.That(progression.GetUpgradePrice(10), Is.EqualTo(27), "Jump card starts at 27 coins.");
-            Assert.That(progression.TryBuyUpgrade(10), Is.True, "Jump card.");
+            // Jump, run and boots.
+            Assert.That(progression.GetUpgradePrice(20), Is.EqualTo(27), "Jump card starts at 27 coins.");
+            Assert.That(progression.TryBuyUpgrade(20), Is.True, "Jump card.");
             Assert.That(progression.JumpHeightBp, Is.EqualTo(800));
             Assert.That(progression.JumpHeightMultiplier, Is.EqualTo(1.08f).Within(0.0001f));
-            Assert.That(progression.GetUpgradePrice(11), Is.EqualTo(30), "Run card starts at 30 coins.");
-            Assert.That(progression.TryBuyUpgrade(11), Is.True, "Run card.");
+            Assert.That(progression.GetUpgradePrice(21), Is.EqualTo(30), "Run card starts at 30 coins.");
+            Assert.That(progression.TryBuyUpgrade(21), Is.True, "Run card.");
             Assert.That(progression.RunSpeedBp, Is.EqualTo(500));
             Assert.That(progression.RunSpeedMultiplier, Is.EqualTo(1.05f).Within(0.0001f));
             Assert.That(progression.WalkSpeedBp, Is.EqualTo(500), "Run adds +5 % to walk/run speed on its own.");
-
-            // Heavy tool penalty is softened by the boots upgrade; boots + run speed stack in WalkSpeedBp.
             Assert.That(progression.HeavyToolMultiplier(ToolId.Cutter, 0.78f), Is.EqualTo(0.78f).Within(0.001f));
-            Assert.That(progression.TryBuyUpgrade(7), Is.True);
+            Assert.That(progression.TryBuyUpgrade(17), Is.True, "Boots card.");
             Assert.That(progression.HeavyToolMultiplier(ToolId.Cutter, 0.78f), Is.EqualTo(1f - (0.22f * 0.85f)).Within(0.001f));
             Assert.That(progression.WalkSpeedBp, Is.EqualTo(1100), "Boots (+6 %) and Run (+5 %) stack.");
             Assert.That(progression.WalkSpeedMultiplier, Is.EqualTo(1.11f).Within(0.0001f));
 
-            // Backpack card goes to level 12: 80 + 12 x 30 = 440 ore pieces.
-            Assert.That(progression.GetUpgradeMaxLevel(9), Is.EqualTo(12));
-            Assert.That(progression.GetUpgradeMaxLevel(0), Is.EqualTo(12), "All cards now have 12 levels (up from 5).");
+            // Backpack card (index 19): 80 + 12 x 30 = 440 ore pieces; grows x1.3 (18 -> 23).
+            Assert.That(progression.GetUpgradePrice(19), Is.EqualTo(18));
+            Assert.That(progression.TryBuyUpgrade(19), Is.True, "Backpack card (index 19).");
+            Assert.That(progression.BackpackCapacity, Is.EqualTo(110));
+            Assert.That(progression.GetUpgradePrice(19), Is.EqualTo(23), "Backpack card grows x1.3 per level (18 -> 23).");
+            Assert.That(progression.GetUpgradeMaxLevel(19), Is.EqualTo(12));
+            Assert.That(progression.GetUpgradeMaxLevel(0), Is.EqualTo(12), "All cards have 12 levels.");
             for (int i = 0; i < 11; i++)
             {
-                Assert.That(progression.TryBuyUpgrade(9), Is.True, "Backpack level " + (i + 2) + " must be buyable.");
+                Assert.That(progression.TryBuyUpgrade(19), Is.True, "Backpack level " + (i + 2) + " must be buyable.");
             }
 
-            Assert.That(progression.GetUpgradeLevel(9), Is.EqualTo(12));
+            Assert.That(progression.GetUpgradeLevel(19), Is.EqualTo(12));
             Assert.That(progression.BackpackCapacity, Is.EqualTo(440), "Max backpack holds 440 ore pieces (12 levels).");
-            Assert.That(progression.GetUpgradePrice(9), Is.EqualTo(-1), "Backpack card is maxed at level 12.");
-            Assert.That(progression.TryBuyUpgrade(9), Is.False);
+            Assert.That(progression.GetUpgradePrice(19), Is.EqualTo(-1), "Backpack card is maxed at level 12.");
+            Assert.That(progression.TryBuyUpgrade(19), Is.False);
 
             // Unique findings give permanent boosts through the artifact mask.
             Assert.That(progression.PickPowerBp, Is.EqualTo(12000));
@@ -197,7 +252,7 @@ namespace GoldTon.Tests.EditMode
             Assert.That(progression.IsCrownAvailable(4), Is.True);
             Assert.That(progression.TryInvestSkill(4), Is.True);
             Assert.That(progression.IsCrownLearned(4), Is.True);
-            Assert.That(progression.FreePoints, Is.EqualTo(31));
+            Assert.That(progression.FreePoints, Is.EqualTo(30), "Crown costs 2 points now (1+1+1+1 + 2 = 6 spent).");
             Assert.That(progression.TryInvestSkill(4), Is.False, "Crown is one-time.");
 
             // Passive effects: pickup, gold, XP bonus, sense, nugget chance.
@@ -256,6 +311,54 @@ namespace GoldTon.Tests.EditMode
             Assert.That(poor.GetNextSkillCost(1), Is.EqualTo(1));
             Assert.That(poor.CanInvestSkill(1, out string reason), Is.False);
             Assert.That(reason, Is.EqualTo("Нет свободных очков"));
+        }
+
+        [Test]
+        public void Skills_WholeTreeCostsExactlyAllEarnedPoints_AndReloadKeepsSpentPoints()
+        {
+            BalanceConfig balance = CreateBalance();
+            var progression = new PlayerProgression(balance, new GoldLedger());
+            progression.AddXp(500000); // level 20: 19 levels x 6 = 114 points
+            Assert.That(progression.Level, Is.EqualTo(20));
+            Assert.That(progression.EarnedPoints, Is.EqualTo(114));
+            Assert.That(PlayerProgression.MaxSkillPoints, Is.EqualTo(114));
+            Assert.That(PlayerProgression.CrownPointCost, Is.EqualTo(2));
+
+            int cost = 0;
+            for (int b = 0; b < PlayerProgression.SkillBranchCount; b++)
+            {
+                int first = b * PlayerProgression.SkillsPerBranch;
+                for (int n = 0; n < PlayerProgression.NodesPerBranch; n++)
+                {
+                    int[] rankCosts = { 1, 1, 2, 2, 3 };
+                    for (int r = 0; r < 5; r++)
+                    {
+                        Assert.That(progression.GetNextSkillCost(first + n), Is.EqualTo(rankCosts[r]));
+                        Assert.That(progression.TryInvestSkill(first + n), Is.True, $"Branch {b} passive {n} rank {r + 1}");
+                        cost += rankCosts[r];
+                    }
+                }
+
+                Assert.That(progression.IsCrownAvailable(first + 4), Is.True);
+                Assert.That(progression.GetNextSkillCost(first + 4), Is.EqualTo(2));
+                Assert.That(progression.CanInvestSkill(first + 4, out string reason), Is.True, "Crown needs 2 points: " + reason);
+                Assert.That(progression.TryInvestSkill(first + 4), Is.True);
+                cost += 2;
+            }
+
+            Assert.That(cost, Is.EqualTo(114), "The whole skill tree costs exactly 114 points.");
+            Assert.That(progression.SpentPoints, Is.EqualTo(114));
+            Assert.That(progression.FreePoints, Is.EqualTo(0), "Every earned point can be spent — no leftovers.");
+            for (int i = 0; i < PlayerProgression.SkillCount; i++)
+            {
+                Assert.That(progression.CanInvestSkill(i, out _), Is.False, "All skills are maxed.");
+            }
+
+            // Regression (v2.31): a save/load restore must keep the real cost of ranks (it used to count ranks only and
+            // showed dozens of unspendable free points after every load).
+            progression.RestoreState(progression.Xp, progression.Level, progression.EarnedPoints, progression.SpentPoints, progression.GoldXpApplied, progression.GetUpgradeLevelsSnapshot(), progression.GetSkillRanksSnapshot());
+            Assert.That(progression.SpentPoints, Is.EqualTo(114), "Restored spent points equal the real rank prices.");
+            Assert.That(progression.FreePoints, Is.EqualTo(0), "No phantom free points after loading a fully skilled character.");
         }
 
         [Test]
@@ -367,29 +470,62 @@ namespace GoldTon.Tests.EditMode
             BalanceConfig balance = CreateBalance();
             var ledger = new GoldLedger();
             var progression = new PlayerProgression(balance, ledger);
-            Assert.That(progression.GetUpgradePrice(0), Is.EqualTo(24), "Pick starts at 24 coins — the cheap first upgrade path.");
-            Assert.That(progression.GetUpgradePrice(1), Is.EqualTo(420), "Jackhammer starts at 420 coins (5x the old 84).");
-            Assert.That(progression.GetUpgradePrice(3), Is.EqualTo(900), "Drill starts at 900 coins (over 4x the old 210).");
-            Assert.That(progression.GetUpgradePrice(4), Is.EqualTo(1800), "Cutter starts at 1 800 coins (5x the old 360) for the Heart.");
-            Assert.That(progression.GetUpgradePrice(8), Is.EqualTo(60), "Crusher card starts at 60 coins.");
-            Assert.That(progression.GetUpgradeLevel(1), Is.EqualTo(0), "The jackhammer is locked until its card is bought.");
+            Assert.That(progression.GetUpgradePrice(0), Is.EqualTo(24), "Pick power starts at 24 coins — the cheap first upgrade path.");
+            Assert.That(progression.GetUpgradePrice(3), Is.EqualTo(360), "Jackhammer power starts at 360 coins.");
+            Assert.That(progression.GetUpgradePrice(9), Is.EqualTo(500), "Drill power starts at 500 coins.");
+            Assert.That(progression.GetUpgradePrice(12), Is.EqualTo(800), "Cutter power starts at 800 coins.");
+            Assert.That(progression.GetUpgradePrice(6), Is.EqualTo(1700), "Dynamite blast power is the single most expensive card.");
+            Assert.That(progression.GetUpgradePrice(18), Is.EqualTo(60), "Crusher card starts at 60 coins.");
+            Assert.That(progression.GetUpgradeLevel(3), Is.EqualTo(0), "The jackhammer is locked until one of its cards is bought.");
 
-            // Tool price ladder: the pick's whole 12-level path is much cheaper than the jackhammer path, which in
-            // turn is cheaper than the drill and the cutter.
-            long pickPath = 0L, jackPath = 0L, drillPath = 0L, cutterPath = 0L;
-            for (int level = 0; level < PlayerProgression.DefaultUpgradeMaxLevel; level++)
+            // v2.31: dynamite is the most expensive weapon path: every dynamite card costs more than any other card.
+            long mostExpensiveOtherBase = 0L;
+            for (int i = 0; i < PlayerProgression.UpgradeCount; i++)
             {
-                pickPath += (long)System.Math.Round(24 * System.Math.Pow(1.35, level));
-                jackPath += (long)System.Math.Round(420 * System.Math.Pow(1.35, level));
-                drillPath += (long)System.Math.Round(900 * System.Math.Pow(1.35, level));
-                cutterPath += (long)System.Math.Round(1800 * System.Math.Pow(1.35, level));
+                UpgradeDef def = PlayerProgression.GetUpgradeDef(i);
+                if (def.Tool.HasValue && def.Tool.Value == ToolId.Dynamite)
+                {
+                    continue;
+                }
+
+                mostExpensiveOtherBase = System.Math.Max(mostExpensiveOtherBase, progression.GetUpgradePrice(i));
             }
 
-            Assert.That(pickPath, Is.LessThan(jackPath / 10L), "Maxing the pick is far cheaper than maxing the jackhammer.");
-            Assert.That(jackPath, Is.LessThan(drillPath), "The drill path is more expensive than the jackhammer path.");
-            Assert.That(drillPath, Is.LessThan(cutterPath), "The cutter is the most expensive tool path.");
+            for (int i = 0; i < PlayerProgression.UpgradeCount; i++)
+            {
+                UpgradeDef def = PlayerProgression.GetUpgradeDef(i);
+                if (def.Tool.HasValue && def.Tool.Value == ToolId.Dynamite)
+                {
+                    Assert.That(progression.GetUpgradePrice(i), Is.GreaterThan(mostExpensiveOtherBase), "Every dynamite card is pricier than any other card in the shop.");
+                }
+            }
 
-            ledger.AddGoldSold(40000000L); // 4 000 kg of gold -> 4 000 000 coins, plenty for the whole 168-purchase shop
+            long PathOf(params int[] bases)
+            {
+                long sum = 0L;
+                for (int c = 0; c < bases.Length; c++)
+                {
+                    for (int level = 0; level < PlayerProgression.DefaultUpgradeMaxLevel; level++)
+                    {
+                        sum += (long)System.Math.Round(bases[c] * System.Math.Pow(1.35, level), System.MidpointRounding.AwayFromZero);
+                    }
+                }
+
+                return sum;
+            }
+
+            long pickPath = PathOf(24, 16, 18);
+            long jackPath = PathOf(360, 220, 240);
+            long drillPath = PathOf(500, 380, 450);
+            long cutterPath = PathOf(800, 700, 900);
+            long dynamitePath = PathOf(1700, 1500, 1400);
+            Assert.That(pickPath, Is.LessThan(jackPath / 10L), "Maxing the pick is far cheaper than maxing one heavy tool.");
+            Assert.That(jackPath, Is.LessThan(drillPath), "The drill path is more expensive than the jackhammer path.");
+            Assert.That(drillPath, Is.LessThan(cutterPath), "The cutter path is more expensive than the drill path.");
+            Assert.That(cutterPath, Is.LessThan(dynamitePath), "Dynamite is the most expensive path in the game.");
+            Assert.That(dynamitePath, Is.GreaterThan(jackPath + drillPath + cutterPath), "The full dynamite path costs more than the jackhammer, drill and cutter paths combined.");
+
+            ledger.AddGoldSold(40000000L); // 40 000 kg of gold -> 4 000 000 coins, plenty for the whole 288-purchase shop
             long total = 0L;
             int purchases = 0;
             for (int i = 0; i < PlayerProgression.UpgradeCount; i++)
@@ -403,9 +539,9 @@ namespace GoldTon.Tests.EditMode
                 }
             }
 
-            Assert.That(purchases, Is.EqualTo(PlayerProgression.TotalUpgradePurchases), "All 168 upgrades (14 cards x 12 levels) can be bought.");
-            Assert.That(total, Is.EqualTo(360835L), "Full upgrade set costs 360 835 coins (x1.35 growth, backpack x1.3, 12 levels, steep tool bases).");
-            Assert.That(progression.TotalUpgradeLevels, Is.EqualTo(168));
+            Assert.That(purchases, Is.EqualTo(PlayerProgression.TotalUpgradePurchases), "All 288 upgrades (24 cards x 12 levels) can be bought.");
+            Assert.That(total, Is.EqualTo(966181L), "Full upgrade set costs 966 181 coins (x1.35 growth, backpack x1.3, 12 levels, 24 cards).");
+            Assert.That(progression.TotalUpgradeLevels, Is.EqualTo(288));
             Assert.That(progression.BackpackCapacity, Is.EqualTo(440), "Fully upgraded backpack holds 440 ore pieces.");
             Assert.That(progression.CrusherSpeedMultiplier, Is.EqualTo(4.0f).Within(0.0001f));
 
@@ -418,36 +554,61 @@ namespace GoldTon.Tests.EditMode
         [Test]
         public void UpgradeCards_HaveRoleLines_ForToolsAndGear()
         {
-            Assert.That(PlayerProgression.GetUpgradeDef(0).Role, Does.Contain("Универсальная"));
-            Assert.That(PlayerProgression.GetUpgradeDef(1).Role, Does.Contain("Твёрдое"));
-            Assert.That(PlayerProgression.GetUpgradeDef(2).Role, Does.Contain("поштучно"));
-            Assert.That(PlayerProgression.GetUpgradeDef(3).Role, Does.Contain("Жилы"));
-            Assert.That(PlayerProgression.GetUpgradeDef(4).Role, Does.Contain("Сердце"));
+            Assert.That(PlayerProgression.GetUpgradeDef(0).Role, Does.Contain("Урон"));
+            Assert.That(PlayerProgression.GetUpgradeDef(3).Role, Does.Contain("Твёрдая"));
+            Assert.That(PlayerProgression.GetUpgradeDef(6).Role, Does.Contain("самый дорогой"));
+            Assert.That(PlayerProgression.GetUpgradeDef(9).Role, Does.Contain("Жилы"));
+            Assert.That(PlayerProgression.GetUpgradeDef(12).Role, Does.Contain("Сердце"));
             for (int i = 0; i < PlayerProgression.UpgradeCount; i++)
             {
                 Assert.That(PlayerProgression.GetUpgradeDef(i).Role, Is.Not.Null.And.Not.Empty, "Card " + i + " needs a role line.");
             }
 
-            // Tool slots map to their upgrade cards (the card that unlocks them is not the slot index).
-            Assert.That(ToolCatalog.UpgradeCardIndex(ToolId.Jackhammer), Is.EqualTo(1));
-            Assert.That(ToolCatalog.UpgradeCardIndex(ToolId.Dynamite), Is.EqualTo(2));
-            Assert.That(ToolCatalog.UpgradeCardIndex(ToolId.Drill), Is.EqualTo(3));
-            Assert.That(ToolCatalog.UpgradeCardIndex(ToolId.Cutter), Is.EqualTo(4));
-            Assert.That(ToolCatalog.UpgradeCardIndex(ToolId.Hands), Is.EqualTo(5));
-            Assert.That(ToolCatalog.ToolForUpgradeCard(1), Is.EqualTo(ToolId.Jackhammer));
-            Assert.That(ToolCatalog.ToolForUpgradeCard(2), Is.EqualTo(ToolId.Dynamite));
-            Assert.That(ToolCatalog.ToolForUpgradeCard(4), Is.EqualTo(ToolId.Cutter));
-            Assert.That(ToolCatalog.ToolForUpgradeCard(6), Is.Null, "Lamp is gear, not a tool slot.");
-            Assert.That(ToolCatalog.ToolForUpgradeCard(8), Is.Null, "Crusher is a machine card, not a tool slot.");
+            // Tool slots map to their primary (power) upgrade card; each weapon owns three separate stat cards.
+            Assert.That(ToolCatalog.UpgradeCardIndex(ToolId.Pick), Is.EqualTo(0));
+            Assert.That(ToolCatalog.UpgradeCardIndex(ToolId.Jackhammer), Is.EqualTo(3));
+            Assert.That(ToolCatalog.UpgradeCardIndex(ToolId.Dynamite), Is.EqualTo(6));
+            Assert.That(ToolCatalog.UpgradeCardIndex(ToolId.Drill), Is.EqualTo(9));
+            Assert.That(ToolCatalog.UpgradeCardIndex(ToolId.Cutter), Is.EqualTo(12));
+            Assert.That(ToolCatalog.UpgradeCardIndex(ToolId.Hands), Is.EqualTo(15));
+            Assert.That(ToolCatalog.ToolForUpgradeCard(0), Is.EqualTo(ToolId.Pick));
+            Assert.That(ToolCatalog.ToolForUpgradeCard(2), Is.EqualTo(ToolId.Pick));
+            Assert.That(ToolCatalog.ToolForUpgradeCard(3), Is.EqualTo(ToolId.Jackhammer));
+            Assert.That(ToolCatalog.ToolForUpgradeCard(4), Is.EqualTo(ToolId.Jackhammer));
+            Assert.That(ToolCatalog.ToolForUpgradeCard(7), Is.EqualTo(ToolId.Dynamite));
+            Assert.That(ToolCatalog.ToolForUpgradeCard(11), Is.EqualTo(ToolId.Drill));
+            Assert.That(ToolCatalog.ToolForUpgradeCard(14), Is.EqualTo(ToolId.Cutter));
+            Assert.That(ToolCatalog.ToolForUpgradeCard(16), Is.Null, "Lamp is gear, not a tool slot.");
+            Assert.That(ToolCatalog.ToolForUpgradeCard(18), Is.Null, "Crusher is a machine card, not a tool slot.");
             for (int t = 0; t < ToolCatalog.ToolCount; t++)
             {
                 ToolId tool = (ToolId)t;
                 Assert.That(ToolCatalog.ToolForUpgradeCard(ToolCatalog.UpgradeCardIndex(tool)), Is.EqualTo(tool));
             }
+
+            for (int i = 0; i < PlayerProgression.UpgradeCount; i++)
+            {
+                UpgradeDef def = PlayerProgression.GetUpgradeDef(i);
+                if (def.Tool.HasValue && def.Tool.Value != ToolId.Hands)
+                {
+                    Assert.That(def.Stat, Is.Not.EqualTo(UpgradeStat.None), "Weapon cards must name a characteristic: " + def.Id);
+                }
+            }
+
+            // Each weapon has exactly one power, one radius and one speed/cooldown card, and the names are distinct.
+            var names = new HashSet<string>();
+            for (int i = 0; i < PlayerProgression.UpgradeCount; i++)
+            {
+                Assert.That(names.Add(PlayerProgression.GetUpgradeDef(i).Name), Is.True, "Card names must be unique: " + PlayerProgression.GetUpgradeDef(i).Name);
+            }
+
+            Assert.That(ToolCatalog.ShortName(ToolId.Jackhammer), Is.EqualTo("Отбойник"));
+            Assert.That(ToolCatalog.DynamiteChargePriceCoins, Is.EqualTo(300));
+            Assert.That(ToolCatalog.DynamitePriceStepCoins, Is.EqualTo(150));
         }
 
         [Test]
-        public void SaveStore_Version9_RoundTrip_MigratesV4V5V6V7V8_RejectsOldAndFutureVersions_AndFallsBackToBackup()
+        public void SaveStore_Version10_RoundTrip_MigratesV4ToV9_RejectsOldAndFutureVersions_AndFallsBackToBackup()
         {
             string directory = Path.Combine(Application.dataPath, "..", "Temp", "GoldTonSaveTests");
             if (Directory.Exists(directory)) Directory.Delete(directory, true);
@@ -455,7 +616,7 @@ namespace GoldTon.Tests.EditMode
             try
             {
                 var store = new SaveStore(directory);
-                Assert.That(SaveStore.CurrentVersion, Is.EqualTo(9));
+                Assert.That(SaveStore.CurrentVersion, Is.EqualTo(10));
                 var data = new SaveData
                 {
                     totalGoldDg = 12345L,
@@ -465,7 +626,7 @@ namespace GoldTon.Tests.EditMode
                     earnedPoints = 36,
                     spentPoints = 2,
                     goldXpApplied = 1000,
-                    upgradeLevels = new[] { 2, 1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 2, 3 },
+                    upgradeLevels = new[] { 2, 1, 3, 1, 2, 3, 1, 2, 1, 4, 2, 3, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 2, 3 },
                     skillRanks = new[] { 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
                     goalActiveIndex = 4,
                     goalCompleted = new[] { true, true, true, false, false, false, false, false, false, false },
@@ -494,11 +655,12 @@ namespace GoldTon.Tests.EditMode
                 SaveLoadResult loaded = store.Load();
                 Assert.That(loaded.Loaded, Is.True);
                 Assert.That(loaded.Data.totalGoldDg, Is.EqualTo(12345L));
-                Assert.That(loaded.Data.coins, Is.EqualTo(6789L), "Money coins are saved as they are in v9.");
+                Assert.That(loaded.Data.coins, Is.EqualTo(6789L), "Money coins are saved as they are.");
+                Assert.That(loaded.Data.upgradeLevels.Length, Is.EqualTo(24), "v10 saves keep all 24 upgrade card levels.");
                 Assert.That(loaded.Data.upgradeLevels[0], Is.EqualTo(2));
                 Assert.That(loaded.Data.mountainData, Is.EqualTo(new byte[] { 0, 10, 2, 5, 9, 1 }));
                 Assert.That(loaded.Data.mountainOpenedCaveMask, Is.EqualTo(3));
-                Assert.That(loaded.Data.version, Is.EqualTo(9));
+                Assert.That(loaded.Data.version, Is.EqualTo(10));
                 Assert.That(loaded.Data.mountainSeed, Is.EqualTo(424242), "The mountain generation seed is persisted.");
                 Assert.That(loaded.Data.dynamiteBought, Is.EqualTo(7), "The dynamite purchase counter is persisted.");
                 Assert.That(loaded.Data.droppedOre.Length, Is.EqualTo(1));
@@ -507,7 +669,7 @@ namespace GoldTon.Tests.EditMode
                 Assert.That(loaded.Data.backpackCount, Is.EqualTo(37));
                 Assert.That(loaded.Data.backpackGoldDg, Is.EqualTo(1234L));
                 Assert.That(loaded.Data.dynamiteCharges, Is.EqualTo(5));
-                Assert.That(loaded.Data.upgradeLevels[9], Is.EqualTo(1));
+                Assert.That(loaded.Data.upgradeLevels[19], Is.EqualTo(1), "Backpack card is index 19 in v10.");
                 Assert.That(loaded.Data.shippedGoldDg, Is.EqualTo(450000L));
                 Assert.That(loaded.Data.godRestored, Is.True);
                 Assert.That(loaded.Data.finaleSeen, Is.True);
@@ -523,22 +685,54 @@ namespace GoldTon.Tests.EditMode
                 Assert.That(backup.UsedBackup, Is.True);
                 Assert.That(backup.Data.totalGoldDg, Is.EqualTo(12345L));
 
-                // Old river-era saves (v3) and future versions (v10) are rejected: a new game starts.
+                // Old river-era saves (v3) and future versions (v11) are rejected: a new game starts.
                 store.Save(data);
                 string json = File.ReadAllText(store.SavePath);
-                File.WriteAllText(store.SavePath, json.Replace("\"version\": 9", "\"version\": 3"));
+                File.WriteAllText(store.SavePath, json.Replace("\"version\": 10", "\"version\": 3"));
                 SaveLoadResult old = store.Load();
                 Assert.That(old.Loaded, Is.False);
                 Assert.That(old.Failed, Is.True, "A v3 save belongs to the river-era game and is rejected.");
 
                 File.Delete(store.BackupPath);
-                File.WriteAllText(store.SavePath, json.Replace("\"version\": 9", "\"version\": 10"));
+                File.WriteAllText(store.SavePath, json.Replace("\"version\": 10", "\"version\": 11"));
                 SaveLoadResult future = store.Load();
                 Assert.That(future.Loaded, Is.False);
                 Assert.That(future.Failed, Is.True);
 
-                // v7 -> v8 migration: removes the shovel card, remaps upgrades & toolUsed, adds crusher = 0 and
-                // grants 6 skill points per level.
+                // v9 -> v10 migration: 14 combined upgrade cards are split into 24 separate weapon-stat cards.
+                File.Delete(store.BackupPath);
+                var v9 = new SaveData
+                {
+                    version = 9,
+                    level = 20,
+                    earnedPoints = 118,
+                    spentPoints = 111,
+                    coins = 777L,
+                    upgradeLevels = new[] { 3, 2, 1, 4, 2, 1, 2, 3, 0, 1, 2, 3, 2, 3 },
+                    skillRanks = new[] { 5, 5, 5, 5, 1, 5, 5, 5, 5, 1, 5, 5, 5, 5, 1 },
+                    goalCompleted = new[] { true, true, true, true, true, true, false, false, false, true },
+                    dynamiteCharges = 3,
+                    dynamiteBought = 4
+                };
+                File.WriteAllText(store.SavePath, JsonUtility.ToJson(v9, true));
+                SaveLoadResult migratedV9 = store.Load();
+                Assert.That(migratedV9.Loaded, Is.True);
+                Assert.That(migratedV9.Data.version, Is.EqualTo(10));
+                Assert.That(migratedV9.Data.upgradeLevels, Is.EqualTo(new[]
+                {
+                    3, 3, 3, 2, 0, 2, 0, 1, 1, 4, 0, 4, 0, 2, 2, 1, 2, 3, 0, 1, 2, 3, 2, 3
+                }), "Old combined pick / jackhammer / dynamite / drill / cutter levels are split into the matching new stat cards.");
+                Assert.That(migratedV9.Data.earnedPoints, Is.EqualTo(114), "Excess old free points are trimmed: 19 levels x 6 = 114 = exact cost of the whole skill tree.");
+                Assert.That(migratedV9.Data.coins, Is.EqualTo(777L));
+                Assert.That(migratedV9.Data.dynamiteCharges, Is.EqualTo(3));
+                Assert.That(migratedV9.Data.dynamiteBought, Is.EqualTo(4));
+                var restored = new PlayerProgression(ScriptableObject.CreateInstance<BalanceConfig>(), new GoldLedger());
+                restored.RestoreState(migratedV9.Data.xp, migratedV9.Data.level, migratedV9.Data.earnedPoints, migratedV9.Data.spentPoints, migratedV9.Data.goldXpApplied, migratedV9.Data.upgradeLevels, migratedV9.Data.skillRanks);
+                Assert.That(restored.SpentPoints, Is.EqualTo(114), "Old maxed crowns now cost 2 points each: 12 passives x 9 + 3 crowns x 2 = 114.");
+                Assert.That(restored.FreePoints, Is.EqualTo(0), "A migrated maxed save has no unspendable free points.");
+
+                // v7 -> v8 -> v9 -> v10 migration: removes the shovel card, remaps upgrades & toolUsed, adds crusher = 0,
+                // then splits the weapon cards into 24 stat cards and normalizes skill points.
                 File.Delete(store.BackupPath);
                 var v7 = new SaveData
                 {
@@ -555,17 +749,20 @@ namespace GoldTon.Tests.EditMode
                 File.WriteAllText(store.SavePath, JsonUtility.ToJson(v7, true));
                 SaveLoadResult migratedV7 = store.Load();
                 Assert.That(migratedV7.Loaded, Is.True);
-                Assert.That(migratedV7.Data.version, Is.EqualTo(9));
+                Assert.That(migratedV7.Data.version, Is.EqualTo(10));
                 Assert.That(migratedV7.Data.mountainSeed, Is.EqualTo(0), "Migrated saves get a fresh random enlarged mountain.");
                 Assert.That(migratedV7.Data.mountainData, Is.Empty);
-                Assert.That(migratedV7.Data.upgradeLevels, Is.EqualTo(new[] { 2, 1, 2, 3, 4, 1, 2, 3, 0, 1, 2, 3, 2, 3 }), "v7 card indices are remapped; the removed shovel level is dropped and crusher starts at 0.");
+                Assert.That(migratedV7.Data.upgradeLevels, Is.EqualTo(new[]
+                {
+                    2, 2, 2, 1, 0, 1, 0, 2, 2, 3, 0, 3, 0, 4, 4, 1, 2, 3, 0, 1, 2, 3, 2, 3
+                }), "v7 card indices are remapped; the removed shovel level is dropped, crusher starts at 0 and weapon cards are split.");
                 Assert.That(migratedV7.Data.toolUsed, Is.EqualTo(new[] { true, true, true, false, true, false }), "v7 toolUsed is remapped without the shovel.");
-                Assert.That(migratedV7.Data.earnedPoints, Is.EqualTo(36), "Level 7 now earns 6 points per level (36).");
+                Assert.That(migratedV7.Data.earnedPoints, Is.EqualTo(36), "Level 7 earns 6 points per level (36).");
                 Assert.That(migratedV7.Data.dynamiteCharges, Is.EqualTo(0));
                 Assert.That(migratedV7.Data.backpackCount, Is.EqualTo(20));
 
-                // v8 -> v9 migration: the voxel snapshot of the old mountain size is dropped (fresh enlarged mountain),
-                // the dynamite purchase counter resets, while economy, upgrades and collected pickups survive.
+                // v8 -> v9 -> v10 migration: the voxel snapshot of the old mountain size is dropped (fresh enlarged
+                // mountain), the dynamite purchase counter resets, upgrades are split into 24 stat cards.
                 File.Delete(store.BackupPath);
                 var v8 = new SaveData
                 {
@@ -588,7 +785,7 @@ namespace GoldTon.Tests.EditMode
                 File.WriteAllText(store.SavePath, JsonUtility.ToJson(v8, true));
                 SaveLoadResult migratedV8 = store.Load();
                 Assert.That(migratedV8.Loaded, Is.True);
-                Assert.That(migratedV8.Data.version, Is.EqualTo(9));
+                Assert.That(migratedV8.Data.version, Is.EqualTo(10));
                 Assert.That(migratedV8.Data.mountainSeed, Is.EqualTo(0), "The old snapshot is replaced by a new random mountain.");
                 Assert.That(migratedV8.Data.mountainData, Is.Empty, "The 52 x 38 x 52 m snapshot cannot fit the enlarged grid.");
                 Assert.That(migratedV8.Data.mountainBlocksBroken, Is.EqualTo(0));
@@ -597,26 +794,29 @@ namespace GoldTon.Tests.EditMode
                 Assert.That(migratedV8.Data.dynamiteCharges, Is.EqualTo(5), "Bought dynamite charges survive.");
                 Assert.That(migratedV8.Data.dynamiteBought, Is.EqualTo(0), "The dynamic price counters restart at base after migration.");
                 Assert.That(migratedV8.Data.coins, Is.EqualTo(6789L));
+                Assert.That(migratedV8.Data.upgradeLevels[0], Is.EqualTo(2));
+                Assert.That(migratedV8.Data.upgradeLevels.Length, Is.EqualTo(24));
                 Assert.That(migratedV8.Data.artifactCollected[0], Is.True, "Collected findings survive the mountain regeneration.");
                 Assert.That(migratedV8.Data.shippedGoldDg, Is.EqualTo(450000L));
 
-                // v4 (before the backpack) migrates all the way to v9 with an empty backpack and an old-player intro skip.
+                // v4 (before the backpack) migrates all the way to v10 with an empty backpack and an old-player intro skip.
                 File.Delete(store.BackupPath);
-                File.WriteAllText(store.SavePath, json.Replace("\"version\": 9", "\"version\": 4"));
+                File.WriteAllText(store.SavePath, json.Replace("\"version\": 10", "\"version\": 4"));
                 SaveLoadResult migrated = store.Load();
                 Assert.That(migrated.Loaded, Is.True, "A v4 save of the same mountain game keeps working.");
-                Assert.That(migrated.Data.version, Is.EqualTo(9));
+                Assert.That(migrated.Data.version, Is.EqualTo(10));
                 Assert.That(migrated.Data.backpackCount, Is.EqualTo(0));
                 Assert.That(migrated.Data.backpackGoldDg, Is.EqualTo(0L));
+                Assert.That(migrated.Data.upgradeLevels.Length, Is.EqualTo(24));
                 Assert.That(migrated.Data.introSeen, Is.True);
                 Assert.That(migrated.Data.shippedGoldDg, Is.EqualTo(0L), "A v4 save has no shipped gold.");
                 Assert.That(migrated.Data.totalGoldDg, Is.EqualTo(22222L), "The v4 file was written from the latest test data (22 222 dg).");
                 Assert.That(migrated.Data.coins, Is.EqualTo(678L), "Old dg-coins are re-based to money coins (/10) by the v6 -> v7 migration.");
                 Assert.That(migrated.Data.tutorialStep, Is.EqualTo(4), "Old players skip the coach tips.");
 
-                // v5 (backpack era, before the story) migrates to v8: keeps the backpack, skips the intro.
+                // v5 (backpack era, before the story) migrates to v10: keeps the backpack, skips the intro.
                 File.Delete(store.BackupPath);
-                string v5Json = json.Replace("\"version\": 9", "\"version\": 5")
+                string v5Json = json.Replace("\"version\": 10", "\"version\": 5")
                     .Replace("\"shippedGoldDg\": 450000", "\"shippedGoldDg\": 0")
                     .Replace("\"godRestored\": true", "\"godRestored\": false")
                     .Replace("\"finaleSeen\": true", "\"finaleSeen\": false")
@@ -624,7 +824,7 @@ namespace GoldTon.Tests.EditMode
                 File.WriteAllText(store.SavePath, v5Json);
                 SaveLoadResult v5 = store.Load();
                 Assert.That(v5.Loaded, Is.True);
-                Assert.That(v5.Data.version, Is.EqualTo(9));
+                Assert.That(v5.Data.version, Is.EqualTo(10));
                 Assert.That(v5.Data.introSeen, Is.True, "Old saves do not replay the intro film.");
                 Assert.That(v5.Data.shippedGoldDg, Is.EqualTo(0L));
                 Assert.That(v5.Data.godRestored, Is.False);
@@ -632,13 +832,13 @@ namespace GoldTon.Tests.EditMode
                 Assert.That(v5.Data.coins, Is.EqualTo(678L));
                 Assert.That(v5.Data.tutorialStep, Is.EqualTo(4));
 
-                // v6 (story era, coins still in dg) -> v8: coins are re-based (/10), everything else is kept.
+                // v6 (story era, coins still in dg) -> v10: coins are re-based (/10), everything else is kept.
                 File.Delete(store.BackupPath);
-                string v6Json = json.Replace("\"version\": 9", "\"version\": 6").Replace("\"tutorialStep\": 3", "\"tutorialStep\": 0");
+                string v6Json = json.Replace("\"version\": 10", "\"version\": 6").Replace("\"tutorialStep\": 3", "\"tutorialStep\": 0");
                 File.WriteAllText(store.SavePath, v6Json);
                 SaveLoadResult v6 = store.Load();
                 Assert.That(v6.Loaded, Is.True);
-                Assert.That(v6.Data.version, Is.EqualTo(9));
+                Assert.That(v6.Data.version, Is.EqualTo(10));
                 Assert.That(v6.Data.coins, Is.EqualTo(678L), "v6 coins were dg-scaled: 6789 dg -> 678 money coins.");
                 Assert.That(v6.Data.shippedGoldDg, Is.EqualTo(450000L));
                 Assert.That(v6.Data.godRestored, Is.True);
@@ -654,11 +854,14 @@ namespace GoldTon.Tests.EditMode
         [Test]
         public void DynamitePrice_RisesAfterEveryPurchase()
         {
-            Assert.That(ToolCatalog.DynamitePrice(0), Is.EqualTo(30), "Base dynamite price is 30 coins.");
-            Assert.That(ToolCatalog.DynamitePrice(1), Is.EqualTo(45), "After the first purchase the next charge costs 45.");
-            Assert.That(ToolCatalog.DynamitePrice(2), Is.EqualTo(60));
-            Assert.That(ToolCatalog.DynamitePrice(10), Is.EqualTo(180), "Every purchase adds 15 coins (dynamic price).");
-            Assert.That(ToolCatalog.DynamitePrice(-5), Is.EqualTo(30));
+            Assert.That(ToolCatalog.DynamitePrice(0), Is.EqualTo(300), "v2.31: base dynamite charge price is 300 coins (10x the old 30).");
+            Assert.That(ToolCatalog.DynamitePrice(1), Is.EqualTo(450), "After the first purchase the next charge costs 450.");
+            Assert.That(ToolCatalog.DynamitePrice(2), Is.EqualTo(600));
+            Assert.That(ToolCatalog.DynamitePrice(10), Is.EqualTo(1800), "Every purchase adds 150 coins (10x the old 15).");
+            Assert.That(ToolCatalog.DynamitePrice(-5), Is.EqualTo(300));
+            Assert.That(ToolCatalog.DynamiteChargePriceCoins, Is.EqualTo(300));
+            Assert.That(ToolCatalog.DynamitePriceStepCoins, Is.EqualTo(150));
         }
+
     }
 }

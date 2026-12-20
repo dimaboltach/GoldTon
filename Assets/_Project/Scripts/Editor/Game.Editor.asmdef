@@ -2,7 +2,9 @@
     "name": "Game.Editor",
     "rootNamespace": "GoldTon.Editor",
     "references": [
-        "Game.Runtime"
+        "Game.Runtime",
+        "Unity.RenderPipelines.Universal.Runtime",
+        "Unity.RenderPipelines.Core.Runtime"
     ],
     "includePlatforms": [
         "Editor"

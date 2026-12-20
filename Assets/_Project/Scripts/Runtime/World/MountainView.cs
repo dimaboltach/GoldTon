@@ -36,6 +36,7 @@ namespace GoldTon.World
             public GameObject Object;
             public MeshFilter Filter;
             public MeshRenderer Renderer;
+            public Material[] Materials;
             public Mesh Mesh;
             public GameObject SnowObject;
             public MeshFilter SnowFilter;
@@ -47,12 +48,14 @@ namespace GoldTon.World
         private sealed class Debris
         {
             public GameObject Object;
+            public MeshRenderer Renderer;
             public Vector3 Velocity;
             public Vector3 AngularVelocity;
             public Quaternion Rotation;
             public float Age;
             public float Life;
             public Vector3 BaseScale;
+            public bool Active;
         }
 
         [SerializeField] private int _seed = MountainGrid.DefaultSeed;
@@ -213,6 +216,25 @@ namespace GoldTon.World
                     _debrisMeshes[i] = SurfaceNetsMesher.CreateDebrisRockMesh(i, 0.24f);
                 }
             }
+
+            // v2.31: pre-create the whole debris pool once. Previously every dig instantiated new debris objects and
+            // Destroy() removed them 2-3 s later, which caused GC/instantiation micro-freezes while digging.
+            if (_debris.Count == 0)
+            {
+                for (int i = 0; i < MaxDebris; i++)
+                {
+                    var go = new GameObject("DebrisRock_" + i);
+                    go.transform.SetParent(_debrisRoot, false);
+                    go.layer = IgnoreRaycastLayer;
+                    MeshFilter filter = go.AddComponent<MeshFilter>();
+                    filter.sharedMesh = _debrisMeshes[i % _debrisMeshes.Length];
+                    MeshRenderer renderer = go.AddComponent<MeshRenderer>();
+                    renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    renderer.receiveShadows = false;
+                    go.SetActive(false);
+                    _debris.Add(new Debris { Object = go, Renderer = renderer, Active = false });
+                }
+            }
         }
 
         private static int SectionIndex(int sx, int sy, int sz)
@@ -292,7 +314,11 @@ namespace GoldTon.World
             SectionRebuildCount++;
             int index = SectionIndex(sx, sy, sz);
             Section section = _sections[index];
-            SectionMeshData data = SurfaceNetsMesher.Build(Grid, sx, sy, sz);
+            // v2.31: reuse the section's existing mesh data object (lists keep their capacity) instead of allocating
+            // ~50 KB of fresh lists/arrays on every strike — this was the main source of GC micro-freezes while digging.
+            SectionMeshData data = section != null && section.Data != null
+                ? SurfaceNetsMesher.BuildInto(Grid, sx, sy, sz, section.Data)
+                : SurfaceNetsMesher.Build(Grid, sx, sy, sz);
             int oldSnowTriangles = section != null ? section.SnowTriangleCount : 0;
             bool wasNonEmpty = section != null && section.NonEmpty;
             int newSnowTriangles = data.SnowTriangles.Count / 3;
@@ -545,7 +571,18 @@ namespace GoldTon.World
 
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();
-            chunk.Renderer.sharedMaterials = _chunkMaterialBuffer.ToArray();
+            // Reuse the chunk's material array; only allocate when the set of visible materials actually changes.
+            if (chunk.Materials == null || chunk.Materials.Length != _chunkMaterialBuffer.Count)
+            {
+                chunk.Materials = new Material[_chunkMaterialBuffer.Count];
+            }
+
+            for (int i = 0; i < chunk.Materials.Length; i++)
+            {
+                chunk.Materials[i] = _chunkMaterialBuffer[i];
+            }
+
+            chunk.Renderer.sharedMaterials = chunk.Materials;
             chunk.Filter.sharedMesh = mesh;
 
             if (_chunkSnowVertices.Count > 0 && _chunkSnowTriangles.Count > 0 && _snowMaterial != null)
@@ -695,37 +732,36 @@ namespace GoldTon.World
                 return;
             }
 
-            for (int i = 0; i < count; i++)
+            Material debrisMaterial = MaterialFor(material);
+            for (int i = 0; i < count && _debris.Count > 0; i++)
             {
-                Debris debris;
-                if (_debris.Count < MaxDebris)
+                // Falling ore crumbs are PURE VISUALS: no collider, no Rigidbody, Ignore Raycast layer: they fall,
+                // bounce, fade and vanish on their own and can never be aimed at or dug. Objects come from the
+                // pre-created pool and are only deactivated at the end of their life (no Instantiate/Destroy churn).
+                Debris debris = null;
+                for (int k = 0; k < _debris.Count; k++)
                 {
-                    // Falling ore crumbs are PURE VISUALS: no collider, no Rigidbody, Ignore Raycast layer: they fall,
-                    // bounce, fade and vanish on their own and can never be aimed at or dug.
-                    var go = new GameObject("DebrisRock");
-                    go.transform.SetParent(_debrisRoot, false);
-                    go.layer = IgnoreRaycastLayer;
-                    MeshFilter filter = go.AddComponent<MeshFilter>();
-                    filter.sharedMesh = _debrisMeshes[_debrisCursor % _debrisMeshes.Length];
-                    MeshRenderer renderer = go.AddComponent<MeshRenderer>();
-                    renderer.sharedMaterial = MaterialFor(material);
-                    renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                    debris = new Debris { Object = go };
-                    _debris.Add(debris);
-                    _debrisCursor++;
-                }
-                else
-                {
-                    debris = _debris[0];
-                    _debris.RemoveAt(0);
-                    _debris.Add(debris);
-                    if (debris.Object == null)
+                    int idx = (_debrisCursor + k) % _debris.Count;
+                    if (!_debris[idx].Active)
                     {
-                        _debris.Remove(debris);
-                        continue;
+                        debris = _debris[idx];
+                        _debrisCursor = (idx + 1) % _debris.Count;
+                        break;
                     }
                 }
 
+                if (debris == null)
+                {
+                    debris = _debris[_debrisCursor % _debris.Count];
+                    _debrisCursor = (_debrisCursor + 1) % _debris.Count;
+                }
+
+                if (debris.Object == null)
+                {
+                    continue;
+                }
+
+                debris.Active = true;
                 debris.Age = 0f;
                 debris.Life = 2.2f + Random.value * 1.3f;
                 float scale = Random.Range(scaleMin, scaleMax);
@@ -738,11 +774,9 @@ namespace GoldTon.World
                 debris.Object.SetActive(true);
                 debris.Velocity = (new Vector3(offset.x, 0f, offset.z).normalized * Random.Range(0.4f, speed)) + (Vector3.up * Random.Range(0.6f, upBias + 1.4f));
                 debris.AngularVelocity = Random.insideUnitSphere * 420f;
-
-                MeshRenderer meshRenderer = debris.Object.GetComponent<MeshRenderer>();
-                if (meshRenderer != null)
+                if (debris.Renderer != null)
                 {
-                    meshRenderer.sharedMaterial = MaterialFor(material);
+                    debris.Renderer.sharedMaterial = debrisMaterial;
                 }
             }
         }
@@ -760,20 +794,19 @@ namespace GoldTon.World
         private void Update()
         {
             float dt = Time.deltaTime;
-            for (int i = _debris.Count - 1; i >= 0; i--)
+            for (int i = 0; i < _debris.Count; i++)
             {
                 Debris debris = _debris[i];
-                if (debris.Object == null)
+                if (!debris.Active || debris.Object == null)
                 {
-                    _debris.RemoveAt(i);
                     continue;
                 }
 
                 debris.Age += dt;
                 if (debris.Age >= debris.Life)
                 {
-                    Destroy(debris.Object);
-                    _debris.RemoveAt(i);
+                    debris.Active = false;
+                    debris.Object.SetActive(false);
                     continue;
                 }
 

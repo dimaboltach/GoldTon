@@ -5,6 +5,7 @@ using GoldTon.Economy;
 using GoldTon.Goals;
 using GoldTon.Network;
 using GoldTon.Player;
+using GoldTon.Progression;
 using GoldTon.Save;
 using GoldTon.UI;
 using GoldTon.World;
@@ -349,10 +350,10 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(yard.IsProgressBarVisible, Is.False, "The crusher progress bar hides when the drum stops.");
             Assert.That(_session.Goals.IsCompleted(GoalSystem.GoalFirstGold), Is.False.Or.True, "Goal 2 only waits for 30 кг (300 dg) of credited gold.");
 
-            // Earn enough for the jackhammer card (420 coins in v2.29 — 5x the old price), buy it and the slot unlocks.
-            _session.CreditMoney(420L);
+            // Earn enough for the jackhammer power card (360 coins in v2.31), buy it and the slot unlocks.
+            _session.CreditMoney(360L);
             yield return null;
-            Assert.That(_session.Progression.TryBuyUpgrade(ToolCatalog.UpgradeCardIndex(ToolId.Jackhammer)), Is.True, "The jackhammer card costs 420 coins.");
+            Assert.That(_session.Progression.TryBuyUpgrade(ToolCatalog.UpgradeCardIndex(ToolId.Jackhammer)), Is.True, "The jackhammer power card costs 360 coins.");
             yield return null;
             Assert.That(_session.IsToolUnlocked(ToolId.Jackhammer), Is.True, "Buying the jackhammer card unlocks slot 3.");
             Assert.That(_root.Q("slot-item-3").ClassListContains("locked"), Is.False);
@@ -972,8 +973,8 @@ namespace GoldTon.Tests.PlayMode
             DigResult dug = _session.Strike(new Vector3(2.0f, surface - 0.3f, 2.5f), 0.5f, 6f);
             _session.TryCollectNugget(_session.Nuggets[1]);
             _session.TryCollectArtifact(_session.Artifacts[4]);
-            _session.CreditMoney(420L);
-            Assert.That(_session.Progression.TryBuyUpgrade(ToolCatalog.UpgradeCardIndex(ToolId.Jackhammer)), Is.True, "Buy the jackhammer card (420 coins) before saving.");
+            _session.CreditMoney(360L);
+            Assert.That(_session.Progression.TryBuyUpgrade(ToolCatalog.UpgradeCardIndex(ToolId.Jackhammer)), Is.True, "Buy the jackhammer power card (360 coins) before saving.");
             yield return null;
 
             long totalGold = _session.TotalGoldDg;
@@ -1014,6 +1015,69 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_session.BackpackGoldDg, Is.EqualTo(savedBackpackGold));
             Assert.That(_root.Q<Label>("backpack-text").text, Is.EqualTo(savedBackpackCount + " / 80"));
             Assert.That(Object.FindAnyObjectByType<YardView>(), Is.Not.Null, "The processing yard (crusher + truck) is part of the scene.");
+        }
+
+        [UnityTest]
+        public IEnumerator WeaponShop_ShowsSeparateStatCards_Characteristics_AndMostExpensiveDynamite()
+        {
+            yield return null;
+            _session.CreditMoney(5000L);
+            _menuView.OpenScreen(MenuScreen.Inventory);
+            yield return null;
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.Inventory), "The merchant shop opens on the Tools tab.");
+            Assert.That(_root.Q(className: "tool-chip") != null, Is.True, "Weapon selector chips are visible on the Tools tab.");
+
+            // Default selected weapon: the pickaxe; its power / radius / speed are three separate cards.
+            VisualElement pickChip = _root.Q("weapon-chip-Pick");
+            Assert.That(pickChip, Is.Not.Null);
+            Assert.That(pickChip.ClassListContains("is-active"), Is.True);
+            var pickLabels = new List<string>(LabelTexts(_root.Q("overlay-root")));
+            Assert.That(pickLabels, Does.Contain("Кирка · Сила").And.Contain("Кирка · Радиус").And.Contain("Кирка · Скорость"), "Power, radius and speed are separate upgrade cards.");
+            VisualElement pickStats = _root.Q("tool-stats");
+            Assert.That(pickStats, Is.Not.Null, "The weapon characteristics panel is shown.");
+            string pickStatsBefore = string.Join(" ", LabelTexts(pickStats));
+            Assert.That(pickStatsBefore, Does.Contain("ХАРАКТЕРИСТИКИ · КИРКА").And.Contain("СИЛА").And.Contain("РАДИУС").And.Contain("СКОРОСТЬ УДАРА"));
+
+            // Switch to the dynamite: its own three cards and the most expensive base price (1700 for blast power).
+            VisualElement dynamiteChip = _root.Q("weapon-chip-Dynamite");
+            Assert.That(dynamiteChip, Is.Not.Null);
+            ClickChip(dynamiteChip);
+            yield return null;
+            var dynamiteLabels = new List<string>(LabelTexts(_root.Q("overlay-root")));
+            Assert.That(dynamiteLabels, Does.Contain("Динамит · Сила").And.Contain("Динамит · Радиус").And.Contain("Динамит · Перезарядка"));
+            Assert.That(dynamiteLabels, Does.Not.Contain("Кирка · Сила"), "Only the selected weapon's cards are shown.");
+            Assert.That(dynamiteLabels, Does.Contain("1 700"), "Dynamite blast power is the single most expensive card (1700 coins).");
+            Button dynamiteBuyButton = _root.Q<Button>("buy-dynamite-btn");
+            Assert.That(dynamiteBuyButton, Is.Not.Null);
+            Assert.That(dynamiteBuyButton.text, Does.Contain("за 300"), "v2.31: one dynamite charge costs 300 coins (10x the old price).");
+            VisualElement dynamiteStats = _root.Q("tool-stats");
+            string statsBefore = string.Join(" ", LabelTexts(dynamiteStats));
+            Assert.That(statsBefore, Does.Contain("ХАРАКТЕРИСТИКИ · ДИНАМИТ").And.Contain("СИЛА").And.Contain("РАДИУС").And.Contain("ПЕРЕЗАРЯДКА"));
+
+            // Buy the blast-power card through the shop UI: the characteristics panel updates immediately.
+            Button buyCardButton = null;
+            foreach (Button button in _root.Query<Button>(className: "card-btn").ToList())
+            {
+                if (button.enabledSelf && button.text == "Купить")
+                {
+                    buyCardButton = button;
+                    break;
+                }
+            }
+
+            Assert.That(buyCardButton, Is.Not.Null, "The dynamite power card has an enabled Buy button.");
+            SubmitButton(buyCardButton);
+            yield return null;
+            Assert.That(_session.Progression.GetUpgradeLevel(PlayerProgression.DynamitePowerUpgradeIndex), Is.EqualTo(1));
+            Assert.That(_session.Progression.DynamitePowerBp, Is.EqualTo(600));
+            string statsAfter = string.Join(" ", LabelTexts(_root.Q("tool-stats")));
+            Assert.That(statsAfter, Is.Not.EqualTo(statsBefore), "Buying a power card changes the displayed characteristics.");
+            Assert.That(statsAfter, Does.Contain("ур. 1 / 12"));
+            Assert.That(_session.Coins, Is.EqualTo(5000L - 1700L), "The first dynamite power level costs 1700 coins.");
+
+            _menuView.CloseScreen();
+            yield return null;
+            Assert.That(_menuView.CurrentScreen, Is.EqualTo(MenuScreen.None));
         }
 
         [UnityTest]
@@ -1282,8 +1346,8 @@ namespace GoldTon.Tests.PlayMode
             Assert.That(_walker.JumpHeightMultiplier, Is.EqualTo(1f).Within(0.001f));
             _session.CreditMoney(1000L);
             long coinsBefore = _session.Coins;
-            Assert.That(_session.TryBuyUpgradeNet(10), Is.True, "Buy the Jump card (index 10, 27 coins).");
-            Assert.That(_session.TryBuyUpgradeNet(11), Is.True, "Buy the Run card (index 11, 30 coins).");
+            Assert.That(_session.TryBuyUpgradeNet(PlayerProgression.JumpUpgradeIndex), Is.True, "Buy the Jump card (index 20, 27 coins).");
+            Assert.That(_session.TryBuyUpgradeNet(PlayerProgression.RunUpgradeIndex), Is.True, "Buy the Run card (index 21, 30 coins).");
             yield return null;
             Assert.That(_session.Coins, Is.EqualTo(coinsBefore - 57L));
             Assert.That(_session.Progression.JumpHeightBp, Is.EqualTo(800));
@@ -1661,7 +1725,7 @@ namespace GoldTon.Tests.PlayMode
             float slowSeconds = _session.CalculateCrusherSeconds(200);
             Assert.That(slowSeconds, Is.GreaterThan(_session.CalculateCrusherSeconds(50)), "More ore takes longer to process.");
             _session.CreditMoney(60L);
-            Assert.That(_session.TryBuyUpgradeNet(8), Is.True, "Buy the crusher card (index 8, 60 coins).");
+            Assert.That(_session.TryBuyUpgradeNet(PlayerProgression.CrusherUpgradeIndex), Is.True, "Buy the crusher card (index 18, 60 coins).");
             Assert.That(_session.CalculateCrusherSeconds(200), Is.LessThan(slowSeconds * 0.85f), "Upgrading the crusher speeds processing up.");
         }
 

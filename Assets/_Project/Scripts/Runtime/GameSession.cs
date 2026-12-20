@@ -1261,8 +1261,8 @@ namespace GoldTon
                 case ToolId.Jackhammer:
                 case ToolId.Drill:
                 case ToolId.Cutter:
-                    // Tools after the pick unlock through their upgrade card (level 1).
-                    return _progression != null && _progression.GetUpgradeLevel(ToolCatalog.UpgradeCardIndex(tool)) >= 1;
+                    // v2.31: tools unlock through any of their separate stat cards (first level of power / radius / speed).
+                    return _progression != null && _progression.GetToolLevelTotal(tool) >= 1;
                 default:
                     return false;
             }
@@ -1327,11 +1327,11 @@ namespace GoldTon
             return ToolCatalog.BaseRadius(tool) * (1f + (_progression.GetToolRadiusBp(tool) / 10000f));
         }
 
-        /// <summary>Cooldown after a heavy pickaxe strike: 3.0 s at start, -0.25 s per pickaxe upgrade, -0.1 s per «Крепкий замах» rank.</summary>
+        /// <summary>Cooldown after a heavy pickaxe strike: 3.0 s at start, -0.25 s per «Кирка · Скорость» level, -0.1 s per «Крепкий замах» rank.</summary>
         public float GetHeavyCooldownSeconds()
         {
             float seconds = ToolCatalog.HeavyCooldownBaseSeconds
-                - (_progression.GetUpgradeLevel(0) * ToolCatalog.HeavyCooldownPerPickLevel)
+                - (_progression.GetUpgradeLevel(PlayerProgression.PickSpeedUpgradeIndex) * ToolCatalog.HeavyCooldownPerPickLevel)
                 - (_progression.GetSkillRank(1) * ToolCatalog.HeavyCooldownPerSwingRank);
             return Mathf.Max(ToolCatalog.HeavyCooldownMinSeconds, seconds);
         }
@@ -2791,7 +2791,7 @@ namespace GoldTon
                 int branchHave = _progression.BranchPoints(crownDef.Branch);
                 string branchName = PlayerProgression.BranchNames[crownDef.Branch];
                 string text = branchHave >= crownNeed
-                    ? $"«{crownDef.Name}» готов: вложите 1 очко в ветку «{branchName}» (K)"
+                    ? $"«{crownDef.Name}» готов: вложите {PlayerProgression.CrownPointCost} очка в ветку «{branchName}» (K)"
                     : $"«{crownDef.Name}» не открыт · в ветке «{branchName}» рангов: {Mathf.Min(branchHave, crownNeed)} из {crownNeed} (K)";
                 ToastRequested?.Invoke(text, ToastKind.Default);
                 return false;
@@ -4181,7 +4181,8 @@ namespace GoldTon
         private void OnUpgradePurchased(int index)
         {
             ToolId? unlocked = ToolCatalog.ToolForUpgradeCard(index);
-            if (unlocked.HasValue && unlocked.Value != ToolId.Hands && unlocked.Value != ToolId.Pick && unlocked.Value != ToolId.Dynamite && _progression.GetUpgradeLevel(index) == 1)
+            if (unlocked.HasValue && unlocked.Value != ToolId.Hands && unlocked.Value != ToolId.Pick && unlocked.Value != ToolId.Dynamite
+                && _progression.GetToolLevelTotal(unlocked.Value) == 1)
             {
                 var tool = unlocked.Value;
                 ToastRequested?.Invoke($"Открыто: {ToolCatalog.ToolName(tool)} ({(int)tool + 1})", ToastKind.Default);
@@ -4206,7 +4207,7 @@ namespace GoldTon
 
         /// <summary>
         /// Buys one single-use dynamite charge for coins (host/single-player; co-op client sends a request).
-        /// v2.28: every purchase raises the price of the next charge (base 30 + 15 coins per previous purchase).
+        /// v2.31: charges are 10x pricier — base 300 + 150 coins per previous purchase (was 30 + 15).
         /// </summary>
         public bool TryBuyDynamiteChargeNet()
         {
@@ -4327,12 +4328,12 @@ namespace GoldTon
 
         private void GrantMilestone()
         {
+            // v2.31: milestones grant XP only; skill points come strictly from levels (19 x 6 = 114) and the whole skill
+            // tree now costs exactly 114 points (12 passives x 9 + 3 crowns x 2), so no free points are left unspendable.
             if (_balance != null)
             {
                 GrantXp(_balance.XpMilestone);
             }
-
-            _progression.GrantBonusPoint();
         }
 
         private void OnGoalsProgressChanged()

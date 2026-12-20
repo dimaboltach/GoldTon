@@ -12,6 +12,7 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
 using UnityEngine.UIElements;
 
@@ -27,6 +28,9 @@ namespace GoldTon.Editor
         private const string ScenePath = "Assets/_Project/Scenes/Act01_Verkhovye.unity";
         private const string BalanceAssetPath = "Assets/_Project/Settings/BalanceConfig.asset";
         private const string MaterialFolder = "Assets/_Project/Materials/Stage1";
+        private const string OutlineShaderPath = "Assets/_Project/Shaders/BorderlandsOutline.shader";
+        private const string OutlineMaterialPath = "Assets/_Project/Materials/BorderlandsOutline.mat";
+        private const string PCRendererPath = "Assets/_Project/Settings/PC_Renderer.asset";
         public const string PanelSettingsAssetPath = "Assets/_Project/UI/PanelSettings.asset";
         public const string HudUxmlPath = "Assets/_Project/UI/Hud.uxml";
         public const string HudUssPath = "Assets/_Project/UI/Hud.uss";
@@ -54,9 +58,9 @@ namespace GoldTon.Editor
             100, 250, 500, 850, 1300, 1900, 2700, 3700, 5000, 6700, 8900, 11700, 15200, 19500, 25000, 32000, 41000, 53000, 70000
         };
 
-        // Money coins (1 kg of gold = 1 000 coins), not grams of gold. v2.29 balance: pick stays the cheap first path
-        // (24), while jackhammer (420), drill (900) and cutter (1800) are several times more expensive.
-        private static readonly int[] UpgradeBasePrices = { 24, 420, 120, 900, 1800, 14, 33, 24, 60, 18, 27, 30, 33, 45 };
+        // Money coins (1 kg = 1 coin), not grams of gold. v2.31: 24 cards — each weapon has separate power / radius /
+        // speed cards; dynamite is the most expensive path (1700 / 1500 / 1400).
+        private static readonly int[] UpgradeBasePrices = { 24, 16, 18, 360, 220, 240, 1700, 1500, 1400, 500, 380, 450, 800, 700, 900, 14, 33, 24, 60, 18, 27, 30, 33, 45 };
 
         // The big mountain (base radius 23 m around (0, 0, 8)) leaves the old small-world layout inside its foot,
         // so the camp, trees, boulders, decorations and the spawn are scaled around the mountain centre.
@@ -105,11 +109,12 @@ namespace GoldTon.Editor
 
             PlayerSettings.productName = "Сердце горы";
             PlayerSettings.companyName = "GoldTon";
-            PlayerSettings.bundleVersion = "2.30.0";
+            PlayerSettings.bundleVersion = "2.31.0";
 
             BalanceConfig balance = EnsureBalanceConfig();
             Dictionary<string, Material> materials = EnsureMaterials();
             Dictionary<string, Material> palette = BuildPalette(materials);
+            EnsureBorderlandsOutline();
             PanelSettings panelSettings = EnsurePanelSettings();
             VisualTreeAsset hudUxml = AssetDatabase.LoadAssetAtPath<VisualTreeAsset>(HudUxmlPath);
             StyleSheet hudUss = AssetDatabase.LoadAssetAtPath<StyleSheet>(HudUssPath);
@@ -2402,6 +2407,87 @@ namespace GoldTon.Editor
 
             EditorUtility.SetDirty(balance);
             return balance;
+        }
+
+        /// <summary>
+        /// v2.31: Borderlands-style black ink outline. Creates the outline material and registers the URP
+        /// FullScreenPassRendererFeature (depth + normals edge detection) on the PC renderer. Textures/materials of the
+        /// world are not changed — only an ink outline is drawn over silhouettes and creases.
+        /// </summary>
+        private static void EnsureBorderlandsOutline()
+        {
+            Shader shader = AssetDatabase.LoadAssetAtPath<Shader>(OutlineShaderPath);
+            if (shader == null)
+            {
+                Debug.LogWarning("[Act01SceneBuilder] Outline shader is missing at " + OutlineShaderPath);
+                return;
+            }
+
+            EnsureFolder("Assets/_Project/Materials");
+            Material material = AssetDatabase.LoadAssetAtPath<Material>(OutlineMaterialPath);
+            if (material == null)
+            {
+                material = new Material(shader) { name = "BorderlandsOutline" };
+                AssetDatabase.CreateAsset(material, OutlineMaterialPath);
+            }
+            else if (material.shader != shader)
+            {
+                material.shader = shader;
+            }
+
+            material.SetColor("_OutlineColor", new Color(0.015f, 0.015f, 0.015f, 1f));
+            material.SetFloat("_Thickness", 1.6f);
+            material.SetFloat("_DepthThreshold", 0.045f);
+            material.SetFloat("_NormalThreshold", 0.42f);
+            material.SetFloat("_FadeStart", 42f);
+            material.SetFloat("_FadeEnd", 90f);
+            material.SetFloat("_Strength", 0.92f);
+            EditorUtility.SetDirty(material);
+
+            ScriptableRendererData rendererData = AssetDatabase.LoadAssetAtPath<ScriptableRendererData>(PCRendererPath);
+            if (rendererData == null)
+            {
+                Debug.LogWarning("[Act01SceneBuilder] PC_Renderer is missing at " + PCRendererPath);
+                return;
+            }
+
+            FullScreenPassRendererFeature feature = null;
+            for (int i = 0; i < rendererData.rendererFeatures.Count; i++)
+            {
+                if (rendererData.rendererFeatures[i] is FullScreenPassRendererFeature existing && existing.name == "BorderlandsOutline")
+                {
+                    feature = existing;
+                    break;
+                }
+            }
+
+            if (feature == null)
+            {
+                feature = ScriptableObject.CreateInstance<FullScreenPassRendererFeature>();
+                feature.name = "BorderlandsOutline";
+                AssetDatabase.AddObjectToAsset(feature, rendererData);
+                rendererData.rendererFeatures.Add(feature);
+                AssetDatabase.TryGetGUIDAndLocalFileIdentifier(feature, out string _, out long localId);
+                var so = new SerializedObject(rendererData);
+                SerializedProperty map = so.FindProperty("m_RendererFeatureMap");
+                if (map != null && map.isArray)
+                {
+                    map.arraySize = rendererData.rendererFeatures.Count;
+                    map.GetArrayElementAtIndex(map.arraySize - 1).longValue = localId;
+                    so.ApplyModifiedPropertiesWithoutUndo();
+                }
+            }
+
+            feature.injectionPoint = FullScreenPassRendererFeature.InjectionPoint.AfterRenderingPostProcessing;
+            feature.fetchColorBuffer = true;
+            feature.requirements = ScriptableRenderPassInput.Depth | ScriptableRenderPassInput.Normal;
+            feature.passMaterial = material;
+            feature.passIndex = 0;
+            feature.bindDepthStencilAttachment = false;
+            EditorUtility.SetDirty(feature);
+            EditorUtility.SetDirty(rendererData);
+            rendererData.SetDirty();
+            AssetDatabase.SaveAssets();
         }
 
         private static PanelSettings EnsurePanelSettings()

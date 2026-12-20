@@ -1,5 +1,6 @@
 using System.Collections;
 using GoldTon.Player;
+using GoldTon.Progression;
 using GoldTon.UI;
 using GoldTon.World;
 using NUnit.Framework;
@@ -207,8 +208,8 @@ namespace GoldTon.Tests.PlayMode
             yield return PressKey(Key.Digit3);
             Assert.That(_session.SelectedTool, Is.EqualTo(ToolId.Pick), "The locked jackhammer cannot be selected yet.");
 
-            // Buy the jackhammer card (420 coins in v2.29), then Digit 3 selects it.
-            _session.CreditMoney(420L);
+            // Buy the jackhammer power card (360 coins in v2.31 — separate power / radius / speed cards), then Digit 3 selects it.
+            _session.CreditMoney(360L);
             Assert.That(_session.Progression.TryBuyUpgrade(ToolCatalog.UpgradeCardIndex(ToolId.Jackhammer)), Is.True);
             yield return null;
             Assert.That(_session.IsToolUnlocked(ToolId.Jackhammer), Is.True, "Buying the card unlocks the jackhammer.");
@@ -293,14 +294,14 @@ namespace GoldTon.Tests.PlayMode
             yield return null;
             Assert.That(_session.PlayerTools.IsChargePending, Is.False, "No charge can be placed while the stock is zero.");
 
-            // Buy one charge for 30 coins in the merchant shop.
+            // v2.31: buy one charge for 300 coins (10x the old 30) in the merchant shop.
             long coinsBefore = _session.Coins;
-            _session.CreditMoney(30L);
-            Assert.That(_session.TryBuyDynamiteChargeNet(), Is.True, "One charge costs 30 coins.");
+            _session.CreditMoney(300L);
+            Assert.That(_session.TryBuyDynamiteChargeNet(), Is.True, "One charge costs 300 coins.");
             Assert.That(_session.DynamiteCharges, Is.EqualTo(1));
             Assert.That(_session.DynamiteBought, Is.EqualTo(1));
-            Assert.That(_session.Coins, Is.EqualTo(coinsBefore), "The 30 coins are spent on the charge.");
-            Assert.That(_session.DynamitePriceCoins, Is.EqualTo(45), "After the first purchase the next dynamite charge costs 45 coins (dynamic price).");
+            Assert.That(_session.Coins, Is.EqualTo(coinsBefore), "The 300 coins are spent on the charge.");
+            Assert.That(_session.DynamitePriceCoins, Is.EqualTo(450), "After the first purchase the next dynamite charge costs 450 coins (dynamic price, x10).");
             yield return null;
             yield return null;
             Assert.That(_session.CurrentHudState.HintRows[0].Segments[0].Text, Does.Contain("заложить заряд динамита"));
@@ -340,15 +341,15 @@ namespace GoldTon.Tests.PlayMode
             yield return null;
             Assert.That(_session.PlayerTools.IsChargePending, Is.False, "Dynamite cannot be placed during cooldown.");
 
-            // v2.28 dynamic price: the next charge now costs 45 coins (30 + 15 per previous purchase); buying it
-            // raises the following price to 60.
-            _session.CreditMoney(45L);
-            Assert.That(_session.DynamitePriceCoins, Is.EqualTo(45));
-            Assert.That(_session.TryBuyDynamiteChargeNet(), Is.True, "The second charge costs 45 coins.");
-            Assert.That(_session.Coins, Is.EqualTo(0L), "Exactly 45 coins were spent on the second charge.");
+            // v2.31 dynamic price: the next charge now costs 450 coins (300 + 150 per previous purchase); buying it
+            // raises the following price to 600.
+            _session.CreditMoney(450L);
+            Assert.That(_session.DynamitePriceCoins, Is.EqualTo(450));
+            Assert.That(_session.TryBuyDynamiteChargeNet(), Is.True, "The second charge costs 450 coins.");
+            Assert.That(_session.Coins, Is.EqualTo(0L), "Exactly 450 coins were spent on the second charge.");
             Assert.That(_session.DynamiteCharges, Is.EqualTo(1));
             Assert.That(_session.DynamiteBought, Is.EqualTo(2));
-            Assert.That(_session.DynamitePriceCoins, Is.EqualTo(60), "Every purchase raises the next dynamite price.");
+            Assert.That(_session.DynamitePriceCoins, Is.EqualTo(600), "Every purchase raises the next dynamite price by 150 coins.");
         }
 
         [UnityTest]
@@ -420,10 +421,10 @@ namespace GoldTon.Tests.PlayMode
             yield return null;
             Assert.That(grid.BlocksBroken, Is.EqualTo(blocksAfterFirstHeavy), "No heavy strike happens during the cooldown.");
 
-            // Cooldown is shortened by pickaxe upgrades: level 1 of the pickaxe card costs 24 coins and removes 0.25 s.
+            // Cooldown is shortened by the separate «Кирка · Скорость» card: level 1 costs 18 coins and removes 0.25 s.
             _session.CreditMoney(100L);
-            Assert.That(_session.Progression.TryBuyUpgrade(0), Is.True);
-            Assert.That(_session.GetHeavyCooldownSeconds(), Is.EqualTo(2.75f).Within(0.001f), "Pickaxe level 1 shortens the heavy cooldown by 0.25 s.");
+            Assert.That(_session.Progression.TryBuyUpgrade(PlayerProgression.PickSpeedUpgradeIndex), Is.True);
+            Assert.That(_session.GetHeavyCooldownSeconds(), Is.EqualTo(2.75f).Within(0.001f), "«Кирка · Скорость» level 1 shortens the heavy cooldown by 0.25 s.");
 
             // Fast-forward the remaining cooldown (timeScale 4) and confirm a second heavy swing works.
             Time.timeScale = 4f;

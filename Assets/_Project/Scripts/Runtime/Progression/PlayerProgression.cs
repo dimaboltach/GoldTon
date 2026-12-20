@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using GoldTon.Economy;
 
 namespace GoldTon.Progression
@@ -10,9 +11,18 @@ namespace GoldTon.Progression
         Washing = 2
     }
 
+    /// <summary>v2.31: each weapon stat is upgraded separately (power, radius, speed/cooldown).</summary>
+    public enum UpgradeStat
+    {
+        None = 0,
+        Power = 1,
+        Radius = 2,
+        Speed = 3
+    }
+
     public sealed class UpgradeDef
     {
-        public UpgradeDef(int index, string id, string name, UpgradeTab tab, string iconClass, string role = "")
+        public UpgradeDef(int index, string id, string name, UpgradeTab tab, string iconClass, string role = "", ToolId? tool = null, UpgradeStat stat = UpgradeStat.None)
         {
             Index = index;
             Id = id;
@@ -20,6 +30,8 @@ namespace GoldTon.Progression
             Tab = tab;
             IconClass = iconClass;
             Role = role;
+            Tool = tool;
+            Stat = stat;
         }
 
         public int Index { get; }
@@ -27,6 +39,12 @@ namespace GoldTon.Progression
         public string Name { get; }
         public UpgradeTab Tab { get; }
         public string IconClass { get; }
+
+        /// <summary>Weapon this card belongs to (Pick, Jackhammer, Dynamite, Drill, Cutter, Hands), or null for gear.</summary>
+        public ToolId? Tool { get; }
+
+        /// <summary>Which characteristic of the weapon this card upgrades.</summary>
+        public UpgradeStat Stat { get; }
 
         /// <summary>Short role line for the card (what the tool is good for).</summary>
         public string Role { get; }
@@ -69,42 +87,75 @@ namespace GoldTon.Progression
     }
 
     /// <summary>
-    /// «Сердце горы» progression: levels 1-20, skill points, 14 upgrade cards x 12 levels (168 purchases),
+    /// «Сердце горы» progression: levels 1-20, skill points, 24 upgrade cards x 12 levels (288 purchases),
     /// 3 skill branches x (4 passives x 5 ranks + crown) and the additive basis-point bonuses they give.
+    /// v2.31: weapon upgrades are split into separate cards per characteristic — power, radius and speed/cooldown.
     /// </summary>
     public sealed class PlayerProgression
     {
-        public const int UpgradeCount = 14;
+        public const int UpgradeCount = 24;
         public const int SkillBranchCount = 3;
         public const int NodesPerBranch = 4;
         public const int SkillsPerBranch = 5;
         public const int SkillCount = SkillBranchCount * SkillsPerBranch;
-        // v2.29 card layout (14 cards): 0 pick, 1 jackhammer, 2 dynamite, 3 drill, 4 cutter, 5 hands,
-        // 6 lamp, 7 boots, 8 crusher, 9 backpack, 10 jump, 11 run, 12 luck, 13 sense.
-        // The shovel card was removed; the freed slot is now the upgradeable «Дробилка» card.
-        // v2.29: every card now has 12 levels (up from 5; the backpack also gets 12 instead of 10).
-        public const int CrusherUpgradeIndex = 8;
-        public const int BackpackUpgradeIndex = 9;
-        public const int HandsUpgradeIndex = 5;
+        // v2.31 card layout (24 cards):
+        //   0 pick power, 1 pick radius, 2 pick speed,
+        //   3 jackhammer power, 4 jackhammer radius, 5 jackhammer speed,
+        //   6 dynamite power, 7 dynamite radius, 8 dynamite cooldown,
+        //   9 drill power, 10 drill radius, 11 drill speed,
+        //   12 cutter power, 13 cutter radius, 14 cutter speed,
+        //   15 hands, 16 lamp, 17 boots, 18 crusher, 19 backpack, 20 jump, 21 run, 22 luck, 23 sense.
+        public const int PickPowerUpgradeIndex = 0;
+        public const int PickRadiusUpgradeIndex = 1;
+        public const int PickSpeedUpgradeIndex = 2;
+        public const int JackhammerPowerUpgradeIndex = 3;
+        public const int JackhammerRadiusUpgradeIndex = 4;
+        public const int JackhammerSpeedUpgradeIndex = 5;
+        public const int DynamitePowerUpgradeIndex = 6;
+        public const int DynamiteRadiusUpgradeIndex = 7;
+        public const int DynamiteSpeedUpgradeIndex = 8;
+        public const int DrillPowerUpgradeIndex = 9;
+        public const int DrillRadiusUpgradeIndex = 10;
+        public const int DrillSpeedUpgradeIndex = 11;
+        public const int CutterPowerUpgradeIndex = 12;
+        public const int CutterRadiusUpgradeIndex = 13;
+        public const int CutterSpeedUpgradeIndex = 14;
+        public const int HandsUpgradeIndex = 15;
+        public const int LampUpgradeIndex = 16;
+        public const int BootsUpgradeIndex = 17;
+        public const int CrusherUpgradeIndex = 18;
+        public const int BackpackUpgradeIndex = 19;
+        public const int JumpUpgradeIndex = 20;
+        public const int RunUpgradeIndex = 21;
+        public const int LuckUpgradeIndex = 22;
+        public const int SenseUpgradeIndex = 23;
         public const int DefaultUpgradeMaxLevel = 12;
         public const int BackpackMaxLevel = 12;
-        public const int TotalUpgradePurchases = ((UpgradeCount - 1) * DefaultUpgradeMaxLevel) + BackpackMaxLevel;
-        // v2.23: 6 skill points per level (19 levels = 114 + milestone points) — enough to max all 111 skill points
-        // (3 branches x (4 passives x 9 + crown 1)) by level 20, as requested.
+        public const int TotalUpgradePurchases = UpgradeCount * DefaultUpgradeMaxLevel;
+        // v2.31: 6 skill points per level (19 levels = 114 points total). The whole skill tree costs exactly 114
+        // points (12 passives x 9 + 3 crowns x 2), so every earned point can be spent and no free points are left over.
         public const int PointsPerLevel = 6;
+        /// <summary>Point cost of an active crown skill (v2.31: 2 points so the whole tree consumes all 114 points).</summary>
+        public const int CrownPointCost = 2;
+        public const int MaxSkillPoints = 114;
 
         // Level 2..20 thresholds: ~70 000 XP at level 20 = ~7 kg of mined gold; full playthrough is 3-4 hours.
         private static readonly int[] DefaultThresholds =
         {
             100, 250, 500, 850, 1300, 1900, 2700, 3700, 5000, 6700, 8900, 11700, 15200, 19500, 25000, 32000, 41000, 53000, 70000
         };
-        // Base prices of the 14 cards in MONEY coins (not gold): [pick, jackhammer, dynamite, drill, cutter, hands,
-        // lamp, boots, crusher, backpack, jump, run, luck, sense]. v2.29 balance: the pick stays the cheap first
-        // upgrade (24 coins), while the powered tools are gated behind much steeper starting prices — jackhammer
-        // 420 (x5), drill 900 (x4.3) and cutter 1 800 (x5). With 12 levels and a x1.35 curve (backpack x1.3), the
-        // pick's whole 12-level path costs ~2 400 coins, the jackhammer ~42 800, the drill ~91 700 and the cutter
-        // ~183 300: the player naturally maxes the pick before moving on to the heavy tools.
-        private static readonly int[] DefaultBasePrices = { 24, 420, 120, 900, 1800, 14, 33, 24, 60, 18, 27, 30, 33, 45 };
+        // Base prices of the 24 cards in MONEY coins. v2.31: every weapon has separate power / radius / speed cards;
+        // dynamite is deliberately the most expensive path (1700 / 1500 / 1400 base), followed by cutter, drill, jackhammer
+        // and the cheap pickaxe. The gear cards keep their v2.29 prices, the backpack grows x1.3 instead of x1.35.
+        private static readonly int[] DefaultBasePrices =
+        {
+            24, 16, 18,             // pick: power, radius, speed
+            360, 220, 240,          // jackhammer: power, radius, speed
+            1700, 1500, 1400,       // dynamite: power, radius, cooldown (most expensive)
+            500, 380, 450,          // drill: power, radius, speed
+            800, 700, 900,          // cutter: power, radius, speed
+            14, 33, 24, 60, 18, 27, 30, 33, 45 // hands, lamp, boots, crusher, backpack, jump, run, luck, sense
+        };
         // The starting backpack is deliberately small. v2.29: 80 pieces + 30 per backpack card level (12 levels = 440).
         public const int BaseBackpackCapacity = 80;
         public const int BackpackCapacityPerLevel = 30;
@@ -117,20 +168,30 @@ namespace GoldTon.Progression
         // so a tool looks the same in the hotbar and in the upgrade window.
         private static readonly UpgradeDef[] UpgradeCatalog =
         {
-            new UpgradeDef(0, "pick", "Кирка", UpgradeTab.Tools, "card-icon--tool-pick", "Универсальная: камень, жилы, порода"),
-            new UpgradeDef(1, "jackhammer", "Отбойник", UpgradeTab.Tools, "card-icon--tool-jack", "Твёрдое: сланец, гранит, базальт"),
-            new UpgradeDef(2, "dynamite", "Динамит", UpgradeTab.Tools, "card-icon--tool-dynamite", "Заряды покупаются в лавке поштучно; улучшение — сильнее взрыв"),
-            new UpgradeDef(3, "drill", "Бур", UpgradeTab.Tools, "card-icon--tool-drill", "Жилы и кристаллы: быстро и точно"),
-            new UpgradeDef(4, "cutter", "Резак", UpgradeTab.Tools, "card-icon--tool-cutter", "Гранит, базальт и Сердце горы"),
-            new UpgradeDef(5, "hands", "Ловкие руки", UpgradeTab.Tools, "card-icon--tool-hands", "Автоподбор самородков и находок; золото из них"),
-            new UpgradeDef(6, "lamp", "Фонарь", UpgradeTab.Mechanization, "card-icon--miner", "Шире чутьё к жилам, больше золота из жил"),
-            new UpgradeDef(7, "boots", "Крепкая обувь", UpgradeTab.Mechanization, "card-icon--beach", "Быстрее ходьба, легче тяжёлые инструменты"),
-            new UpgradeDef(8, "crusher", "Дробилка", UpgradeTab.Mechanization, "card-icon--crusher", "Быстрее перерабатывает руду: чем больше загрузка, тем дольше ждать"),
-            new UpgradeDef(9, "backpack", "Рюкзак", UpgradeTab.Mechanization, "card-icon--backpack", "Больше руды в рюкзаке — реже ходить к дробилке"),
-            new UpgradeDef(10, "jump", "Прыжок", UpgradeTab.Mechanization, "card-icon--jump", "Выше прыжок: легче запрыгивать на уступы и выбираться из ям"),
-            new UpgradeDef(11, "run", "Бег", UpgradeTab.Mechanization, "card-icon--run", "Быстрее бег: больше расстояния за то же время"),
-            new UpgradeDef(12, "luck", "Старательская жилка", UpgradeTab.Washing, "card-icon--gold", "Больше золота из любой породы"),
-            new UpgradeDef(13, "sense", "Золотое чутьё", UpgradeTab.Washing, "card-icon--stack", "Больше золота из самородков и кристаллов")
+            new UpgradeDef(0, "pick_power", "Кирка · Сила", UpgradeTab.Tools, "card-icon--tool-pick", "Урон кирки: +10 % силы удара за уровень", ToolId.Pick, UpgradeStat.Power),
+            new UpgradeDef(1, "pick_radius", "Кирка · Радиус", UpgradeTab.Tools, "card-icon--tool-pick", "Ширина захвата: +6 % радиуса за уровень", ToolId.Pick, UpgradeStat.Radius),
+            new UpgradeDef(2, "pick_speed", "Кирка · Скорость", UpgradeTab.Tools, "card-icon--tool-pick", "Быстрее удары (+6 %) и перезарядка ПКМ (−0,25 с) за уровень", ToolId.Pick, UpgradeStat.Speed),
+            new UpgradeDef(3, "jack_power", "Отбойник · Сила", UpgradeTab.Tools, "card-icon--tool-jack", "Твёрдая порода: +7 % силы за уровень", ToolId.Jackhammer, UpgradeStat.Power),
+            new UpgradeDef(4, "jack_radius", "Отбойник · Радиус", UpgradeTab.Tools, "card-icon--tool-jack", "Ширина долбления: +5 % радиуса за уровень", ToolId.Jackhammer, UpgradeStat.Radius),
+            new UpgradeDef(5, "jack_speed", "Отбойник · Скорость", UpgradeTab.Tools, "card-icon--tool-jack", "Частота ударов: +7 % скорости за уровень", ToolId.Jackhammer, UpgradeStat.Speed),
+            new UpgradeDef(6, "dynamite_power", "Динамит · Сила", UpgradeTab.Tools, "card-icon--tool-dynamite", "Мощность взрыва: +6 % за уровень · самый дорогой путь", ToolId.Dynamite, UpgradeStat.Power),
+            new UpgradeDef(7, "dynamite_radius", "Динамит · Радиус", UpgradeTab.Tools, "card-icon--tool-dynamite", "Радиус взрыва: +8 % за уровень", ToolId.Dynamite, UpgradeStat.Radius),
+            new UpgradeDef(8, "dynamite_speed", "Динамит · Перезарядка", UpgradeTab.Tools, "card-icon--tool-dynamite", "Быстрее готовность: −6 % перезарядки за уровень", ToolId.Dynamite, UpgradeStat.Speed),
+            new UpgradeDef(9, "drill_power", "Бур · Сила", UpgradeTab.Tools, "card-icon--tool-drill", "Жилы и кристаллы: +5 % силы за уровень", ToolId.Drill, UpgradeStat.Power),
+            new UpgradeDef(10, "drill_radius", "Бур · Радиус", UpgradeTab.Tools, "card-icon--tool-drill", "Точность бурения: +5 % радиуса за уровень", ToolId.Drill, UpgradeStat.Radius),
+            new UpgradeDef(11, "drill_speed", "Бур · Скорость", UpgradeTab.Tools, "card-icon--tool-drill", "Скорость бурения: +7 % за уровень", ToolId.Drill, UpgradeStat.Speed),
+            new UpgradeDef(12, "cutter_power", "Резак · Сила", UpgradeTab.Tools, "card-icon--tool-cutter", "Гранит, базальт и Сердце: +6 % силы за уровень", ToolId.Cutter, UpgradeStat.Power),
+            new UpgradeDef(13, "cutter_radius", "Резак · Радиус", UpgradeTab.Tools, "card-icon--tool-cutter", "Ширина резания: +6 % радиуса за уровень", ToolId.Cutter, UpgradeStat.Radius),
+            new UpgradeDef(14, "cutter_speed", "Резак · Скорость", UpgradeTab.Tools, "card-icon--tool-cutter", "Скорость резания: +8 % за уровень", ToolId.Cutter, UpgradeStat.Speed),
+            new UpgradeDef(15, "hands", "Ловкие руки", UpgradeTab.Tools, "card-icon--tool-hands", "Автоподбор самородков и находок; золото из них", ToolId.Hands),
+            new UpgradeDef(16, "lamp", "Фонарь", UpgradeTab.Mechanization, "card-icon--miner", "Шире чутьё к жилам, больше золота из жил"),
+            new UpgradeDef(17, "boots", "Крепкая обувь", UpgradeTab.Mechanization, "card-icon--beach", "Быстрее ходьба, легче тяжёлые инструменты"),
+            new UpgradeDef(18, "crusher", "Дробилка", UpgradeTab.Mechanization, "card-icon--crusher", "Быстрее перерабатывает руду: чем больше загрузка, тем дольше ждать"),
+            new UpgradeDef(19, "backpack", "Рюкзак", UpgradeTab.Mechanization, "card-icon--backpack", "Больше руды в рюкзаке — реже ходить к дробилке"),
+            new UpgradeDef(20, "jump", "Прыжок", UpgradeTab.Mechanization, "card-icon--jump", "Выше прыжок: легче запрыгивать на уступы и выбираться из ям"),
+            new UpgradeDef(21, "run", "Бег", UpgradeTab.Mechanization, "card-icon--run", "Быстрее бег: больше расстояния за то же время"),
+            new UpgradeDef(22, "luck", "Старательская жилка", UpgradeTab.Washing, "card-icon--gold", "Больше золота из любой породы"),
+            new UpgradeDef(23, "sense", "Золотое чутьё", UpgradeTab.Washing, "card-icon--stack", "Больше золота из самородков и кристаллов")
         };
 
         // Point cost to raise a passive skill from rank r to r+1: the higher the rank, the more points it takes.
@@ -143,19 +204,19 @@ namespace GoldTon.Progression
             new SkillNodeDef(1, 0, false, "Крепкий замах", "+8 % скорость и +6 % сила копания за ранг", "Скорость всех копающих инструментов +8 % и сила удара +6 % за ранг. На 5 рангах: +40 % к скорости и +30 % к силе.", "+8 % к скорости и +6 % к силе копания"),
             new SkillNodeDef(2, 0, false, "Бережная добыча", "+2 % к золоту из породы за ранг", "Золото из любой разбитой породы +2 % за ранг. На 5 рангах: +10 %.", "+2 % к золоту из породы"),
             new SkillNodeDef(3, 0, false, "Широкая жила", "+5 % к радиусу копания за ранг", "Радиус копания всех инструментов +5 % за ранг. На 5 рангах: +25 %.", "+5 % к радиусу копания"),
-            new SkillNodeDef(4, 0, true, "Забойный азарт", "Q: 8 с всё на 30 % быстрее · КД 60 с", "Активный венец ветки «Руки»: нажмите Q — на 8 секунд все инструменты работают на 30 % быстрее. Перезарядка 60 с. Открывается, когда в ветке «Руки» набрано 4 ранга, и стоит 1 очко.", ""),
+            new SkillNodeDef(4, 0, true, "Забойный азарт", "Q: 8 с всё на 30 % быстрее · КД 60 с", "Активный венец ветки «Руки»: нажмите Q — на 8 секунд все инструменты работают на 30 % быстрее. Перезарядка 60 с. Открывается, когда в ветке «Руки» набрано 4 ранга, и стоит 2 очка.", ""),
             // Branch 1: Чутьё (F)
             new SkillNodeDef(5, 1, false, "Блеск", "+20 % к радиусу чутья за ранг", "Радиус чутья к рудным жилам, кристаллам и находкам +20 % за ранг. На 5 рангах: +100 %.", "+20 % к радиусу чутья"),
             new SkillNodeDef(6, 1, false, "Богатая порода", "+20 % к шансу самородка из породы за ранг", "Шанс, что из разбитой породы выпадет самородок, +20 % за ранг. На 5 рангах: +100 %.", "+20 % к шансу самородка"),
             new SkillNodeDef(7, 1, false, "Старательская смекалка", "+10 % к опыту за ранг", "Получаемый опыт +10 % за ранг. На 5 рангах: +50 %.", "+10 % к опыту"),
             new SkillNodeDef(8, 1, false, "Фарт", "+8 % к золоту самородков и кристаллов за ранг", "Золото самородков и кристаллов +8 % за ранг. На 5 рангах: +40 %.", "+8 % к золоту самородков и кристаллов"),
-            new SkillNodeDef(9, 1, true, "Золотой глаз", "F: 4 с чутьё на жилы и кристаллы · КД 25 с", "Активный венец ветки «Чутьё»: нажмите F — на 4 секунды чутьё покажет расстояние до ближайших золотых жил, кристаллов и находок. Перезарядка 25 с. Открывается, когда в ветке «Чутьё» набрано 4 ранга, и стоит 1 очко.", ""),
+            new SkillNodeDef(9, 1, true, "Золотой глаз", "F: 4 с чутьё на жилы и кристаллы · КД 25 с", "Активный венец ветки «Чутьё»: нажмите F — на 4 секунды чутьё покажет расстояние до ближайших золотых жил, кристаллов и находок. Перезарядка 25 с. Открывается, когда в ветке «Чутьё» набрано 4 ранга, и стоит 2 очка.", ""),
             // Branch 2: Сноровка (R)
             new SkillNodeDef(10, 2, false, "Лёгкий шаг", "+3 % к скорости ходьбы за ранг", "Скорость ходьбы +3 % за ранг. На 5 рангах: +15 %.", "+3 % к скорости ходьбы"),
             new SkillNodeDef(11, 2, false, "Быстрая рука", "+10 % к скорости подбора за ранг", "Скорость подбора самородков, кристаллов и находок +10 % за ранг. На 5 рангах: +50 %.", "+10 % к скорости подбора"),
             new SkillNodeDef(12, 2, false, "Выдержка", "+8 % к длительности венцов за ранг", "Длительность активных венцов Q/F/R +8 % за ранг. На 5 рангах: +40 %.", "+8 % к длительности венцов"),
             new SkillNodeDef(13, 2, false, "Кураж", "+2 % ко всему добытому золоту за ранг", "Всё добытое золото (из породы, самородков и кристаллов) +2 % за ранг. На 5 рангах: +10 %.", "+2 % ко всему добытому золоту"),
-            new SkillNodeDef(14, 2, true, "Второе дыхание", "R: 8 с +35 % к бегу и инструментам · КД 45 с", "Активный венец ветки «Сноровка»: нажмите R — на 8 секунд скорость ходьбы и работа инструментов +35 %. Перезарядка 45 с. Открывается, когда в ветке «Сноровка» набрано 4 ранга, и стоит 1 очко.", "")
+            new SkillNodeDef(14, 2, true, "Второе дыхание", "R: 8 с +35 % к бегу и инструментам · КД 45 с", "Активный венец ветки «Сноровка»: нажмите R — на 8 секунд скорость ходьбы и работа инструментов +35 %. Перезарядка 45 с. Открывается, когда в ветке «Сноровка» набрано 4 ранга, и стоит 2 очка.", "")
         };
 
         public static readonly string[] BranchNames = { "Руки", "Чутьё", "Сноровка" };
@@ -230,16 +291,21 @@ namespace GoldTon.Progression
         public int XpBonusBp { get; private set; }
         public int SenseRadiusBp { get; private set; }
         public int NuggetChanceBonusBp { get; private set; }
+        public int DynamitePowerBp { get; private set; }
         public int DynamiteRadiusBp { get; private set; }
         public int DynamiteCooldownReductionBp { get; private set; }
         public int PickPowerBp { get; private set; }
         public int PickRadiusBp { get; private set; }
+        public int PickSpeedBp { get; private set; }
         public int JackhammerSpeedBp { get; private set; }
         public int JackhammerPowerBp { get; private set; }
+        public int JackhammerRadiusBp { get; private set; }
         public int DrillSpeedBp { get; private set; }
         public int DrillPowerBp { get; private set; }
+        public int DrillRadiusBp { get; private set; }
         public int CutterSpeedBp { get; private set; }
         public int CutterRadiusBp { get; private set; }
+        public int CutterPowerBp { get; private set; }
 
         public float PickupRadiusMeters => _balance.NuggetPickupRadiusMeters * (1f + (PickupRadiusBp / 10000f));
         public float PickupSeconds => EconomyRules.CalculateDurationSeconds(_balance.NuggetPickupSeconds, PickupSpeedBp);
@@ -271,8 +337,9 @@ namespace GoldTon.Progression
             {
                 case ToolId.Pick: return PickPowerBp + ToolPowerSkillBp;
                 case ToolId.Jackhammer: return JackhammerPowerBp + ToolPowerSkillBp;
+                case ToolId.Dynamite: return DynamitePowerBp + ToolPowerSkillBp;
                 case ToolId.Drill: return DrillPowerBp + ToolPowerSkillBp;
-                case ToolId.Cutter: return ToolPowerSkillBp;
+                case ToolId.Cutter: return CutterPowerBp + ToolPowerSkillBp;
                 default: return ToolPowerSkillBp;
             }
         }
@@ -282,8 +349,8 @@ namespace GoldTon.Progression
             switch (tool)
             {
                 case ToolId.Pick: return PickRadiusBp + DigRadiusBp;
-                case ToolId.Jackhammer: return DigRadiusBp;
-                case ToolId.Drill: return DigRadiusBp;
+                case ToolId.Jackhammer: return JackhammerRadiusBp + DigRadiusBp;
+                case ToolId.Drill: return DrillRadiusBp + DigRadiusBp;
                 case ToolId.Cutter: return CutterRadiusBp + DigRadiusBp;
                 default: return DigRadiusBp;
             }
@@ -294,11 +361,63 @@ namespace GoldTon.Progression
             int speed = ToolSpeedSkillBp;
             switch (tool)
             {
+                case ToolId.Pick: return speed + PickSpeedBp;
                 case ToolId.Jackhammer: return speed + JackhammerSpeedBp;
                 case ToolId.Drill: return speed + DrillSpeedBp;
                 case ToolId.Cutter: return speed + CutterSpeedBp;
                 default: return speed;
             }
+        }
+
+        /// <summary>Total upgrade levels of all cards that belong to the given weapon (used to unlock tools).</summary>
+        public int GetToolLevelTotal(ToolId tool)
+        {
+            int sum = 0;
+            for (int i = 0; i < UpgradeCount; i++)
+            {
+                UpgradeDef def = UpgradeCatalog[i];
+                if (def.Tool.HasValue && def.Tool.Value == tool)
+                {
+                    sum += _upgradeLevels[i];
+                }
+            }
+
+            return sum;
+        }
+
+        /// <summary>Current tool stats for the shop / almanac: power, radius (m), cycle time (s) and extra note.</summary>
+        public string DescribeToolStats(ToolId tool, float toolSpeedBonusBp = 0f)
+        {
+            if (tool == ToolId.Hands)
+            {
+                int pickupTenths = (int)((PickupRadiusMeters * 10f) + 0.5f);
+                float seconds = PickupSeconds;
+                return $"Радиус подбора {pickupTenths / 10},{pickupTenths % 10} м · подбор {seconds.ToString("0.00", CultureInfo.InvariantCulture).Replace('.', ',')} с · автоподбор: {(HandsAutoPickupLevel > 0 ? "вкл" : "выкл")}";
+            }
+
+            float power = ToolCatalog.BasePower(tool) * (1f + (GetToolPowerBp(tool) / 10000f));
+            float radius = tool == ToolId.Dynamite
+                ? ToolCatalog.BaseRadius(tool) * (1f + (DynamiteRadiusBp / 10000f))
+                : ToolCatalog.BaseRadius(tool) * (1f + (GetToolRadiusBp(tool) / 10000f));
+            string text = $"Сила {power.ToString("0.0#", CultureInfo.InvariantCulture).Replace('.', ',')} · Радиус {radius.ToString("0.00", CultureInfo.InvariantCulture).Replace('.', ',')} м";
+            if (tool == ToolId.Dynamite)
+            {
+                float cooldown = ToolCatalog.DynamiteBaseCooldownSeconds / (1f + ((DynamiteCooldownReductionBp + toolSpeedBonusBp) / 10000f));
+                text += $" · Взрыв {cooldown.ToString("0.0", CultureInfo.InvariantCulture).Replace('.', ',')} с";
+                return text;
+            }
+
+            float cycle = GetToolSpeedBp(tool) >= 0
+                ? EconomyRules.CalculateDurationSeconds(ToolCatalog.BaseCycleSeconds(tool), Math.Max(0, GetToolSpeedBp(tool) + (int)toolSpeedBonusBp))
+                : ToolCatalog.BaseCycleSeconds(tool);
+            text += $" · Удар {cycle.ToString("0.00", CultureInfo.InvariantCulture).Replace('.', ',')} с";
+            if (tool == ToolId.Pick)
+            {
+                float cd = Math.Max(ToolCatalog.HeavyCooldownMinSeconds, ToolCatalog.HeavyCooldownBaseSeconds - (_upgradeLevels[PickSpeedUpgradeIndex] * ToolCatalog.HeavyCooldownPerPickLevel));
+                text += $" · ПКМ {cd.ToString("0.0", CultureInfo.InvariantCulture).Replace('.', ',')} с";
+            }
+
+            return text;
         }
 
         /// <summary>Movement multiplier while a heavy tool is selected (boots upgrade softens the penalty).</summary>
@@ -429,17 +548,37 @@ namespace GoldTon.Progression
             return true;
         }
 
+        private static string Num(float value, string format)
+        {
+            return value.ToString(format, CultureInfo.InvariantCulture).Replace('.', ',');
+        }
+
         public string DescribeUpgradeEffect(int index, int level)
         {
-            int next = level;
-            switch (index)
+            if (index < 0 || index >= UpgradeCount)
             {
-                case 0: return level <= 0 ? "базовая сила удара и радиус кирки" : $"+{10 * next} % к силе удара, +{6 * next} % к радиусу";
-                case 1: return level <= 0 ? "базовая скорость и сила отбойного молотка" : $"+{7 * next} % к скорости, +{7 * next} % к силе удара";
-                case 2: return level <= 0 ? "базовый радиус взрыва и перезарядка" : $"+{8 * next} % к радиусу взрыва, −{6 * next} % к перезарядке";
-                case 3: return level <= 0 ? "базовая скорость и сила бура" : $"+{7 * next} % к скорости бурения, +{5 * next} % к силе";
-                case 4: return level <= 0 ? "базовая скорость и радиус резака" : $"+{8 * next} % к скорости, +{6 * next} % к радиусу";
-                case 5:
+                return string.Empty;
+            }
+
+            int next = level;
+            switch (UpgradeCatalog[index].Id)
+            {
+                case "pick_power": return level <= 0 ? "базовая сила удара кирки" : $"+{10 * next} % к силе удара";
+                case "pick_radius": return level <= 0 ? "базовый радиус кирки" : $"+{6 * next} % к радиусу";
+                case "pick_speed": return level <= 0 ? "базовая скорость удара и перезарядка ПКМ" : $"+{6 * next} % к скорости удара, перезарядка ПКМ −{Num(ToolCatalog.HeavyCooldownPerPickLevel * next, "0.00")} с";
+                case "jack_power": return level <= 0 ? "базовая сила отбойного молотка" : $"+{7 * next} % к силе удара";
+                case "jack_radius": return level <= 0 ? "базовый радиус отбойного молотка" : $"+{5 * next} % к радиусу";
+                case "jack_speed": return level <= 0 ? "базовая скорость отбойного молотка" : $"+{7 * next} % к скорости";
+                case "dynamite_power": return level <= 0 ? "базовая мощность взрыва" : $"+{6 * next} % к силе взрыва";
+                case "dynamite_radius": return level <= 0 ? "базовый радиус взрыва" : $"+{8 * next} % к радиусу взрыва";
+                case "dynamite_speed": return level <= 0 ? "базовая перезарядка динамита" : $"−{6 * next} % к перезарядке взрыва";
+                case "drill_power": return level <= 0 ? "базовая сила бура" : $"+{5 * next} % к силе";
+                case "drill_radius": return level <= 0 ? "базовый радиус бура" : $"+{5 * next} % к радиусу";
+                case "drill_speed": return level <= 0 ? "базовая скорость бура" : $"+{7 * next} % к скорости бурения";
+                case "cutter_power": return level <= 0 ? "базовая сила резака" : $"+{6 * next} % к силе";
+                case "cutter_radius": return level <= 0 ? "базовый радиус резака" : $"+{6 * next} % к радиусу";
+                case "cutter_speed": return level <= 0 ? "базовая скорость резака" : $"+{8 * next} % к скорости";
+                case "hands":
                     if (level <= 0)
                     {
                         return "автоподбор самородков и находок выключен";
@@ -448,13 +587,13 @@ namespace GoldTon.Progression
                     float radiusMeters = HandsAutoPickupBaseMeters + ((next - 1) * HandsAutoPickupStepMeters);
                     int tenths = (int)((radiusMeters * 10f) + 0.5f);
                     return $"автоподбор в радиусе {tenths / 10},{tenths % 10} м · +{10 * next} % к золоту самородков и кристаллов";
-                case 6: return level <= 0 ? "базовое чутьё к жилам и кристаллам" : $"+{10 * next} % к радиусу чутья, +{6 * next} % к золоту жил, кристаллов и Сердца";
-                case 7: return level <= 0 ? "обычная скорость ходьбы и полный вес инструментов" : $"+{6 * next} % к скорости ходьбы, −{Math.Min(100, 15 * next)} % к тяжести инструментов";
-                case 8: return level <= 0 ? "обычная скорость переработки руды" : $"скорость дробилки +{25 * next} % (ур. {level} из {UpgradeMaxLevel})";
-                case 9: return level <= 0 ? $"рюкзак на {BaseBackpackCapacity} кусков руды" : $"рюкзак на {BaseBackpackCapacity + (level * BackpackCapacityPerLevel)} кусков руды";
-                case 10: return level <= 0 ? "обычная высота прыжка" : $"+{8 * next} % к высоте прыжка";
-                case 11: return level <= 0 ? "обычная скорость бега" : $"+{5 * next} % к скорости бега";
-                case 12: return level <= 0 ? "золото из породы без бонуса" : $"+{6 * next} % ко всему добытому золоту";
+                case "lamp": return level <= 0 ? "базовое чутьё к жилам и кристаллам" : $"+{10 * next} % к радиусу чутья, +{6 * next} % к золоту жил, кристаллов и Сердца";
+                case "boots": return level <= 0 ? "обычная скорость ходьбы и полный вес инструментов" : $"+{6 * next} % к скорости ходьбы, −{Math.Min(100, 15 * next)} % к тяжести инструментов";
+                case "crusher": return level <= 0 ? "обычная скорость переработки руды" : $"скорость дробилки +{25 * next} % (ур. {level} из {UpgradeMaxLevel})";
+                case "backpack": return level <= 0 ? $"рюкзак на {BaseBackpackCapacity} кусков руды" : $"рюкзак на {BaseBackpackCapacity + (level * BackpackCapacityPerLevel)} кусков руды";
+                case "jump": return level <= 0 ? "обычная высота прыжка" : $"+{8 * next} % к высоте прыжка";
+                case "run": return level <= 0 ? "обычная скорость бега" : $"+{5 * next} % к скорости бега";
+                case "luck": return level <= 0 ? "золото из породы без бонуса" : $"+{6 * next} % ко всему добытому золоту";
                 default: return level <= 0 ? "золото самородков и кристаллов без бонуса" : $"+{10 * next} % к золоту самородков и кристаллов";
             }
         }
@@ -519,7 +658,7 @@ namespace GoldTon.Progression
                 return 0;
             }
 
-            return def.IsCrown ? 1 : PassiveRankCosts[rank];
+            return def.IsCrown ? CrownPointCost : PassiveRankCosts[rank];
         }
 
         /// <summary>Static cost of a passive rank (rank argument is the current rank: 0..4).</summary>
@@ -640,7 +779,7 @@ namespace GoldTon.Progression
                 if (_skillRanks[crown] == 0)
                 {
                     _skillRanks[crown] = 1;
-                    _spentPoints++;
+                    _spentPoints += CrownPointCost;
                 }
             }
 
@@ -678,12 +817,25 @@ namespace GoldTon.Progression
                 _upgradeLevels[i] = Math.Max(0, Math.Min(value, GetUpgradeMaxLevel(i)));
             }
 
+            // v2.31: spent points are derived from the real rank prices (passives 1,1,2,2,3; crown 2), not from the
+            // raw number of ranks. Counting ranks made loaded saves show dozens of unspendable "free" points.
             int spent = 0;
             for (int i = 0; i < SkillCount; i++)
             {
                 int value = skillRanks != null && i < skillRanks.Length ? skillRanks[i] : 0;
-                _skillRanks[i] = Math.Max(0, Math.Min(value, SkillCatalog[i].MaxRank));
-                spent += _skillRanks[i];
+                int rank = Math.Max(0, Math.Min(value, SkillCatalog[i].MaxRank));
+                _skillRanks[i] = rank;
+                if (SkillCatalog[i].IsCrown)
+                {
+                    spent += rank > 0 ? CrownPointCost : 0;
+                }
+                else
+                {
+                    for (int r = 0; r < rank; r++)
+                    {
+                        spent += PassiveRankCosts[r];
+                    }
+                }
             }
 
             _spentPoints = Math.Max(0, Math.Min(spent, _earnedPoints));
@@ -693,18 +845,28 @@ namespace GoldTon.Progression
 
         private void RecalculateBonuses()
         {
-            int pick = _upgradeLevels[0];
-            int jack = _upgradeLevels[1];
-            int dynamite = _upgradeLevels[2];
-            int drill = _upgradeLevels[3];
-            int cutter = _upgradeLevels[4];
-            int hands = _upgradeLevels[5];
-            int lamp = _upgradeLevels[6];
-            int boots = _upgradeLevels[7];
-            int jump = _upgradeLevels[10];
-            int run = _upgradeLevels[11];
-            int luck = _upgradeLevels[12];
-            int sense = _upgradeLevels[13];
+            int pickPower = _upgradeLevels[PickPowerUpgradeIndex];
+            int pickRadius = _upgradeLevels[PickRadiusUpgradeIndex];
+            int pickSpeed = _upgradeLevels[PickSpeedUpgradeIndex];
+            int jackPower = _upgradeLevels[JackhammerPowerUpgradeIndex];
+            int jackRadius = _upgradeLevels[JackhammerRadiusUpgradeIndex];
+            int jackSpeed = _upgradeLevels[JackhammerSpeedUpgradeIndex];
+            int dynamitePower = _upgradeLevels[DynamitePowerUpgradeIndex];
+            int dynamiteRadius = _upgradeLevels[DynamiteRadiusUpgradeIndex];
+            int dynamiteSpeed = _upgradeLevels[DynamiteSpeedUpgradeIndex];
+            int drillPower = _upgradeLevels[DrillPowerUpgradeIndex];
+            int drillRadius = _upgradeLevels[DrillRadiusUpgradeIndex];
+            int drillSpeed = _upgradeLevels[DrillSpeedUpgradeIndex];
+            int cutterPower = _upgradeLevels[CutterPowerUpgradeIndex];
+            int cutterRadius = _upgradeLevels[CutterRadiusUpgradeIndex];
+            int cutterSpeed = _upgradeLevels[CutterSpeedUpgradeIndex];
+            int hands = _upgradeLevels[HandsUpgradeIndex];
+            int lamp = _upgradeLevels[LampUpgradeIndex];
+            int boots = _upgradeLevels[BootsUpgradeIndex];
+            int jump = _upgradeLevels[JumpUpgradeIndex];
+            int run = _upgradeLevels[RunUpgradeIndex];
+            int luck = _upgradeLevels[LuckUpgradeIndex];
+            int sense = _upgradeLevels[SenseUpgradeIndex];
 
             int grip = _skillRanks[0];
             int swing = _skillRanks[1];
@@ -734,16 +896,23 @@ namespace GoldTon.Progression
             XpBonusBp = savvy * 1000;
             SenseRadiusBp = (lamp * 1000) + (shine * 2000);
             NuggetChanceBonusBp = richRock * 2000;
-            DynamiteRadiusBp = dynamite * 800;
-            DynamiteCooldownReductionBp = dynamite * 600;
-            PickPowerBp = pick * 1000;
-            PickRadiusBp = pick * 600;
-            JackhammerSpeedBp = jack * 700;
-            JackhammerPowerBp = jack * 700;
-            DrillSpeedBp = drill * 700;
-            DrillPowerBp = drill * 500;
-            CutterSpeedBp = cutter * 800;
-            CutterRadiusBp = cutter * 600;
+
+            // v2.31: every weapon characteristic is a separate upgrade card.
+            PickPowerBp = pickPower * 1000;
+            PickRadiusBp = pickRadius * 600;
+            PickSpeedBp = pickSpeed * 600;
+            JackhammerPowerBp = jackPower * 700;
+            JackhammerRadiusBp = jackRadius * 500;
+            JackhammerSpeedBp = jackSpeed * 700;
+            DynamitePowerBp = dynamitePower * 600;
+            DynamiteRadiusBp = dynamiteRadius * 800;
+            DynamiteCooldownReductionBp = dynamiteSpeed * 600;
+            DrillPowerBp = drillPower * 500;
+            DrillRadiusBp = drillRadius * 500;
+            DrillSpeedBp = drillSpeed * 700;
+            CutterPowerBp = cutterPower * 600;
+            CutterRadiusBp = cutterRadius * 600;
+            CutterSpeedBp = cutterSpeed * 800;
 
             // Unique findings (artifactCollected): each collected finding gives its own permanent passive boost.
             if ((_artifactMask & (1 << 0)) != 0) PickPowerBp += 800;          // Золотая кирка

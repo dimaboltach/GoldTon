@@ -44,7 +44,7 @@ namespace GoldTon.UI
     {
         private const int FinalButtonCount = 3;
         private const int MenuTabCount = 3;
-        private const string MenuVersion = "v2.30";
+        private const string MenuVersion = "v2.31";
         private static readonly string[] MenuTabNames = { "Музыка", "Управление", "Сеть" };
 
         private static readonly string[] CardIconClasses = { "card-icon--gold", "card-icon--bucket", "card-icon--spade", "card-icon--mine", "card-icon--stack" };
@@ -96,6 +96,8 @@ namespace GoldTon.UI
         // Inventory state
         private UpgradeTab _activeTab = UpgradeTab.Tools;
         private int _selectedCard;
+        // v2.31: weapons are upgraded separately — the Tools tab shows one weapon at a time and its stat cards.
+        private ToolId _selectedWeapon = ToolId.Pick;
 
         // Skills state
         private int _selectedSkill = 3;
@@ -1300,27 +1302,54 @@ namespace GoldTon.UI
 
         // ------------------------------------------------------------------ Actions
 
-        private static List<int> GetVisibleUpgrades(UpgradeTab tab)
+        private List<int> GetVisibleUpgrades(UpgradeTab tab)
         {
-            var result = new List<int>(4);
-            // «Руки» always come first (feedback 16.12.2026): they are slot 1 in the HUD and the first thing the player has.
-            for (int i = 0; i < PlayerProgression.UpgradeCount; i++)
+            if (tab == UpgradeTab.Tools)
             {
-                if (PlayerProgression.GetUpgradeDef(i).Tab == tab && PlayerProgression.GetUpgradeDef(i).Id == "hands")
-                {
-                    result.Add(i);
-                }
+                return GetWeaponUpgrades(_selectedWeapon);
             }
 
+            var result = new List<int>(8);
             for (int i = 0; i < PlayerProgression.UpgradeCount; i++)
             {
-                if (PlayerProgression.GetUpgradeDef(i).Tab == tab && PlayerProgression.GetUpgradeDef(i).Id != "hands")
+                UpgradeDef def = PlayerProgression.GetUpgradeDef(i);
+                if (def.Tab == tab && !def.Tool.HasValue)
                 {
                     result.Add(i);
                 }
             }
 
             return result;
+        }
+
+        /// <summary>Cards belonging to one weapon (v2.31): power, radius and speed/cooldown (or the single hands card).</summary>
+        private static List<int> GetWeaponUpgrades(ToolId weapon)
+        {
+            var result = new List<int>(3);
+            for (int i = 0; i < PlayerProgression.UpgradeCount; i++)
+            {
+                UpgradeDef def = PlayerProgression.GetUpgradeDef(i);
+                if (def.Tool.HasValue && def.Tool.Value == weapon)
+                {
+                    result.Add(i);
+                }
+            }
+
+            return result;
+        }
+
+        private static int FindUpgradeIndex(ToolId weapon, UpgradeStat stat)
+        {
+            for (int i = 0; i < PlayerProgression.UpgradeCount; i++)
+            {
+                UpgradeDef def = PlayerProgression.GetUpgradeDef(i);
+                if (def.Tool.HasValue && def.Tool.Value == weapon && def.Stat == stat)
+                {
+                    return i;
+                }
+            }
+
+            return -1;
         }
 
         private void ShiftTab(int direction)
@@ -1576,23 +1605,39 @@ namespace GoldTon.UI
             shopHeadRight.Add(buyDynamiteButton);
             window.Add(BuildHead("МАГАЗИН ТОРГОВЦА", "Улучшения покупаются за деньги и действуют сразу", shopHeadRight));
 
-            // Tools strip with current upgrade levels.
-            VisualElement strip = Decor("tools-strip");
-            List<int> toolCards = GetVisibleUpgrades(UpgradeTab.Tools);
-            for (int c = 0; c < toolCards.Count; c++)
+            // v2.31: weapon selector chips — each weapon has separate power / radius / speed upgrade cards.
+            if (_activeTab == UpgradeTab.Tools)
             {
-                int i = toolCards[c];
-                UpgradeDef def = PlayerProgression.GetUpgradeDef(i);
-                VisualElement chip = Decor("tool-chip");
-                VisualElement icon = Decor("tool-chip-icon");
-                icon.AddToClassList(def.IconClass);
-                chip.Add(icon);
-                chip.Add(Lbl(def.Name, "tool-chip-name"));
-                chip.Add(Lbl($"ур. {progression.GetUpgradeLevel(i)}", "tool-chip-level"));
-                strip.Add(chip);
-            }
+                VisualElement strip = Decor("tools-strip");
+                ToolId[] weaponOrder = { ToolId.Hands, ToolId.Pick, ToolId.Jackhammer, ToolId.Dynamite, ToolId.Drill, ToolId.Cutter };
+                for (int w = 0; w < weaponOrder.Length; w++)
+                {
+                    ToolId weapon = weaponOrder[w];
+                    UpgradeDef primary = PlayerProgression.GetUpgradeDef(ToolCatalog.UpgradeCardIndex(weapon));
+                    VisualElement chip = El("tool-chip");
+                    chip.name = "weapon-chip-" + weapon;
+                    chip.EnableInClassList("is-active", weapon == _selectedWeapon);
+                    chip.pickingMode = PickingMode.Position;
+                    chip.RegisterCallback<ClickEvent>(evt =>
+                    {
+                        if (_selectedWeapon != weapon)
+                        {
+                            _selectedWeapon = weapon;
+                            _selectedCard = 0;
+                            Rebuild();
+                        }
+                    });
+                    VisualElement icon = Decor("tool-chip-icon");
+                    icon.AddToClassList(primary.IconClass);
+                    chip.Add(icon);
+                    chip.Add(Lbl(ToolCatalog.ShortName(weapon), "tool-chip-name"));
+                    chip.Add(Lbl($"ур. {progression.GetToolLevelTotal(weapon)}", "tool-chip-level"));
+                    strip.Add(chip);
+                }
 
-            window.Add(strip);
+                window.Add(strip);
+                window.Add(BuildWeaponStatsPanel(progression, _selectedWeapon));
+            }
 
             // Tabs.
             VisualElement tabs = Decor("tabs");
@@ -1723,6 +1768,67 @@ namespace GoldTon.UI
             return layer;
         }
 
+        /// <summary>v2.31: live characteristics of the selected weapon (power, radius, speed/cooldown + card levels).</summary>
+        private VisualElement BuildWeaponStatsPanel(PlayerProgression progression, ToolId tool)
+        {
+            VisualElement panel = Decor("tool-stats");
+            panel.name = "tool-stats";
+            VisualElement head = Decor("tool-stats-head");
+            UpgradeDef primary = PlayerProgression.GetUpgradeDef(ToolCatalog.UpgradeCardIndex(tool));
+            VisualElement icon = Decor("tool-stats-icon");
+            icon.AddToClassList(primary.IconClass);
+            head.Add(icon);
+            head.Add(Lbl("ХАРАКТЕРИСТИКИ · " + ToolCatalog.ShortName(tool).ToUpperInvariant(), "tool-stats-title"));
+            head.Add(Lbl(progression.DescribeToolStats(tool, _session != null ? _session.ToolSpeedBonusBp : 0), "tool-stats-line"));
+            panel.Add(head);
+
+            VisualElement blocks = Decor("tool-stats-blocks");
+            if (tool == ToolId.Hands)
+            {
+                int level = progression.GetUpgradeLevel(PlayerProgression.HandsUpgradeIndex);
+                blocks.Add(BuildStatBlock("АВТОПОДБОР", level > 0 ? FormatStat(progression.HandsAutoPickupRadiusMeters, "0.0") + " м" : "выкл", $"ур. {level} / 12"));
+                blocks.Add(BuildStatBlock("РАДИУС ПОДБОРА", FormatStat(progression.PickupRadiusMeters, "0.0") + " м", "навыки и находки"));
+                blocks.Add(BuildStatBlock("ЗОЛОТО НАХОДОК", $"+{level * 10} %", $"ур. {level} / 12"));
+            }
+            else
+            {
+                int powerLevel = progression.GetUpgradeLevel(FindUpgradeIndex(tool, UpgradeStat.Power));
+                int radiusLevel = progression.GetUpgradeLevel(FindUpgradeIndex(tool, UpgradeStat.Radius));
+                int speedLevel = progression.GetUpgradeLevel(FindUpgradeIndex(tool, UpgradeStat.Speed));
+                float power = _session != null ? _session.GetToolPower(tool) : ToolCatalog.BasePower(tool);
+                float radius = _session != null ? _session.GetToolRadius(tool) : ToolCatalog.BaseRadius(tool);
+                blocks.Add(BuildStatBlock("СИЛА", FormatStat(power, "0.0#"), $"ур. {powerLevel} / 12"));
+                blocks.Add(BuildStatBlock("РАДИУС", FormatStat(radius, "0.00") + " м", $"ур. {radiusLevel} / 12"));
+                if (tool == ToolId.Dynamite)
+                {
+                    float cooldown = _session != null ? _session.GetDynamiteCooldownSeconds() : ToolCatalog.DynamiteBaseCooldownSeconds;
+                    blocks.Add(BuildStatBlock("ПЕРЕЗАРЯДКА", FormatStat(cooldown, "0.0") + " с", $"ур. {speedLevel} / 12"));
+                }
+                else
+                {
+                    float cycle = _session != null ? _session.GetToolCycleSeconds(tool) : ToolCatalog.BaseCycleSeconds(tool);
+                    blocks.Add(BuildStatBlock(tool == ToolId.Pick ? "СКОРОСТЬ УДАРА" : "СКОРОСТЬ", FormatStat(cycle, "0.00") + " с", $"ур. {speedLevel} / 12"));
+                }
+            }
+
+            panel.Add(blocks);
+            return panel;
+        }
+
+        private static string FormatStat(float value, string format)
+        {
+            return value.ToString(format, System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',');
+        }
+
+        private static VisualElement BuildStatBlock(string title, string value, string sub)
+        {
+            VisualElement block = Decor("tool-stat");
+            block.Add(Lbl(title, "tool-stat-title"));
+            block.Add(Lbl(value, "tool-stat-value"));
+            block.Add(Lbl(sub, "tool-stat-sub"));
+            return block;
+        }
+
         // ------------------------------------------------------------------ K: Skills
 
         private VisualElement BuildSkillsScreen()
@@ -1847,7 +1953,7 @@ namespace GoldTon.UI
             body.Add(Lbl(def.Name, "node-name"));
             if (crown)
             {
-                string tag = rank > 0 ? "ВЕНЕЦ · ОТКРЫТ" : (crownAvailable ? "ВЕНЕЦ · ДОСТУПЕН ЗА 1 ОЧКО" : $"ВЕНЕЦ · НУЖНО {crownNeed} РАНГА В ВЕТКЕ");
+                string tag = rank > 0 ? "ВЕНЕЦ · ОТКРЫТ" : (crownAvailable ? $"ВЕНЕЦ · ДОСТУПЕН ЗА {PlayerProgression.CrownPointCost} ОЧКА" : $"ВЕНЕЦ · НУЖНО {crownNeed} РАНГА В ВЕТКЕ");
                 body.Add(Lbl(tag, "node-crown-tag"));
             }
 
@@ -1930,7 +2036,7 @@ namespace GoldTon.UI
                 VisualElement head = Decor("crown-card-head");
                 head.Add(Keycap(PlayerProgression.BranchKeys[b], true));
                 head.Add(Lbl(def.Name, "crown-card-name"));
-                string status = learned ? "ОТКРЫТ" : (available ? "ДОСТУПЕН ЗА 1 ОЧКО" : $"НУЖНО {crownNeed} РАНГА В ВЕТКЕ ({Mathf.Min(branchPoints, crownNeed)}/{crownNeed})");
+                string status = learned ? "ОТКРЫТ" : (available ? $"ДОСТУПЕН ЗА {PlayerProgression.CrownPointCost} ОЧКА" : $"НУЖНО {crownNeed} РАНГА В ВЕТКЕ ({Mathf.Min(branchPoints, crownNeed)}/{crownNeed})");
                 head.Add(Lbl(status, "crown-card-status"));
                 card.Add(head);
                 card.Add(Lbl(def.ShortEffect, "crown-card-effect"));
@@ -1991,7 +2097,7 @@ namespace GoldTon.UI
                 }
                 else
                 {
-                    nextText = "Условие выполнено — венец можно открыть за 1 очко.";
+                    nextText = $"Условие выполнено — венец можно открыть за {PlayerProgression.CrownPointCost} очка.";
                 }
             }
             else if (rank >= def.MaxRank)
@@ -2011,7 +2117,7 @@ namespace GoldTon.UI
             VisualElement side = Decor("skill-detail-side");
             int nextSkillCost = progression.GetNextSkillCost(_selectedSkill);
             string costText = def.IsCrown && rank > 0
-                ? "Занято 1 очко"
+                ? $"Занято {PlayerProgression.CrownPointCost} очка"
                 : (nextSkillCost <= 0 ? "Максимум" : $"Стоимость: {nextSkillCost} " + (nextSkillCost == 1 ? "очко" : "очка"));
             side.Add(Lbl(costText, "skill-cost"));
             string buttonText;
@@ -2748,30 +2854,34 @@ namespace GoldTon.UI
 
         private void BuildAlmanacTools(VisualElement content)
         {
-            int[] order = { 5, 0, 1, 2, 3, 4 };
+            ToolId[] order = { ToolId.Hands, ToolId.Pick, ToolId.Jackhammer, ToolId.Dynamite, ToolId.Drill, ToolId.Cutter };
             for (int i = 0; i < order.Length; i++)
             {
-                UpgradeDef def = PlayerProgression.GetUpgradeDef(order[i]);
-                AlmanacCard(content, def.IconClass, def.Name, def.Role, ToolAlmanacText(def.Id));
+                ToolId tool = order[i];
+                UpgradeDef def = PlayerProgression.GetUpgradeDef(ToolCatalog.UpgradeCardIndex(tool));
+                UpgradeDef handsDef = PlayerProgression.GetUpgradeDef(PlayerProgression.HandsUpgradeIndex);
+                string iconClass = tool == ToolId.Hands ? handsDef.IconClass : def.IconClass;
+                string name = tool == ToolId.Hands ? "Ловкие руки" : ToolCatalog.ShortName(tool);
+                AlmanacCard(content, iconClass, name, ToolCatalog.RoleText(tool), ToolAlmanacText(tool));
             }
         }
 
-        private static string ToolAlmanacText(string id)
+        private static string ToolAlmanacText(ToolId tool)
         {
-            switch (id)
+            switch (tool)
             {
-                case "hands":
-                    return "Подбирают самородки и жетоны (держите ЛКМ). По камню бьют слабо: почву и песчаник берут, плотную породу — нет. Карта «Ловкие руки» включает автоподбор самородков и находок в радиусе 2,2 м (+0,4 м за уровень) и повышает золото из самородков и кристаллов на 10 % за уровень.";
-                case "pick":
-                    return "Главный универсальный инструмент. ЛКМ — удар. ПКМ — замах: держите до полного кольца (1,2 с) и отпустите — тяжёлый удар (радиус ×1,55, сила ×1,45). После тяжёлого удара перезарядка 3 с; каждый уровень кирки снимает 0,25 с, навык «Крепкий замах» — ещё 0,1 с за ранг. Глубокий гранит и базальт слабой кирке не по силам.";
-                case "jackhammer":
-                    return "Твёрдая порода: сланец, гранит, базальт (×1,85–2,0). Быстро долбит глубокие пласты, где кирке не хватает силы. Каждый уровень: +7 % скорости и +7 % силы.";
-                case "dynamite":
-                    return "Заряды покупаются в лавке торговца поштучно (от 30 монет, каждый следующий дороже) и тратятся по одному при закладке по ЛКМ. Заряд ложится на поверхность, фитиль 1,8 с — отходите! Взрыв выносит большой объём породы. Перезарядка 10 с; улучшения увеличивают радиус взрыва (+8 % за уровень) и сокращают перезарядку.";
-                case "drill":
-                    return "Жилы и кристаллы: ×2,05 по золотым жилам и ×2,4 по кристаллам. Точно и быстро берёт то, что кирке даётся тяжело. Улучшения: +7 % скорости, +5 % силы.";
-                case "cutter":
-                    return "Самое твёрдое: гранит, базальт и Сердце горы (×2,5). Только им или динамитом вскрывается Сердце. Улучшения: +8 % скорости, +6 % радиуса.";
+                case ToolId.Hands:
+                    return "Подбирают самородки и жетоны (держите ЛКМ). По камню бьют слабо: почву и песчаник берут, плотную породу — нет. Карточка «Ловкие руки» включает автоподбор самородков и находок в радиусе 2,2 м (+0,4 м за уровень) и повышает золото из самородков и кристаллов на 10 % за уровень.";
+                case ToolId.Pick:
+                    return "Главный универсальный инструмент. ЛКМ — удар. ПКМ — замах: держите до полного кольца (1,2 с) и отпустите — тяжёлый удар (радиус ×1,55, сила ×1,45). После тяжёлого удара перезарядка 3 с; её сокращают карточка «Кирка · Скорость» (−0,25 с за уровень) и навык «Крепкий замах» (−0,1 с за ранг). Отдельные карточки: «Кирка · Сила» (+10 % силы за уровень), «Кирка · Радиус» (+6 % радиуса за уровень), «Кирка · Скорость» (+6 % скорости удара и −0,25 с к перезарядке ПКМ). Глубокий гранит и базальт слабой кирке не по силам.";
+                case ToolId.Jackhammer:
+                    return "Твёрдая порода: сланец, гранит, базальт (×1,85–2,0). Быстро долбит глубокие пласты, где кирке не хватает силы. Отдельные карточки: «Отбойник · Сила» (+7 % силы за уровень), «Отбойник · Радиус» (+5 % радиуса за уровень), «Отбойник · Скорость» (+7 % скорости за уровень).";
+                case ToolId.Dynamite:
+                    return "Самый дорогой путь прокачки. Заряды покупаются в лавке торговца поштучно: 300 монет за первый, каждый следующий дороже на 150 монет, и тратятся по одному при закладке по ЛКМ. Заряд ложится на поверхность, фитиль 1,8 с — отходите! Взрыв выносит большой объём породы. Отдельные карточки: «Динамит · Сила» (+6 % мощности за уровень), «Динамит · Радиус» (+8 % радиуса за уровень), «Динамит · Перезарядка» (−6 % перезарядки за уровень; база 10 с).";
+                case ToolId.Drill:
+                    return "Жилы и кристаллы: ×2,05 по золотым жилам и ×2,4 по кристаллам. Точно и быстро берёт то, что кирке даётся тяжело. Отдельные карточки: «Бур · Сила» (+5 % силы за уровень), «Бур · Радиус» (+5 % радиуса за уровень), «Бур · Скорость» (+7 % скорости бурения за уровень).";
+                case ToolId.Cutter:
+                    return "Самое твёрдое: гранит, базальт и Сердце горы (×2,5). Только им или динамитом вскрывается Сердце. Отдельные карточки: «Резак · Сила» (+6 % силы за уровень), «Резак · Радиус» (+6 % радиуса за уровень), «Резак · Скорость» (+8 % скорости резания за уровень).";
                 default:
                     return string.Empty;
             }
@@ -2779,7 +2889,7 @@ namespace GoldTon.UI
 
         private void BuildAlmanacCrowns(VisualElement content)
         {
-            content.Add(Lbl("Венец — активный навык ветки. Чтобы открыть венец, наберите 4 ранга в его ветке и вложите 1 очко в сам венец. Нажмите клавишу в игре, чтобы активировать. Цена рангов растёт: 1, 1, 2, 2, 3 очка. Навык «Выдержка» (+8 % за ранг) продлевает действие всех венцов.", "almanac-p"));
+            content.Add(Lbl("Венец — активный навык ветки. Чтобы открыть венец, наберите 4 ранга в его ветке и вложите 2 очка в сам венец. Нажмите клавишу в игре, чтобы активировать. Цена рангов растёт: 1, 1, 2, 2, 3 очка. Навык «Выдержка» (+8 % за ранг) продлевает действие всех венцов. Всего за уровни даётся 114 очков — ровно столько стоит всё дерево навыков (12 пассивных по 9 очков и 3 венца по 2), поэтому свободных очков не остаётся.", "almanac-p"));
             int[] crowns = { 4, 9, 14 };
             for (int i = 0; i < crowns.Length; i++)
             {
@@ -2830,7 +2940,7 @@ namespace GoldTon.UI
                 }
             }
 
-            content.Add(Lbl("Все карточки покупаются за деньги только в лавке торговца в лагере (подойди и нажми E). Каждый следующий уровень карточки стоит в 1,35 раза дороже (у «Рюкзака» — ×1,3). У каждой карточки 12 уровней, всего 168 покупок. Кирка — самый дешёвый первый инструмент; отбойник, бур и резак стоят в несколько раз дороже, поэтому сначала выгодно прокачать кирку. Заряды динамита покупаются там же поштучно.", "almanac-p"));
+            content.Add(Lbl("Все карточки покупаются за деньги только в лавке торговца в лагере (подойди и нажми E). У каждого оружия теперь отдельные карточки на силу, радиус и скорость (у динамита — сила взрыва, радиус и перезарядка): вкладка «Инструменты» показывает характеристики выбранного оружия и его карточки. Каждый следующий уровень карточки стоит в 1,35 раза дороже (у «Рюкзака» — ×1,3); у каждой карточки 12 уровней, всего 24 карточки и 288 покупок. Кирка — самый дешёвый первый инструмент; отбойник, бур и резак дороже, а динамит — самый дорогой путь (1700 / 1500 / 1400 монет за базу). Заряды динамита покупаются там же поштучно: 300 монет за первый, +150 за каждый следующий.", "almanac-p"));
         }
 
         private void BuildAlmanacRocks(VisualElement content)

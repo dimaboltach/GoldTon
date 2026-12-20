@@ -573,7 +573,9 @@ namespace GoldTon.World
             // 3. Soft rock (soil) crumbles down into the holes it can reach.
             SettleSoftRock(carveMinX - 2, carveMaxX + 2, carveMinZ - 2, carveMaxZ + 2, result);
             // 4. Rock no longer connected to the ground collapses off the mountain.
-            CollapseUnsupported(ref result);
+            // v2.31: only the local box around the dig is checked (a whole-grid flood fill on every strike was the
+            // cause of the digging micro-freezes); the global pass is kept for Settle() / tests only.
+            CollapseUnsupportedLocal(ref result);
             if (result.CollapsedVoxels > 0)
             {
                 CollapseBounds(result, out int colMinX, out int colMinZ, out int colMaxX, out int colMaxZ);
@@ -785,8 +787,142 @@ namespace GoldTon.World
             }
         }
 
+        /// <summary>How many voxels the last digging collapse check visited (diagnostics: must stay small, not the whole grid).</summary>
+        public int LastCollapseCheckedVoxels { get; private set; }
+
+        /// <summary>Local structural collapse: solid voxels inside a margin box around the changed region that cannot
+        /// reach the box boundary (the rest of the mountain / bedrock) are detached rock and collapse. Keeps digging
+        /// fast: only a small box is scanned instead of all ~5.6 million voxels.</summary>
+        private void CollapseUnsupportedLocal(ref DigResult result)
+        {
+            if (result.DirtyMin.x > result.DirtyMax.x)
+            {
+                LastCollapseCheckedVoxels = 0;
+                return;
+            }
+
+            const int margin = 8;
+            int boxMinX = Mathf.Max(1, result.DirtyMin.x - margin);
+            int boxMaxX = Mathf.Min(NX - 2, result.DirtyMax.x + margin);
+            int boxMinY = Mathf.Max(1, result.DirtyMin.y - margin);
+            int boxMaxY = Mathf.Min(NY - 2, result.DirtyMax.y + margin);
+            int boxMinZ = Mathf.Max(1, result.DirtyMin.z - margin);
+            int boxMaxZ = Mathf.Min(NZ - 2, result.DirtyMax.z + margin);
+            int stamp = ++_stamp;
+            int head = 0;
+            int tail = 0;
+            int visited = 0;
+
+            void Seed(int x, int y, int z)
+            {
+                int idx = x + (NX * (z + (NZ * y)));
+                if (_materials[idx] != 0 && _visit[idx] != stamp)
+                {
+                    _visit[idx] = stamp;
+                    _queue[tail++] = idx;
+                    visited++;
+                }
+            }
+
+            void TryEnqueueInBox(int x, int y, int z)
+            {
+                if (x < boxMinX || x > boxMaxX || y < boxMinY || y > boxMaxY || z < boxMinZ || z > boxMaxZ)
+                {
+                    return;
+                }
+
+                int idx = x + (NX * (z + (NZ * y)));
+                if (_materials[idx] != 0 && _visit[idx] != stamp)
+                {
+                    _visit[idx] = stamp;
+                    _queue[tail++] = idx;
+                    visited++;
+                }
+            }
+
+            // Every solid voxel on the box boundary is treated as connected to the rest of the mountain.
+            for (int y = boxMinY; y <= boxMaxY; y++)
+            {
+                for (int z = boxMinZ; z <= boxMaxZ; z++)
+                {
+                    Seed(boxMinX, y, z);
+                    Seed(boxMaxX, y, z);
+                }
+
+                for (int x = boxMinX; x <= boxMaxX; x++)
+                {
+                    Seed(x, y, boxMinZ);
+                    Seed(x, y, boxMaxZ);
+                }
+            }
+
+            for (int z = boxMinZ; z <= boxMaxZ; z++)
+            {
+                for (int x = boxMinX; x <= boxMaxX; x++)
+                {
+                    Seed(x, boxMinY, z);
+                    Seed(x, boxMaxY, z);
+                }
+            }
+
+            // Flood fill inside the box only.
+            while (head < tail)
+            {
+                int idx = _queue[head++];
+                int x = idx % NX;
+                int rem = idx / NX;
+                int z = rem % NZ;
+                int y = rem / NZ;
+                TryEnqueueInBox(x + 1, y, z);
+                TryEnqueueInBox(x - 1, y, z);
+                TryEnqueueInBox(x, y + 1, z);
+                TryEnqueueInBox(x, y - 1, z);
+                TryEnqueueInBox(x, y, z + 1);
+                TryEnqueueInBox(x, y, z - 1);
+            }
+
+            Vector3 sum = Vector3.zero;
+            for (int y = boxMinY; y <= boxMaxY; y++)
+            {
+                for (int z = boxMinZ; z <= boxMaxZ; z++)
+                {
+                    for (int x = boxMinX; x <= boxMaxX; x++)
+                    {
+                        int idx = x + (NX * (z + (NZ * y)));
+                        byte material = _materials[idx];
+                        if (material == 0 || _visit[idx] == stamp)
+                        {
+                            continue;
+                        }
+
+                        if (material == (byte)RockMaterial.HeartGold || IsBedrock(x, y, z))
+                        {
+                            continue;
+                        }
+
+                        long goldDg = VoxelGoldDg(x, y, z);
+                        _materials[idx] = 0;
+                        _caveMask[idx] = 0;
+                        result.CollapsedVoxels++;
+                        result.CollapsedGoldDg += goldDg;
+                        result.GoldDg += goldDg;
+                        sum += VoxelCenter(x, y, z);
+                        ExpandDirty(result, x, y, z);
+                        visited++;
+                    }
+                }
+            }
+
+            LastCollapseCheckedVoxels = visited;
+            if (result.CollapsedVoxels > 0)
+            {
+                result.CollapseCenter = sum / result.CollapsedVoxels;
+            }
+        }
+
         private void CollapseUnsupported(ref DigResult result)
         {
+            LastCollapseCheckedVoxels = NX * NY * NZ;
             int stamp = ++_stamp;
             int head = 0;
             int tail = 0;

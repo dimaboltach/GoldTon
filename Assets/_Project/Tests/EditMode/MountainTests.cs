@@ -567,6 +567,30 @@ namespace GoldTon.Tests.EditMode
             Assert.That(grid.IsMountainFootprint(MountainGrid.MountainCenter.x, MountainGrid.MountainCenter.z), Is.True, "Deep digging never disables mining under the mountain.");
         }
 
+        [Test]
+        public void Mountain_V231_DigCollapseCheckIsLocal_AndFloatingRockStillCollapses()
+        {
+            var grid = new MountainGrid();
+            float centerZ = MountainGrid.MountainCenter.z;
+            float summit = grid.GetSurfaceY(MountainGrid.MountainCenter.x, centerZ);
+            Assert.That(summit, Is.GreaterThan(40f));
+
+            // A normal surface strike previously flood-filled the whole ~5.6M voxel grid on every swing (micro-freezes).
+            DigResult first = grid.DigSphere(new Vector3(MountainGrid.MountainCenter.x, summit - 1f, centerZ), 0.8f, 300f);
+            Assert.That(first.RemovedVoxels, Is.GreaterThan(0));
+            Assert.That(grid.LastCollapseCheckedVoxels, Is.GreaterThan(0).And.LessThan(80000), "The collapse check only scans a small local box around the dig instead of the whole grid.");
+
+            // An isolated rock cube floating above the freshly dug hole is still detected and collapses.
+            MountainGrid.WorldToVoxel(new Vector3(MountainGrid.MountainCenter.x, summit - 0.1f, centerZ), out int vx, out int topIndex, out int vz);
+            int floatIndex = topIndex + 3;
+            grid.SetVoxel(vx, floatIndex, vz, RockMaterial.Granite);
+            Assert.That(grid.IsSolid(vx, floatIndex, vz), Is.True);
+            DigResult second = grid.DigSphere(new Vector3(MountainGrid.MountainCenter.x, summit - 1.6f, centerZ), 0.5f, 120f);
+            Assert.That(second.CollapsedVoxels, Is.GreaterThanOrEqualTo(1), "Rock cut off from the mountain still collapses with the local check.");
+            Assert.That(grid.GetMaterial(vx, floatIndex, vz), Is.EqualTo(RockMaterial.Air), "The floating cube collapsed off the mountain.");
+            Assert.That(grid.LastCollapseCheckedVoxels, Is.LessThan(80000));
+        }
+
         private static bool HasFloorBelow(MountainGrid grid, Vector3 position, float maxDistance)
         {
             for (float dy = 0.3f; dy <= maxDistance; dy += 0.25f)

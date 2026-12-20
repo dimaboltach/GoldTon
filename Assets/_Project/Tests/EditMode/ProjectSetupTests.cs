@@ -64,5 +64,25 @@ namespace GoldTon.Tests.EditMode
             var stray = new List<string>(scripts.Where(p => !expectedRoots.Any(r => p.StartsWith(r))));
             Assert.That(stray, Is.Empty, "Scripts outside the four game assemblies would create Assembly-CSharp.");
         }
+
+        [Test]
+        public void BorderlandsOutline_MaterialAndRendererFeature_AreConfigured()
+        {
+            Material material = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Project/Materials/BorderlandsOutline.mat");
+            Assert.That(material, Is.Not.Null, "The Borderlands outline material exists.");
+            Assert.That(material.shader, Is.Not.Null);
+            Assert.That(material.shader.name, Is.EqualTo("GoldTon/BorderlandsOutline"));
+            Assert.That(material.GetColor("_OutlineColor").maxColorComponent, Is.LessThan(0.1f), "The outline ink is black.");
+            Assert.That(material.GetFloat("_Strength"), Is.GreaterThan(0.5f));
+
+            UnityEngine.Object[] assets = AssetDatabase.LoadAllAssetsAtPath("Assets/_Project/Settings/PC_Renderer.asset");
+            UnityEngine.Object feature = assets.FirstOrDefault(a => a != null && a.name == "BorderlandsOutline");
+            Assert.That(feature, Is.Not.Null, "PC_Renderer carries the BorderlandsOutline full-screen feature (v2.31).");
+            var so = new SerializedObject(feature);
+            Assert.That(so.FindProperty("m_Active").boolValue, Is.True);
+            Assert.That(so.FindProperty("passMaterial").objectReferenceValue, Is.EqualTo(material));
+            Assert.That(so.FindProperty("requirements").intValue & 3, Is.EqualTo(3), "The outline pass requests depth + normals.");
+            Assert.That(so.FindProperty("fetchColorBuffer").boolValue, Is.True);
+        }
     }
 }

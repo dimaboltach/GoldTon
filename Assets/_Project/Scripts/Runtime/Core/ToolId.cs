@@ -1,3 +1,4 @@
+using GoldTon.Progression;
 using GoldTon.World;
 using UnityEngine;
 
@@ -43,10 +44,11 @@ namespace GoldTon
         /// <summary>Each rank of the «Крепкий замах» skill shortens the heavy cooldown by this many seconds.</summary>
         public const float HeavyCooldownPerSwingRank = 0.1f;
         public const float HeavyCooldownMinSeconds = 1.2f;
-        /// <summary>One dynamite charge is consumed per placement and bought per piece in the merchant shop.</summary>
-        public const int DynamiteChargePriceCoins = 30;
-        /// <summary>Each purchased charge raises the next price by this many coins (v2.28 dynamic pricing).</summary>
-        public const int DynamitePriceStepCoins = 15;
+        /// <summary>One dynamite charge is consumed per placement and bought per piece in the merchant shop.
+        /// v2.31: charges are 10x more expensive (300 coins base, +150 per purchased charge).</summary>
+        public const int DynamiteChargePriceCoins = 300;
+        /// <summary>Each purchased charge raises the next price by this many coins (v2.28 dynamic pricing, x10 in v2.31).</summary>
+        public const int DynamitePriceStepCoins = 150;
 
         /// <summary>Current price of one dynamite charge after the given number of previous purchases.</summary>
         public static int DynamitePrice(int purchasedCount)
@@ -59,6 +61,18 @@ namespace GoldTon
         {
             "Руки", "Кирка", "Отбойный молоток", "Динамит", "Алмазный бур", "Плазменный резак"
         };
+
+        private static readonly string[] ToolShortNames =
+        {
+            "Руки", "Кирка", "Отбойник", "Динамит", "Бур", "Резак"
+        };
+
+        /// <summary>Compact weapon name for the shop weapon selector chips (v2.31).</summary>
+        public static string ShortName(ToolId tool)
+        {
+            int index = (int)tool;
+            return index >= 0 && index < ToolShortNames.Length ? ToolShortNames[index] : "Инструмент";
+        }
 
         private static readonly string[] ToolRoles =
         {
@@ -99,17 +113,17 @@ namespace GoldTon
             return tool == ToolId.Pick || tool == ToolId.Jackhammer || tool == ToolId.Drill || tool == ToolId.Cutter;
         }
 
-        /// <summary>Upgrade card index that improves the tool (cards: 0 pick, 1 jackhammer, 2 dynamite, 3 drill, 4 cutter, 5 hands).</summary>
+        /// <summary>Primary (power) upgrade card of the tool. v2.31: each weapon has three cards — power, radius and speed/cooldown.</summary>
         public static int UpgradeCardIndex(ToolId tool)
         {
             switch (tool)
             {
-                case ToolId.Pick: return 0;
-                case ToolId.Jackhammer: return 1;
-                case ToolId.Dynamite: return 2;
-                case ToolId.Drill: return 3;
-                case ToolId.Cutter: return 4;
-                case ToolId.Hands: return 5;
+                case ToolId.Pick: return PlayerProgression.PickPowerUpgradeIndex;
+                case ToolId.Jackhammer: return PlayerProgression.JackhammerPowerUpgradeIndex;
+                case ToolId.Dynamite: return PlayerProgression.DynamitePowerUpgradeIndex;
+                case ToolId.Drill: return PlayerProgression.DrillPowerUpgradeIndex;
+                case ToolId.Cutter: return PlayerProgression.CutterPowerUpgradeIndex;
+                case ToolId.Hands: return PlayerProgression.HandsUpgradeIndex;
                 default: return -1;
             }
         }
@@ -119,13 +133,30 @@ namespace GoldTon
         {
             switch (cardIndex)
             {
-                case 0: return ToolId.Pick;
-                case 1: return ToolId.Jackhammer;
-                case 2: return ToolId.Dynamite;
-                case 3: return ToolId.Drill;
-                case 4: return ToolId.Cutter;
-                case 5: return ToolId.Hands;
-                default: return null;
+                case 0:
+                case 1:
+                case 2:
+                    return ToolId.Pick;
+                case 3:
+                case 4:
+                case 5:
+                    return ToolId.Jackhammer;
+                case 6:
+                case 7:
+                case 8:
+                    return ToolId.Dynamite;
+                case 9:
+                case 10:
+                case 11:
+                    return ToolId.Drill;
+                case 12:
+                case 13:
+                case 14:
+                    return ToolId.Cutter;
+                case 15:
+                    return ToolId.Hands;
+                default:
+                    return null;
             }
         }
 
